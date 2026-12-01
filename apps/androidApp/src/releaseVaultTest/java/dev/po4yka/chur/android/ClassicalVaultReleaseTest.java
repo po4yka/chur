@@ -127,10 +127,18 @@ public class ClassicalVaultReleaseTest extends Instrumentation {
     }
 
     private static void click(Instrumentation instrumentation, String text) {
-        AccessibilityNodeInfo node = await(instrumentation, item -> label(item, text), text);
-        while (node != null && !node.isClickable()) node = node.getParent();
-        assertNotNull("clickable control for " + text, node);
-        assertTrue("click " + text, node.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+        // Compose can publish the Unlock label before the password enables its button.
+        // Look up a fresh node until the control accepts one click.
+        await(instrumentation, node -> {
+            if (!label(node, text)) return false;
+            for (AccessibilityNodeInfo control = node; control != null; control = control.getParent()) {
+                if (control.isClickable()) {
+                    return control.isEnabled() && control.isVisibleToUser()
+                            && control.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            }
+            return false;
+        }, "click on " + text);
     }
 
     private static boolean label(AccessibilityNodeInfo node, String text) {

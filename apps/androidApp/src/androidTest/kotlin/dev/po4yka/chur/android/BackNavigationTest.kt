@@ -2,6 +2,7 @@ package dev.po4yka.chur.android
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -40,6 +42,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.app.AppRoute
 import dev.po4yka.chur.app.AutoLock
 import dev.po4yka.chur.app.ChurController
+import dev.po4yka.chur.app.LauncherAction
 import dev.po4yka.chur.app.MediaImporter
 import dev.po4yka.chur.app.RepositorySyncBoundary
 import dev.po4yka.chur.app.vault.MEDIA_CLASS_AUDIO
@@ -72,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -977,6 +981,53 @@ class BackNavigationTest {
         }
         assertTrue("a new unlock opens", await(60_000) { isOpen() })
         assertTrue("the new session restores concealment", await { find(label("Hide thumbnails")) != null && concealed() })
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 37)
+    fun systemFilePickerImportsTheSelectedOriginal() = inTestVault {
+        val name = "Chur-picker-${System.nanoTime()}.jpg"
+        val pixels = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+        val original = ByteArrayOutputStream().use { stream ->
+            try {
+                assertTrue(pixels.compress(Bitmap.CompressFormat.JPEG, 90, stream))
+                stream.toByteArray()
+            } finally {
+                pixels.recycle()
+            }
+        }
+        val resolver = activity.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        try {
+            requireNotNull(resolver.openOutputStream(uri)).use { it.write(original) }
+            assertEquals(1, resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null))
+            val previousIds = controller.page.value.objects.map { it.id }.toSet()
+            instrumentation.runOnMainSync { assertTrue(controller.requestLauncherAction(LauncherAction.IMPORT)) }
+            tap(label("Media files"))
+            assertTrue("the system file picker must open", await { systemPromptShown() })
+            // DocumentsUI can start in Recents or the most recently used folder.
+            if (find(label(name)) == null) {
+                tap(label("Show roots"))
+                tap(label("Downloads"))
+            }
+            tap(label(name))
+            assertTrue("the selected file must enter the open vault", await(30_000) {
+                controller.page.value.objects.any { it.id !in previousIds }
+            })
+            val imported = controller.page.value.objects.single { it.id !in previousIds }
+            try {
+                assertEquals(original.size.toLong(), imported.plaintextSize)
+                assertArrayEquals(original, runBlocking { controller.vault.readRange(imported.objectId, 0, original.size) })
+            } finally {
+                runBlocking { controller.vault.delete(imported.objectId) }
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
     }
 
     @Test

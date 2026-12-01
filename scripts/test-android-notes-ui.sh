@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the notes/lock and HEVC Main10 tests on one disposable Linux/KVM emulator.
+# Run the selected Android instrumented checks on a disposable Linux/KVM emulator.
 # The APKs are built by the Android application job; this script never compiles.
 set -euo pipefail
 
@@ -9,11 +9,15 @@ sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 readonly adb="$sdk_root/platform-tools/adb"
 readonly emulator="$sdk_root/emulator/emulator"
 readonly avdmanager="$sdk_root/cmdline-tools/latest/bin/avdmanager"
-readonly image='system-images;android-35;google_apis;x86_64'
+case "${1:-}" in
+    "") sdk=35; image='system-images;android-35;google_apis;x86_64'; suite=notes-ui-ci ;;
+    --android17) sdk=37; image='system-images;android-37.0;google_apis;x86_64'; suite=android17-ci ;;
+    *) echo "Usage: $0 [--android17]" >&2; exit 2 ;;
+esac
 readonly application='dev.po4yka.chur'
 readonly apk="$repository_root/apps/androidApp/build/outputs/apk/debug/androidApp-debug.apk"
 readonly test_apk="$repository_root/apps/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk"
-readonly results="${CHUR_NOTES_UI_RESULTS:-$repository_root/build/notes-ui-ci}"
+readonly results="${CHUR_NOTES_UI_RESULTS:-$repository_root/build/$suite}"
 
 for executable in "$adb" "$emulator" "$avdmanager"; do
     [[ -x "$executable" ]] || { echo "Missing SDK executable: $executable" >&2; exit 1; }
@@ -31,7 +35,7 @@ mkdir -p "$results"
 owned_directory="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/chur-notes-ui.XXXXXX")"
 export ANDROID_AVD_HOME="$owned_directory/avd"
 mkdir -p "$ANDROID_AVD_HOME"
-avd_name="ChurNotesCI-$$"
+avd_name="Chur-API-$sdk"
 emulator_pid=''
 serial=''
 files_collected=false
@@ -111,9 +115,39 @@ timeout 15 "$adb" -s "$serial" shell wm dismiss-keyguard
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
     timeout 15 "$adb" -s "$serial" shell settings put global "$setting" 0
 done
+actual_sdk=$("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
+[[ "$actual_sdk" == "$sdk" ]] || { echo "Expected API $sdk, got $actual_sdk" >&2; exit 1; }
+
+if [[ "$sdk" == 37 ]]; then
+    # The API 35 release test already built this minified APK and its matching test APK.
+    release="$repository_root/apps/androidApp/build/release-vault-test/outputs/apk"
+    timeout 90 "$adb" -s "$serial" install -t "$release/release/androidApp-release.apk"
+    timeout 90 "$adb" -s "$serial" install -t "$release/androidTest/release/androidApp-release-androidTest.apk"
+    timeout 240 "$adb" -s "$serial" shell am instrument -w -r \
+        "$application.test/dev.po4yka.chur.android.ClassicalVaultReleaseTest" | tr -d '\r' | tee "$results/release.txt"
+    grep -Fxq 'INSTRUMENTATION_STATUS: test=releaseReadsClassicalVaultAndOriginal' "$results/release.txt"
+    grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' "$results/release.txt"
+    grep -Fxq 'INSTRUMENTATION_CODE: -1' "$results/release.txt"
+    # The debug pair has a different signer. This AVD belongs to this run.
+    "$adb" -s "$serial" uninstall "$application.test"
+    "$adb" -s "$serial" uninstall "$application"
+fi
 timeout 90 "$adb" -s "$serial" install -r -t "$apk"
 timeout 90 "$adb" -s "$serial" install -r -t "$test_apk"
 timeout 15 "$adb" -s "$serial" logcat -c
+if [[ "$sdk" == 37 ]]; then
+    class=dev.po4yka.chur.android.BackNavigationTest
+    timeout 300 "$adb" -s "$serial" shell am instrument -w -r \
+        -e class "$class#leavingDuringLocalNetworkPermissionLocksTheVault,$class#systemFilePickerImportsTheSelectedOriginal" \
+        "$application.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee "$results/instrumentation.txt"
+    grep -Fxq 'OK (2 tests)' "$results/instrumentation.txt"
+    grep -Fxq 'INSTRUMENTATION_CODE: -1' "$results/instrumentation.txt"
+    if grep -Eq 'INSTRUMENTATION_(FAILED|ABORTED)|INSTRUMENTATION_STATUS_CODE: -[0-9]+|FAILURES!!!|shortMsg=' "$results/instrumentation.txt"; then
+        echo "Android 17 instrumentation failed or skipped a test" >&2
+        exit 1
+    fi
+    exit 0
+fi
 classes='dev.po4yka.chur.android.PrivateNotesPresentationTest,dev.po4yka.chur.android.PrivateNotesAndroidTest,dev.po4yka.chur.android.DiscreetExitPresentationTest'
 timeout 600 "$adb" -s "$serial" shell am instrument -w -r -e class "$classes" \
     "$application.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tr -d '\r' | tee "$results/instrumentation.txt"

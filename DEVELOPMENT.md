@@ -133,7 +133,7 @@ Android instrumentation requires a selected emulator or device. Build and run wi
 ./gradlew :apps:androidApp:connectedDebugAndroidTest --no-watch-fs
 ```
 
-Use a test device with synthetic data. These tests include lifecycle, files, notes, archives, OCR, incoming shares, and public-shell flows. CI assembles the test APK but does not run it.
+Use a test device with synthetic data. These tests include lifecycle, files, notes, archives, OCR, incoming shares, and public-shell flows. CI runs selected notes, lock, and video tests on API 35. On API 37 it checks the local network permission dialog and imports an original through the system file picker. Both API levels also open the historical vault with the minified release app.
 
 Use `--no-watch-fs` for local test builds when external tools edit the checkout. It makes Gradle scan the source files again. Check that the test APK contains the changed code before installing it; an unchanged APK does not validate a source change.
 

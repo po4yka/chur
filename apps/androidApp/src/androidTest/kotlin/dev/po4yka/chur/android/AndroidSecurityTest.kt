@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.core.platformkeys.DeviceSlot
 import dev.po4yka.chur.core.platformkeys.DeviceSlotException
@@ -21,6 +22,8 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKeyFactory
 import org.junit.Assert.assertEquals
@@ -107,6 +110,38 @@ class AndroidSecurityTest {
         }
     }
 
+    @Test
+    fun aLegacyKeyWithoutTheUnlockedDeviceRequirementIsRefusedAndPreserved() {
+        val identifier = ByteArray(32).also(SecureRandom()::nextBytes)
+        val oldName = "dev.po4yka.chur.slot." + identifier.joinToString("") { "%02x".format(it) }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        try {
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                .apply { init(slotKeySpec(oldName, requireUnlockedDevice = false)) }.generateKey()
+            val unlock = AndroidDeviceUnlock({ activity })
+            val failure = try {
+                runBlocking {
+                    withTimeout(5_000) {
+                        unlock.unwrap(identifier, byteArrayOf(), ByteArray(12), ByteArray(48))
+                    }
+                }
+                null
+            } catch (failure: ChurFailure) {
+                failure
+            }
+            assertEquals(ChurStatus.PLATFORM_KEY_INVALIDATED, failure?.status)
+            assertTrue(store.containsAlias(oldName))
+            DeviceSlot(identifier).destroy()
+            assertFalse(store.containsAlias(oldName))
+        } finally {
+            store.deleteEntry(oldName)
+            activity.finish()
+        }
+    }
+
     /**
      * Generates a throwaway key under the slot's spec, reads where the
      * Keystore keeps it, and deletes it. The lock-screen and authentication
@@ -116,28 +151,9 @@ class AndroidSecurityTest {
         val alias = "chur-keystore-probe-" + ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") {
             "%02x".format(it)
         }
-        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setRandomizedEncryptionRequired(true)
-            .setUserAuthenticationRequired(true)
-            .setUnlockedDeviceRequired(true)
-            .apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    setUserAuthenticationParameters(
-                        0,
-                        KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    setUserAuthenticationValidityDurationSeconds(5)
-                }
-            }
-            .build()
         try {
             val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-                .apply { init(spec) }
+                .apply { init(slotKeySpec(alias, requireUnlockedDevice = true)) }
                 .generateKey()
             val info = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
                 .getKeySpec(key, KeyInfo::class.java) as KeyInfo
@@ -152,6 +168,27 @@ class AndroidSecurityTest {
             if (store.containsAlias(alias)) store.deleteEntry(alias)
         }
     }
+
+    private fun slotKeySpec(alias: String, requireUnlockedDevice: Boolean): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(true)
+            .setUnlockedDeviceRequired(requireUnlockedDevice)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setUserAuthenticationParameters(
+                        0,
+                        KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    setUserAuthenticationValidityDurationSeconds(5)
+                }
+            }
+            .build()
 
     /** The rule `DeviceSlot.provision` applies, `ANDROID.md` §9.2. */
     private fun isSecureHardware(info: KeyInfo): Boolean {

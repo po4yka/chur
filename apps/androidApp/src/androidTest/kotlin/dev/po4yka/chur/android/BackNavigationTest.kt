@@ -980,6 +980,30 @@ class BackNavigationTest {
     }
 
     @Test
+    @SdkSuppress(minSdkVersion = 37)
+    fun leavingDuringLocalNetworkPermissionLocksTheVault() = inTestVault {
+        // A fresh installation shows the first-run guide over the vault navigation.
+        instrumentation.runOnMainSync { controller.guide.stop() }
+        assertEquals(PackageManager.PERMISSION_DENIED, activity.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK))
+        tap(label("Settings"))
+        assertTrue(scrollUntil(label("Invitation from your other device")))
+        onScreen { nodes ->
+            val field = nodes.first { "Invitation from your other device" in it.labels && SemanticsActions.SetText in it.config }
+            assertTrue(field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString("permission test")) == true)
+        }
+        assertTrue(scrollUntil(label("Connect and sync")))
+        tap(label("Connect and sync"))
+        assertTrue("the system must request nearby device access", await {
+            find { it.packageName != activity.packageName && it.viewIdResourceName?.endsWith(":id/permission_allow_button") == true } != null
+        })
+        assertTrue("the prompt alone must leave the vault open", isOpen())
+        shell("input keyevent KEYCODE_HOME")
+        assertTrue("leaving the permission prompt must lock the vault", await {
+            controller.vaultState.value is VaultState.Locked
+        })
+    }
+
+    @Test
     fun theLockSettingsAreSwitchesThatShowTheirState() = inTestVault {
         tap(label("Settings"))
         // `KEY_SLOTS.md` §1: the row shows the device-slot policy in force.

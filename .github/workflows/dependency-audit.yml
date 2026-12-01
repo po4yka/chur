@@ -27,3 +27,11 @@ jobs:
       - name: cargo deny (fuzz workspace)
         working-directory: rust/fuzz
         run: cargo deny --config ../deny.toml check
+      - name: check internal profile dependency policies
+        working-directory: .
+        run: |
+          scripts/build-internal-pq.sh prepare "$RUNNER_TEMP/deny-pq"
+          cd "$RUNNER_TEMP/deny-pq/rust"
+          cargo deny check
+          cd fuzz
+          cargo deny --config ../deny.toml check

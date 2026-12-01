@@ -21,6 +21,8 @@ final class PrivateStorageTests: XCTestCase {
             try Data([42]).write(to: file)
             let handle = try FileHandle(forWritingTo: file)
             XCTAssertEqual(fcntl(handle.fileDescriptor, F_SETPROTECTIONCLASS, 3), 0)
+            XCTAssertEqual(fcntl(handle.fileDescriptor, F_GETPROTECTIONCLASS), 3,
+                "The migration fixture must start in Class C.")
             try handle.close()
         }
 

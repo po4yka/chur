@@ -33,8 +33,11 @@ enum PrivateStorage {
             throw POSIXError(.EINVAL)
         }
         if fcntl(fd, F_GETPROTECTIONCLASS) != complete {
-            guard fcntl(fd, F_SETPROTECTIONCLASS, complete) == 0,
-                  fcntl(fd, F_GETPROTECTIONCLASS) == complete else { throw failure() }
+            guard fcntl(fd, F_SETPROTECTIONCLASS, complete) == 0 else { throw failure() }
+            let observed = fcntl(fd, F_GETPROTECTIONCLASS)
+            guard observed >= 0 else { throw failure() }
+            // A successful read with a different class does not set errno.
+            guard observed == complete else { throw POSIXError(.ENOTSUP) }
         }
         guard kind == S_IFDIR else { return }
 

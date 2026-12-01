@@ -468,6 +468,9 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Check the runner's file protection before building the Kotlin and Metal host.
+      - name: run the Swift host-helper tests
+        run: swift test --package-path apps/iosApp
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
@@ -550,10 +553,6 @@ jobs:
           xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur
           -configuration Debug -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO build
-      # Host-side Swift tests for the plaintext-handling helpers (scratch copy,
-      # directory export, import, share inbox, media original safety, Live Photo).
-      - name: run the Swift host-helper tests
-        run: swift test --package-path apps/iosApp
       - name: open a classical vault with the ordinary iOS release
         run: scripts/check-ios-classical-vault.sh
       # Kotlin/C++ spirit motion parity. The build above staged the Filament headers.

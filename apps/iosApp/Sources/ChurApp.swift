@@ -10,7 +10,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     let privacy = IosPrivacyCover()
     private(set) var controller: ChurController!
     private(set) var gate: GateResult!
-    private(set) var storageReady = false
+    enum StorageState { case pending, preparing, ready, failed }
+    private(set) var storageState = StorageState.pending
+    var storageReady: Bool { storageState == .ready }
+    private var retryPreparation = false
+    private var freshInstall: Bool?
     weak var scene: SceneDelegate?
     private var incomingSelection: IncomingShareSelection?
     private var checkingIncoming = false
@@ -141,18 +145,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let releaseApplication = true
         #endif
         gate = IosEntryPointKt.churNativeGate(releaseApplication: releaseApplication)
-        controller = IosEntryPointKt.churController(privacy: privacy, exports: exports)
+        preparePrivateStorage()
+        return true
+    }
 
-        do {
-            for path in [IosEntryPointKt.churStorageRoot()] {
-                let url = NSURL(fileURLWithPath: path, isDirectory: true)
-                try url.setResourceValue(true, forKey: .isExcludedFromBackupKey)
-            }
-            storageReady = true
-        } catch {
-            storageReady = false
-        }
-
+    private func configureController(freshInstall: Bool) {
+        controller = IosEntryPointKt.churController(privacy: privacy, exports: exports, freshInstall: freshInstall)
         PublicPresentation.shared.version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         PublicPresentation.shared.apply = { [weak self] enabled, shell in
             guard let self, UIApplication.shared.applicationState == .active else { return }
@@ -229,7 +227,37 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         IosLivePhotoFilesPicker.shared.cancel = { [weak self] in self?.scene?.cancelDocumentImports() }
         IosAlbumExportPicker.shared.cancel = { [weak self] in self?.scene?.cancelAlbumExportPicker() }
-        return true
+    }
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        if storageState == .preparing { retryPreparation = true }
+        preparePrivateStorage()
+    }
+
+    func preparePrivateStorage() {
+        guard storageState != .ready, storageState != .preparing,
+              UIApplication.shared.isProtectedDataAvailable else { return }
+        storageState = .preparing
+        let isFresh = freshInstall ?? IosEntryPointKt.churIsFreshInstall()
+        freshInstall = isFresh
+        let privateRoot = URL(fileURLWithPath: IosEntryPointKt.churStorageRoot(), isDirectory: true)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try PrivateStorage.prepare(at: privateRoot) }
+            DispatchQueue.main.async {
+                let unlocked = UIApplication.shared.isProtectedDataAvailable
+                switch result {
+                case .success where unlocked:
+                    self.configureController(freshInstall: isFresh)
+                    self.storageState = .ready
+                case .success: self.storageState = .pending
+                case .failure: self.storageState = unlocked ? .failed : .pending
+                }
+                let retry = self.retryPreparation
+                self.retryPreparation = false
+                if retry { self.preparePrivateStorage() }
+                self.scene?.showStorageState()
+            }
+        }
     }
 
     func application(
@@ -263,6 +291,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var exportGeneration = 0
     private let quickActions = LauncherQuickActionDispatcher()
     private var quickActionMaskPending = false
+    private var installedController = false
 
     private var host: AppDelegate { UIApplication.shared.delegate as! AppDelegate }
 
@@ -274,32 +303,44 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             self.quickActionMaskPending = false
             if UIApplication.shared.applicationState == .active { self.host.privacy.detach() }
         }
-        let window = UIWindow(windowScene: scene)
-        if host.storageReady {
+        window = UIWindow(windowScene: scene)
+        showStorageState()
+        window?.makeKeyAndVisible()
+        if let shortcut = options.shortcutItem {
+            receiveQuickAction(shortcut) { _ in }
+        }
+    }
+
+    func showStorageState() {
+        guard let window else { return }
+        guard !installedController else { return }
+        let canInstall = host.storageReady && window.windowScene?.activationState != .background
+        if canInstall {
+            installedController = true
             let root = IosEntryPointKt.ChurViewController(controller: host.controller, gate: host.gate, privacy: host.privacy)
             installAdaptiveGeometry(on: root)
             window.rootViewController = root
         } else {
-            let failure = UIViewController()
-            failure.view.backgroundColor = .systemBackground
-            let label = UILabel()
-            label.text = "Private storage is unavailable."
-            label.textAlignment = .center
-            label.translatesAutoresizingMaskIntoConstraints = false
-            failure.view.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: failure.view.centerXAnchor),
-                label.centerYAnchor.constraint(equalTo: failure.view.centerYAnchor),
-            ])
-            window.rootViewController = failure
+            let placeholder = UIViewController()
+            placeholder.view.backgroundColor = .systemBackground
+            if host.storageState == .failed {
+                let label = UILabel()
+                label.text = "Storage is unavailable. Unlock the device and reopen the app."
+                label.textAlignment = .center
+                label.numberOfLines = 0
+                label.translatesAutoresizingMaskIntoConstraints = false
+                placeholder.view.addSubview(label)
+                NSLayoutConstraint.activate([
+                    label.leadingAnchor.constraint(equalTo: placeholder.view.layoutMarginsGuide.leadingAnchor),
+                    label.trailingAnchor.constraint(equalTo: placeholder.view.layoutMarginsGuide.trailingAnchor),
+                    label.centerYAnchor.constraint(equalTo: placeholder.view.centerYAnchor),
+                ])
+            }
+            window.rootViewController = placeholder
         }
-        self.window = window
-        window.makeKeyAndVisible()
-        if host.storageReady, host.gate is GateResultCompatible {
+        if canInstall, host.gate is GateResultCompatible {
             host.controller.begin()
-        }
-        if let shortcut = options.shortcutItem {
-            receiveQuickAction(shortcut) { _ in }
+            if UIApplication.shared.applicationState == .active { activateQuickActionsAfterInboxRefresh() }
         }
     }
 
@@ -320,6 +361,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func activateQuickActionsAfterInboxRefresh() {
+        guard host.storageReady else { return }
         IosLauncherActions.shared.setSceneReady(ready: false)
         host.refreshIncomingShares { [weak self] in
             guard let self, self.host.scene === self,
@@ -358,8 +400,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         IosLauncherActions.shared.setSceneReady(ready: false)
         // The cover exists only while the scene is inactive, and only over a
         // screen the switcher must not show; `IosPrivacyCover` says why.
-        if host.controller.privacyCoverNeeded { host.privacy.attach() }
         guard host.storageReady, host.gate is GateResultCompatible else { return }
+        if host.controller.privacyCoverNeeded { host.privacy.attach() }
         host.controller.background()
     }
 
@@ -367,6 +409,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         IosLauncherActions.shared.setSceneReady(ready: false)
         // An action still waiting for the inbox/scene belongs to this visit.
         quickActions.cancel()
+        guard host.storageReady, host.gate is GateResultCompatible else { return }
         host.suspendPublicCamera()
         // Recheck before UIKit takes the switcher picture: native work can
         // finish between lifecycle callbacks even when its stale UI result
@@ -376,10 +419,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // the local network alert) holds the lock off but only makes the
         // scene inactive; leaving the app ends every prompt and locks at
         // once, `IOS.md` §21.2.
-        if host.storageReady, host.gate is GateResultCompatible { host.controller.enteredBackground() }
+        host.controller.enteredBackground()
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        host.preparePrivateStorage()
+        guard host.storageReady else { return }
+        if !installedController { showStorageState() }
         host.controller.foreground()
         host.resumePublicCamera()
         if !quickActionMaskPending { host.privacy.detach() }
@@ -393,9 +439,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidDisconnect(_ scene: UIScene) {
         quickActions.cancel()
-        host.cancelPublicCamera()
-        cancelAlbumExportPicker()
-        cancelDocumentImports()
+        if host.storageReady {
+            host.cancelPublicCamera()
+            cancelAlbumExportPicker()
+            cancelDocumentImports()
+        }
+        installedController = false
         if host.scene === self {
             IosLauncherActions.shared.setSceneReady(ready: false)
             host.scene = nil

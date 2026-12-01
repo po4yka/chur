@@ -28,6 +28,7 @@
 		7CCA6C31D530E14AD654013B /* ChurMirror.icon in Resources */ = {isa = PBXBuildFile; fileRef = EFDC0B868EDA090EE69D45E3 /* ChurMirror.icon */; };
 		7D9C51CF50DBD191FEA70385 /* IncomingShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4757613DACDFC38CB949AB /* IncomingShareInbox.swift */; };
 		857BEF241452BE4E22CAF1F0 /* PrivateOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F6FC2481FFBD6CAEBA5F08 /* PrivateOnboardingTests.swift */; };
+		8F607113F4E52A43B3ADEE96 /* PrivateStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECC23DD5A0C8072457B47422 /* PrivateStorage.swift */; };
 		9134555525F2B5F6A9C0F816 /* IncomingShareItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FEF35F12A854F397F674ABE /* IncomingShareItems.swift */; };
 		9EF133A9F98E205C798773E1 /* DocumentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0523F2FBC67DAC872B495D25 /* DocumentImport.swift */; };
 		AE6DE36920EFB1B38D0A7C1D /* filament-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = CDAF073EA984D3802FEC7384 /* filament-LICENSE */; };
@@ -112,6 +113,7 @@
 		C7E1146079C8CB52691BBC20 /* ChurSpiritRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChurSpiritRenderer.swift; sourceTree = "<group>"; };
 		CDAF073EA984D3802FEC7384 /* filament-LICENSE */ = {isa = PBXFileReference; path = "filament-LICENSE"; sourceTree = "<group>"; };
 		E374182576D01DC468CA23D6 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		ECC23DD5A0C8072457B47422 /* PrivateStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateStorage.swift; sourceTree = "<group>"; };
 		EE7104B894AE38F94E040F4B /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		EF14D81EF8B71DE5336A5E3E /* ChurSpiritView.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = ChurSpiritView.mm; sourceTree = "<group>"; };
 		EFDC0B868EDA090EE69D45E3 /* ChurMirror.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = ChurMirror.icon; sourceTree = "<group>"; };
@@ -133,6 +135,7 @@
 				B5235F344B939BDEBA1EA9D9 /* LivePhotoBundle.swift */,
 				2897ADC9CB3A0F55520C3DD3 /* LivePhotoCapture.swift */,
 				C50431BC72A0E54BEFAA66B6 /* MediaOriginalSafety.swift */,
+				ECC23DD5A0C8072457B47422 /* PrivateStorage.swift */,
 				A78EC5913FC317057CE38C63 /* PublicCamera.swift */,
 				C3B19C20AB1C110C0E63735C /* ScratchCopy.swift */,
 			);
@@ -400,6 +403,7 @@
 				7C94102E1C76186046074AD9 /* LivePhotoBundle.swift in Sources */,
 				0AF955302A28E36B2BECD0FC /* LivePhotoCapture.swift in Sources */,
 				76E3C117A8D81A188D530B17 /* MediaOriginalSafety.swift in Sources */,
+				8F607113F4E52A43B3ADEE96 /* PrivateStorage.swift in Sources */,
 				66315BC5A8904169C52C47C6 /* PublicCamera.swift in Sources */,
 				5E2A781CF29AA242C39DCFFB /* ScratchCopy.swift in Sources */,
 				4314D2A4AF84AE657DE3318B /* SpiritScene.cpp in Sources */,

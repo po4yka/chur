@@ -189,15 +189,20 @@ fun churNativeGate(releaseApplication: Boolean): GateResult {
     )
 }
 
-/** Bind the one controller and foreground peer coordinator used by the scenes. */
-fun churController(privacy: IosPrivacyCover, exports: ExportSink): ChurController {
+/** Read while protected preferences are available and before the host creates the private directory. */
+fun churIsFreshInstall(): Boolean {
     val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
-    val freshInstall = runCatching {
+    return runCatching {
         val existing = NSFileManager.defaultManager.contentsOfDirectoryAtPath(documents, null) ?: error("Cannot inspect existing files")
         existing.isEmpty() && listOf("publicShell", "autoLock", "lockWholeApp", "deviceSlotStrict").all {
             NSUserDefaults.standardUserDefaults.objectForKey(it) == null
         }
     }.getOrDefault(false)
+}
+
+/** Bind the one controller and foreground peer coordinator used by the scenes. */
+fun churController(privacy: IosPrivacyCover, exports: ExportSink, freshInstall: Boolean): ChurController {
+    val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
     val guide = dev.po4yka.chur.app.onboarding.GuideCoordinator(
         dev.po4yka.chur.app.onboarding.platformGuideStore("$documents/guide-settings"), freshInstall)
     val obsolete = "$documents/chur-sync"
@@ -239,28 +244,14 @@ fun churController(privacy: IosPrivacyCover, exports: ExportSink): ChurControlle
     return controller
 }
 
-/**
- * The storage root, `docs/ARCHITECTURE.md` §14.4.
- *
- * The documents directory is app-private. The Xcode project marks it excluded
- * from iCloud and iTunes backup, which `PLAINTEXT_LIFECYCLE.md` §5 requires of
- * every directory Chur writes into, and this creates it so the exclusion has
- * something to apply to at first launch.
- */
+/** The host creates and protects this private directory before opening the native runtime. */
 fun churStorageRoot(): String {
     val documents = NSSearchPathForDirectoriesInDomains(
         NSDocumentDirectory,
         NSUserDomainMask,
         true,
     ).first() as String
-    val root = "$documents/chur"
-    NSFileManager.defaultManager.createDirectoryAtPath(
-        path = root,
-        withIntermediateDirectories = true,
-        attributes = null,
-        error = null,
-    )
-    return root
+    return "$documents/chur"
 }
 
 /**

@@ -292,12 +292,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private let quickActions = LauncherQuickActionDispatcher()
     private var quickActionMaskPending = false
     private var installedController = false
+    private var foregroundVisit: UUID?
+    private var resumedVisit: UUID?
 
     private var host: AppDelegate { UIApplication.shared.delegate as! AppDelegate }
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         host.scene = self
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationBecameActive(_:)),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
         IosLauncherActions.shared.onMaskRendered = { [weak self] in
             guard let self else { return }
             self.quickActionMaskPending = false
@@ -340,7 +344,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         if canInstall, host.gate is GateResultCompatible {
             host.controller.begin()
-            if UIApplication.shared.applicationState == .active { activateQuickActionsAfterInboxRefresh() }
+            resumeForegroundIfReady()
         }
     }
 
@@ -361,10 +365,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func activateQuickActionsAfterInboxRefresh() {
-        guard host.storageReady else { return }
+        guard let visit = foregroundVisit, resumedVisit == visit else { return }
         IosLauncherActions.shared.setSceneReady(ready: false)
         host.refreshIncomingShares { [weak self] in
-            guard let self, self.host.scene === self,
+            guard let self, self.host.scene === self, self.foregroundVisit == visit,
                 UIApplication.shared.applicationState == .active else { return }
             self.host.controller.refreshPublicPresentation()
             IosLauncherActions.shared.setSceneReady(ready: true)
@@ -397,6 +401,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        foregroundVisit = nil
         IosLauncherActions.shared.setSceneReady(ready: false)
         // The cover exists only while the scene is inactive, and only over a
         // screen the switcher must not show; `IosPrivacyCover` says why.
@@ -406,6 +411,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        foregroundVisit = nil
         IosLauncherActions.shared.setSceneReady(ready: false)
         // An action still waiting for the inbox/scene belongs to this visit.
         quickActions.cancel()
@@ -423,21 +429,32 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        if foregroundVisit == nil { foregroundVisit = UUID() }
         host.preparePrivateStorage()
-        guard host.storageReady else { return }
-        if !installedController { showStorageState() }
+        if host.storageReady, !installedController { showStorageState() }
+        resumeForegroundIfReady()
+    }
+
+    @objc private func applicationBecameActive(_ notification: Notification) {
+        resumeForegroundIfReady()
+    }
+
+    // Storage, scene activation, and application activation can arrive in any order.
+    private func resumeForegroundIfReady() {
+        guard let visit = foregroundVisit, resumedVisit != visit, host.scene === self,
+              installedController, host.gate is GateResultCompatible,
+              UIApplication.shared.applicationState == .active else { return }
+        resumedVisit = visit
         host.controller.foreground()
         host.resumePublicCamera()
         if !quickActionMaskPending { host.privacy.detach() }
-        // UIApplication can remain inactive during the scene callback. Check
-        // its foreground guard after UIKit completes that state transition.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.activateQuickActionsAfterInboxRefresh()
-        }
+        activateQuickActionsAfterInboxRefresh()
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        foregroundVisit = nil
+        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification,
+            object: nil)
         quickActions.cancel()
         if host.storageReady {
             host.cancelPublicCamera()

@@ -45,7 +45,40 @@ for ((i=0; i<60; i++)); do
     if [[ -s "$shared/ingress-public-key-v2" ]]; then break; fi
     sleep 1
 done
-test -s "$shared/ingress-public-key-v2"
+if [[ ! -s "$shared/ingress-public-key-v2" ]]; then
+    echo "The app did not publish the share receiving key." >&2
+    # Inspect the test container on the runner without printing vault or Keychain data.
+    swift - "$container/Documents/chur" <<'SWIFT'
+import Darwin
+import Foundation
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
+let scratch = root.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("tmp/chur-incoming-media")
+let scratchValues = try? scratch.resourceValues(forKeys: [.isExcludedFromBackupKey])
+print("Incoming scratch prepared: \(scratchValues?.isExcludedFromBackup == true)")
+let attributes = try (root as NSURL).resourceValues(forKeys: [.volumeSupportsFileProtectionKey])
+let supported = attributes[.volumeSupportsFileProtectionKey] as? Bool
+let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+guard fd >= 0 else { print("Private root open errno: \(errno)"); exit(1) }
+let protection = fcntl(fd, F_GETPROTECTIONCLASS)
+let classError = protection < 0 ? errno : 0
+var marker: UInt8 = 0
+let size = fgetxattr(fd, "dev.po4yka.chur.private-storage.class-a.v1", &marker, 1, 0, 0)
+print("Volume file protection: \(String(describing: supported)), root class: \(protection), class errno: \(classError), migration complete: \(size == 1 && marker == 1)")
+close(fd)
+// Exercise the same filesystem call on an empty sibling, outside the vault.
+let probe = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)
+defer { try? FileManager.default.removeItem(at: probe) }
+let probeFd = open(probe.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+guard probeFd >= 0 else { print("Probe open errno: \(errno)"); exit(1) }
+defer { close(probeFd) }
+let setResult = fcntl(probeFd, F_SETPROTECTIONCLASS, 1)
+let setError = setResult < 0 ? errno : 0
+print("Set Class A result: \(setResult), errno: \(setError), observed class: \(fcntl(probeFd, F_GETPROTECTIONCLASS))")
+SWIFT
+    exit 1
+fi
 xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur -configuration Debug \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$build" \
     -parallel-testing-enabled NO -resultBundlePath "$result" \

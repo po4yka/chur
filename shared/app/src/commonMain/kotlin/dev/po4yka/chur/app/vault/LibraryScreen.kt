@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -789,17 +791,19 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
 @Composable
 fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier = Modifier) {
     val colors = LocalChurColors.current
-    Box(modifier = modifier.fillMaxSize().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxSize().padding(bottom = LocalVaultBottomInset.current)) {
+        val showMark = maxHeight >= 240.dp
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-            modifier = Modifier.padding(ChurSpacing.gutterExpanded).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterVertically),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
         ) {
-            PrivateBoundaryMark(size = 72.dp, media = true)
+            if (showMark) PrivateBoundaryMark(size = 72.dp, media = true)
             Text(
                 if (albumName == null) utilityText("Your private library is empty", "Ваша приватная библиотека пуста")
                 else utilityText("No items in “$albumName”", "В альбоме «$albumName» нет объектов"),
                 style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
             Text(
@@ -809,6 +813,7 @@ fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier
                     "Выберите объекты в библиотеке и нажмите «Добавить в альбом» или импортируйте файлы сюда."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkMuted,
+                modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
             if (onImport != null) Button(onClick = onImport, modifier = Modifier.guideTarget("import")) { Text(utilityText("Import", "Импорт")) }

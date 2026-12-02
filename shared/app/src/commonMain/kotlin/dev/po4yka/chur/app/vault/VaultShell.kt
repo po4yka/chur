@@ -891,7 +891,8 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
             if (album == null) emptyList() else albumChildren(state.albums, album.id, state.albumOrder)
         }
         // Large text and deep paths must not take all the media viewport.
-        val header = Modifier.fillMaxWidth().heightIn(max = maxHeight / 2).verticalScroll(headerScroll)
+        val visibleHeight = (maxHeight - LocalVaultBottomInset.current).coerceAtLeast(0.dp)
+        val header = Modifier.fillMaxWidth().heightIn(max = visibleHeight / 2).verticalScroll(headerScroll)
         Column(modifier = Modifier.fillMaxSize()) {
             Column(header) {
                 if (!browseSearchInPlatformChrome && !state.trashOpen) {

@@ -92,7 +92,18 @@ class RecentlyAddedPresentationTest {
         assertEquals(VaultDestination.LIBRARY, f.state.value.destination)
     }
 
-    private fun present(test: (Fixture) -> Unit) {
+    @Test
+    fun short_empty_library_keeps_its_explanation_and_named_import_at_double_font() =
+        present(width = 640, height = 320) { f ->
+            f.assertTextFits("Your private library is empty")
+            f.assertTextFits("Import photos, videos, or audio stored on this device.")
+            f.assertTextFits("Import")
+            f.revealImport()
+            f.click("Import")
+            assertEquals(1, f.imports)
+        }
+
+    private fun present(width: Int = 320, height: Int = 640, test: (Fixture) -> Unit) {
         val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val f = Fixture(activity)
@@ -100,7 +111,7 @@ class RecentlyAddedPresentationTest {
             f.main {
                 val density = activity.resources.displayMetrics.density
                 val configuration = Configuration(activity.resources.configuration).apply {
-                    screenWidthDp = 320; screenHeightDp = 640; fontScale = 2f
+                    screenWidthDp = width; screenHeightDp = height; fontScale = 2f
                 }
                 val context = ContextThemeWrapper(activity, activity.theme).apply { applyOverrideConfiguration(configuration) }
                 f.view = ComposeView(context).apply {
@@ -116,7 +127,7 @@ class RecentlyAddedPresentationTest {
                     }
                 }
                 activity.setContentView(FrameLayout(activity).apply {
-                    addView(f.view, FrameLayout.LayoutParams((320 * density).toInt(), (640 * density).toInt()))
+                    addView(f.view, FrameLayout.LayoutParams((width * density).toInt(), (height * density).toInt()))
                 })
             }
             f.frames()
@@ -170,6 +181,23 @@ class RecentlyAddedPresentationTest {
             }
             frames()
         }
+        fun revealImport() {
+            fun importButton() = nodes().single { "Import" in it.labels && SemanticsActions.OnClick in it.config }
+            main {
+                val scroller = generateSequence(importButton()) { it.parent }
+                    .first { SemanticsProperties.VerticalScrollAxisRange in it.config }
+                val distance = scroller.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+                if (distance > 0f) assertTrue(scroller.config[SemanticsActions.ScrollBy].action?.invoke(0f, distance) == true)
+            }
+            assertTrue("The complete Import button must scroll into view", await {
+                var visible = false
+                main {
+                    val button = importButton()
+                    visible = button.size.height > 0 && button.boundsInRoot.height >= button.size.height - 1f
+                }
+                visible
+            })
+        }
         fun assertTextFits(label: String) = main {
             val node = nodes(false).first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true &&
                 SemanticsActions.GetTextLayoutResult in n.config }
@@ -181,7 +209,7 @@ class RecentlyAddedPresentationTest {
                 for (line in 0 until layout.lineCount) assertFalse(layout.isLineEllipsized(line))
                 for (offset in label.indices) {
                     val glyph = layout.getBoundingBox(offset)
-                    assertTrue("label must fit at large font", glyph.left >= -1f && glyph.right <= node.size.width + 1f &&
+                    assertTrue("Glyph $offset in «$label» must fit at 200%: $glyph, size=${node.size}, layout=${layout.size}", glyph.left >= -1f && glyph.right <= node.size.width + 1f &&
                         glyph.top >= -1f && glyph.bottom <= node.size.height + 1f)
                 }
             }

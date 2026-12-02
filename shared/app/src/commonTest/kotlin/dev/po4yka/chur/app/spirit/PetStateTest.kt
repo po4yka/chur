@@ -12,7 +12,7 @@ class PetStateTest {
     @Test fun sleeping_refuses_food_play_and_greeting_until_woken() {
         val asleep = PetState().act(PetAction.SLEEP)
         assertEquals("sleep_enter", asleep.interaction.render.clip)
-        for (action in listOf(PetAction.GREET, PetAction.TREAT, PetAction.TOY)) assertEquals(asleep, asleep.act(action))
+        for (action in listOf(PetAction.GREET, PetAction.TREAT, PetAction.TOY, PetAction.OFFER_HAND)) assertEquals(asleep, asleep.act(action))
         val awake = asleep.act(PetAction.SLEEP)
         assertEquals(PetActivity.REST, awake.activity)
         assertEquals("wake", awake.interaction.render.clip)
@@ -23,6 +23,30 @@ class PetStateTest {
         assertEquals(PetActivity.REST, pet.activity)
         val asleep = pet.act(PetAction.TREAT).act(PetAction.SLEEP)
         assertEquals(asleep, asleep.settleTreat())
+    }
+    @Test fun recent_sleep_and_play_change_how_chur_takes_a_treat() {
+        val pet = PetState(SpiritInteraction(x = 80f, y = 120f).bounds(400f, 600f, 144f))
+        val sleepy = pet.act(PetAction.SLEEP).act(PetAction.SLEEP).act(PetAction.TREAT)
+        val playful = pet.act(PetAction.TOY).act(PetAction.TREAT)
+        assertEquals("wake", sleepy.interaction.render.clip)
+        assertEquals("tap_react", playful.interaction.render.clip)
+        assertTrue(sleepy.disposition.treatDurationMs > playful.disposition.treatDurationMs)
+        assertTrue(sleepy.treatY(.5f, 144f) > 120f)
+        assertTrue(playful.treatY(.5f, 144f) < 120f)
+        assertEquals(120f, playful.treatY(1f, 144f))
+        assertEquals(0f, playful.copy(interaction = playful.interaction.copy(y = 0f)).treatY(.5f, 144f))
+    }
+    @Test fun an_offered_hand_does_not_interrupt_play_sleep_or_a_drag() {
+        val pet = PetState()
+        val nuzzling = pet.act(PetAction.OFFER_HAND)
+        assertEquals(PetActivity.NUZZLE, nuzzling.activity)
+        assertEquals("hold_enter", nuzzling.interaction.render.clip)
+        assertEquals("release_settle", nuzzling.releaseHand().interaction.render.clip)
+        for (busy in listOf(pet.act(PetAction.TOY), pet.act(PetAction.SLEEP),
+                pet.copy(interaction = pet.interaction.down(0f, 0f)))) {
+            assertEquals(busy, busy.act(PetAction.OFFER_HAND))
+            assertEquals(busy, busy.releaseHand())
+        }
     }
     @Test fun toy_follow_is_bounded_and_reduced_motion_moves_directly() {
         val pet = PetState(SpiritInteraction().bounds(500f, 700f, 144f)).act(PetAction.TOY)

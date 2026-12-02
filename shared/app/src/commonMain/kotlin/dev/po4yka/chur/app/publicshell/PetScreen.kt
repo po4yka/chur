@@ -59,6 +59,7 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     var offered by remember { mutableStateOf(false) }
     var toy by remember { mutableStateOf(Offset.Zero) }
     var treat by remember { mutableFloatStateOf(0f) }
+    var hand by remember(inputEpoch) { mutableStateOf<OfferedHand?>(null) }
     var treatSerial by remember { mutableIntStateOf(0) }
     val sceneScope = rememberCoroutineScope()
     var wakeTimer by remember { mutableStateOf<Job?>(null) }
@@ -66,12 +67,29 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Only the activity is read at this level, so drags and toy steps recompose the scene, not the whole screen.
     val activity by remember { derivedStateOf { pet.activity } }
+    val disposition by remember { derivedStateOf { pet.disposition } }
     val sleeping = activity == PetActivity.SLEEP
     val greetLabel = utilityText("Greet Chur", "Погладить Чура")
     val resetLabel = utilityText("Reset position", "Вернуть на место")
     val moveLabel = utilityText("Move Chur", "Переместить Чура")
     val sleepLabel = utilityText(if (sleeping) "Wake" else "Sleep", if (sleeping) "Разбудить" else "Сон")
     val timerLabel = utilityText("Sleep timer", "Таймер сна")
+    val handLabel = utilityText("Offer hand", "Протянуть руку")
+    fun offerHand(point: Offset, fromButton: Boolean) {
+        val next = pet.act(PetAction.OFFER_HAND)
+        if (next.activity != PetActivity.NUZZLE || pet.activity == PetActivity.NUZZLE) return
+        val side = if (point.x >= pet.interaction.x + sizePx / 2) 1f else -1f
+        hand = OfferedHand(point, side, fromButton)
+        pet = next
+    }
+    fun offerBesidePet() {
+        val i = pet.interaction
+        val dx = if (i.x <= i.maxX / 2) sizePx * .8f else -sizePx * .8f
+        val dy = if (i.y <= i.maxY / 2) sizePx * .35f else -sizePx * .35f
+        offerHand(Offset((i.x + sizePx / 2 + dx).coerceIn(0f, i.maxX + sizePx),
+            (i.y + sizePx / 2 + dy).coerceIn(0f, i.maxY + sizePx)), fromButton = true)
+    }
+    fun releaseHand() { hand = null; pet = pet.releaseHand() }
     fun event(step: GuideStep) { guide?.event(step, guideToken) }
     fun act(action: PetAction) { pet = pet.act(action) }
     DisposableEffect(timerOpen) { onNavigationBusy(timerOpen); onDispose { onNavigationBusy(false) } }
@@ -87,11 +105,31 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     }
     LaunchedEffect(reduced) { pet = pet.copy(interaction = pet.interaction.motion(reduced)) }
     LaunchedEffect(inputEpoch) { pet = pet.copy(interaction = pet.interaction.up(true)); if (pet.activity == PetActivity.TOY) act(PetAction.TOY) }
-    LaunchedEffect(treatSerial) {
-        if (treatSerial == 0) return@LaunchedEffect
+    LaunchedEffect(activity, disposition) {
+        if (activity == PetActivity.REST && disposition != PetDisposition.CALM) {
+            delay(8_000)
+            pet = pet.copy(disposition = PetDisposition.CALM)
+        }
+    }
+    LaunchedEffect(hand, activity, reduced, inputEpoch) {
+        if (activity != PetActivity.NUZZLE) return@LaunchedEffect
+        val offered = hand ?: run { pet = pet.releaseHand(); return@LaunchedEffect }
+        val start = Offset(pet.interaction.x, pet.interaction.y)
+        val destination = offered.point - Offset(sizePx * (.5f + offered.side * .17f), sizePx * .45f)
+        fun approach(fraction: Float) {
+            val i = pet.interaction
+            val at = start + (destination - start) * fraction
+            pet = pet.copy(interaction = i.copy(x = at.x.coerceIn(0f, i.maxX), y = at.y.coerceIn(0f, i.maxY)))
+        }
+        if (reduced) approach(1f)
+        else animate(0f, 1f, animationSpec = tween(470)) { value, _ -> approach(value) }
+        if (offered.fromButton) { delay(1_600); releaseHand() }
+    }
+    LaunchedEffect(treatSerial, activity, reduced) {
+        if (activity != PetActivity.TREAT) return@LaunchedEffect
         treat = 0f
-        if (!reduced) animate(0f, 1f, animationSpec = tween(600, easing = LinearEasing)) { value, _ -> treat = value }
-        else { treat = 1f; delay(100) }
+        if (!reduced) animate(0f, 1f, animationSpec = tween(disposition.treatDurationMs, easing = LinearEasing)) { value, _ -> treat = value }
+        else { treat = .5f; delay(disposition.treatDurationMs.toLong()) }
         pet = pet.settleTreat()
         event(GuideStep.PET_TREAT)
     }
@@ -154,7 +192,10 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                     pet = pet.copy(interaction = pet.interaction.copy(x = position.x, y = position.y))
                     toy = Offset(it.width / 2f, it.height / 2f); placed = true
                 }
-            }.pointerInput(inputEpoch, sizePx) {
+            }.offerHandGesture(room && !timerOpen && (activity == PetActivity.REST || activity == PetActivity.NUZZLE),
+                inputEpoch, sizePx, petCentre = { Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2) },
+                offer = { offerHand(it, fromButton = false) }, release = ::releaseHand)
+                .pointerInput(inputEpoch, sizePx) {
                 awaitEachGesture {
                     // Read the current activity inside the gesture. Accepting an offer must keep the same drag.
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -180,12 +221,20 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 }
             }) {
                 PetHabitat(sizePx, Modifier.matchParentSize())
-                if (room) Box(Modifier.absoluteOffset { IntOffset(pet.interaction.x.roundToInt(), pet.interaction.y.roundToInt()) }
+                if (room) Box(Modifier.absoluteOffset { IntOffset(pet.interaction.x.roundToInt(), pet.treatY(treat, sizePx).roundToInt()) }
                     .size(size).guideTarget("pet").onGloballyPositioned { coordinates[0] = it }
                     .semantics {
                         contentDescription = if (sleeping) utilityText("Chur is sleeping", "Чур спит") else utilityText("Chur companion", "Питомец Чур")
-                        // Mirror touch: a tap only reacts, and the pet ignores direct input while it plays with the toy.
-                        if (!sleeping && activity != PetActivity.TOY) {
+                        if (activity == PetActivity.NUZZLE) {
+                            stateDescription = utilityText("Leaning against your hand", "Прижался к руке")
+                        } else if (activity == PetActivity.TREAT) {
+                            stateDescription = when (disposition) {
+                                PetDisposition.DROWSY -> utilityText("Slowly reaching for the treat", "Сонно тянется за угощением")
+                                PetDisposition.PLAYFUL -> utilityText("Leaping for the treat", "Ловит угощение на лету")
+                                PetDisposition.CALM -> utilityText("Taking the treat", "Берёт угощение")
+                            }
+                        }
+                        if (activity == PetActivity.REST || activity == PetActivity.TREAT) {
                             onClick(greetLabel) { pet = pet.copy(interaction = pet.interaction.tap()); event(GuideStep.PET_GREET); true }
                             customActions = listOf(
                                 CustomAccessibilityAction(resetLabel) { pet = pet.copy(interaction = pet.interaction.up(true).copy(x = pet.interaction.maxX / 2, y = pet.interaction.maxY / 2)); true },
@@ -198,8 +247,8 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                                 })
                         }
                     // guideToken is a key: a running gesture loop otherwise keeps the token it started with.
-                    }.pointerInput(sleeping, activity == PetActivity.TOY, sizePx, guideToken) {
-                        if (!sleeping && activity != PetActivity.TOY) awaitEachGesture {
+                    }.pointerInput(activity == PetActivity.REST || activity == PetActivity.TREAT, sizePx, guideToken) {
+                        if (activity == PetActivity.REST || activity == PetActivity.TREAT) awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (down.isConsumed) return@awaitEachGesture
                             val point = coordinates[0]?.takeIf { it.isAttached }?.localToRoot(down.position) ?: return@awaitEachGesture
@@ -222,17 +271,20 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                         }
                     }) {
                     SpiritSurface(pet.interaction.render, Modifier.fillMaxSize().graphicsLayer {
-                        if (offered && !reduced) {
+                        if (activity == PetActivity.NUZZLE) {
+                            rotationZ = (hand?.side ?: 0f) * 9f
+                        } else if (offered && !reduced) {
                             val dx = toy.x - (pet.interaction.x + sizePx / 2)
                             rotationZ = (dx / sizePx).coerceIn(-1f, 1f) * 6f
                         } else rotationZ = 0f
                     })
                 }
                 if (activity == PetActivity.TOY || activity == PetActivity.TREAT) Canvas(Modifier.fillMaxSize()) {
-                    val end = Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2)
+                    val end = Offset(pet.interaction.x + sizePx / 2, pet.treatY(treat, sizePx) + sizePx * .43f)
                     val start = Offset(this.size.width / 2, this.size.height - 24.dp.toPx())
+                    val flight = if (reduced) 1f else (treat * 1.5f).coerceAtMost(1f)
                     if (activity == PetActivity.TOY) drawFirefly(toy)
-                    else drawCircle(Color(0xFFFFC45C), 9.dp.toPx(), start + (end - start) * treat)
+                    else drawCircle(Color(0xFFFFC45C), 9.dp.toPx(), start + (end - start) * flight)
                 }
                 if (offered && mayOffer) {
                     FireflyTarget(toy, onPlay = ::playWithFirefly)
@@ -260,6 +312,7 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                     Text("☾ ", Modifier.clearAndSetSemantics {}, style = style)
                     Text(sleepLabel, style = style)
                 }
+                TextButton(enabled = room && activity == PetActivity.REST, onClick = ::offerBesidePet) { Text(handLabel) }
             }
         }
     }

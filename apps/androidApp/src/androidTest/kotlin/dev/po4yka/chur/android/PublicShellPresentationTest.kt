@@ -229,6 +229,22 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun chur_approaches_a_still_hand_and_the_accessible_offer() {
+        present(width = 360, scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
+            assertTrue(f.await { f.has("Chur companion") })
+            val before = f.bounds("Chur companion")
+            val beside = before.height * .8f
+            f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = beside)
+            assertEquals(before.top, f.bounds("Chur companion").top, 1f)
+            f.gesture("Chur companion", 0f, 0f, 1_200, startOffsetY = beside)
+            assertTrue(f.await { f.bounds("Chur companion").top > before.top + before.height * .3f })
+            val approached = f.bounds("Chur companion")
+            f.click("Offer hand")
+            assertTrue(f.await { kotlin.math.abs(f.bounds("Chur companion").left - approached.left) > before.width * .2f })
+        }
+    }
+
+    @Test
     fun pet_large_text_keeps_settings_and_actions_available() {
         present(nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
             f.click("Treat")
@@ -562,8 +578,8 @@ class PublicShellPresentationTest {
             main { result = find(label)?.boundsInWindow }
             return requireNotNull(result)
         }
-        fun gesture(label: String, dx: Float, dy: Float, duration: Long) {
-            val origin = bounds(label).center
+        fun gesture(label: String, dx: Float, dy: Float, duration: Long, startOffsetY: Float = 0f) {
+            val origin = bounds(label).center + androidx.compose.ui.geometry.Offset(0f, startOffsetY)
             val started = SystemClock.uptimeMillis()
             fun send(action: Int, x: Float, y: Float) {
                 val event = android.view.MotionEvent.obtain(started, SystemClock.uptimeMillis(), action, x, y, 0)

@@ -26,6 +26,10 @@ Touch or drag it, or select Play to accept. An ignored firefly leaves on its
 own. The invitation pauses during sleep, dialogs, and lessons. With reduced
 motion the firefly appears at its destination.
 
+A recently woken pet reaches slowly for a treat. After play it jumps to catch
+the treat. Hold a finger beside Chur or select Offer hand and the pet comes
+over and leans against the hand. Reduced motion shows the contact pose directly.
+
 The shared guide uses the existing character and fixed target identifiers.
 It reserves layout space for its text instead of covering controls. The pet
 scene supplies its own character during its tutorial. Other guide screens

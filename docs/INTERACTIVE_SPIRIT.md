@@ -21,6 +21,11 @@ eight-digit transition code in the Minutes field opens normal authentication
 on Start. The field clears on background and dismissal. About's Version
 fallback remains available. Public pet help does not explain private access.
 
+In an idle, focused scene a firefly leaves the flower and pauses near Chur.
+Touch or drag it, or select Play to accept. An ignored firefly leaves on its
+own. The invitation pauses during sleep, dialogs, and lessons. With reduced
+motion the firefly appears at its destination.
+
 The shared guide uses the existing character and fixed target identifiers.
 It reserves layout space for its text instead of covering controls. The pet
 scene supplies its own character during its tutorial. Other guide screens

@@ -97,6 +97,24 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun an_idle_firefly_can_be_accepted_by_button_or_drag() {
+        present(scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
+            assertTrue(f.await { f.has("Firefly") && f.has("Play") })
+            f.click("Play")
+            assertTrue(f.await { f.has("Put toy away") && !f.has("Firefly") })
+            f.click("Put toy away")
+            assertTrue(f.await { f.has("Firefly") })
+            // Touch the waiting firefly after its 900 ms flight, using its actual on-screen bounds.
+            SystemClock.sleep(1_000)
+            f.gesture("Firefly", 40f, 70f, 300)
+            assertTrue(f.await { f.has("Put toy away") && !f.has("Firefly") })
+            f.click("Sleep")
+            assertTrue(f.await { f.has("Chur is sleeping") })
+            assertFalse(f.has("Play"))
+        }
+    }
+
+    @Test
     fun pet_follows_the_toy_while_the_pointer_moves_each_frame() {
         present(scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
             assertTrue(f.await { f.has("Chur companion") })

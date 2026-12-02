@@ -61,7 +61,7 @@ class AndroidArchiveInputTest {
             }
             // Also reject ordinary bytes arriving through the separate test APK's pipe.
             try {
-                AndroidArchiveInput.open(context, IncomingShareFixtureProvider.uri).close()
+                AndroidArchiveInput.open(context, IncomingShareFixtureProvider.uriFor("file")).close()
                 fail("Unmarked provider bytes were accepted")
             } catch (_: IOException) { }
             assertEquals(before, stagedNames())

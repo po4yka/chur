@@ -1,6 +1,7 @@
 package dev.po4yka.chur.android;
 
 import android.content.ContentProvider;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -9,13 +10,18 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 
 /** Generated public bytes in a separate test APK process, without host dependencies. */
 public final class IncomingShareFixtureProvider extends ContentProvider {
-    public static final Uri uri = Uri.parse("content://dev.po4yka.chur.test.incoming-share/file");
+    public static Uri uriFor(String path) {
+        String testPackage = InstrumentationRegistry.getInstrumentation().getContext().getPackageName();
+        return new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
+            .authority(testPackage + ".incoming-share").appendPath(path).build();
+    }
 
     @Override public boolean onCreate() { return true; }
     @Override public String getType(Uri source) {
@@ -54,8 +60,9 @@ public final class IncomingShareFixtureProvider extends ContentProvider {
     @Override public int update(Uri source, ContentValues values, String selection, String[] selectionArgs) { return 0; }
 
     private byte[] sourceBytes(Uri source) {
-        if (!"jpeg-xl".equals(source.getLastPathSegment()) &&
-            !"jpeg-xl-generic".equals(source.getLastPathSegment())) return fixtureBytes(source);
+        String path = source.getLastPathSegment();
+        if ("image".equals(path)) return imageBytes();
+        if (!"jpeg-xl".equals(path) && !"jpeg-xl-generic".equals(path)) return fixtureBytes();
         try (java.io.InputStream input = getContext().getAssets().open("jpeg-xl/still-container.jxl")) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] block = new byte[8192];
@@ -65,13 +72,13 @@ public final class IncomingShareFixtureProvider extends ContentProvider {
         } catch (IOException failure) { throw new IllegalStateException("JPEG XL test fixture missing", failure); }
     }
 
-    public static byte[] fixtureBytes() { return fixtureBytes(uri); }
-    public static byte[] fixtureBytes(Uri source) {
-        if (!"image".equals(source.getLastPathSegment())) {
-            byte[] bytes = new byte[81923];
-            for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (i % 251);
-            return bytes;
-        }
+    public static byte[] fixtureBytes() {
+        byte[] bytes = new byte[81923];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (i % 251);
+        return bytes;
+    }
+
+    private static byte[] imageBytes() {
         Bitmap bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(Color.BLUE);
         try {

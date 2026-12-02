@@ -4,7 +4,6 @@ package dev.po4yka.chur.android
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -228,7 +227,7 @@ class JpegXlAndroidTest {
     }
 
     @Test fun pipeBackedProviderWithWrongMimeImportsPreviewsAndExportsExactSource() = runBlocking {
-        val sourceUri = Uri.parse("content://dev.po4yka.chur.test.incoming-share/jpeg-xl")
+        val sourceUri = IncomingShareFixtureProvider.uriFor("jpeg-xl")
         val root = File(context.cacheDir, "jxl-pipe-vault-${System.nanoTime()}").apply { mkdirs() }
         val vault = VaultRepository(root.path, System::currentTimeMillis)
         val expected = fixture("still-container.jxl")

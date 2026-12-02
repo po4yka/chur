@@ -78,6 +78,9 @@ class PrivateNotesPresentationTest {
     @Test
     fun list_editor_failed_save_and_dirty_back_have_explicit_reachable_states() = present { f ->
         assertTrue(f.await { f.text("Public sample title") != null })
+        val create = requireNotNull(f.button("New private note"))
+        val next = requireNotNull(f.button("Next"))
+        f.main { assertFalse("New note must leave the Next touch target free", create.boundsInWindow.overlaps(next.boundsInWindow)) }
         f.capture("private-notes-list-public.png")
         f.click("New private note")
         assertTrue(f.await { f.tag("private-note-body") != null })

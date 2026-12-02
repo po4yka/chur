@@ -22,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -127,16 +126,14 @@ private fun PrivateNotesContent(
                         modifier = Modifier.semantics { contentDescription = "Create encrypted archive" }) { Text("Archive") }
                     if (editor != null && !editor.trashed) TextButton(onClick = actions::save,
                         enabled = editor.canSave && !busy, modifier = Modifier.testTag("private-note-save")) { Text("Save") }
+                    if (editor == null && !state.trash && !busy && !selecting) IconButton(onClick = actions::create) {
+                        Icon(PlusGlyph, contentDescription = "New private note")
+                    }
                     LockControl(onLock, onPanic)
                 },
             )
         },
         snackbarHost = { NoticeHost(notice, onNoticeShown) },
-        floatingActionButton = {
-            if (editor == null && !state.trash && !busy && !selecting) FloatingActionButton(onClick = actions::create) {
-                Icon(PlusGlyph, contentDescription = "New private note")
-            }
-        },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             if (editor == null) {

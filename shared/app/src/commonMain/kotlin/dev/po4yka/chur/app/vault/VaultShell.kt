@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -872,7 +874,7 @@ private fun SelectionActions(
     }
 }
 
-private fun glyphFor(destination: VaultDestination) = when (destination) {
+internal fun glyphFor(destination: VaultDestination) = when (destination) {
     VaultDestination.LIBRARY -> LibraryGlyph
     VaultDestination.ALBUMS -> AlbumsGlyph
     VaultDestination.SEARCH -> SearchGlyph
@@ -1069,11 +1071,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
     var pairingBusy by remember { mutableStateOf(false) }
     NavigationBusyEffect(changingPassword || confirmingDamagedDeletion ||
         askingRecovery || choosingAutoLock || pairingBusy, onNavigationBusyChange)
-    LazyColumn(
-        contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
-            bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
-        verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-    ) {
+    val accessSettings: LazyListScope.() -> Unit = {
         state.reencryptionNotice?.let { line ->
             item(key = "reencryption") {
                 Text(line, style = MaterialTheme.typography.bodyMedium, color = colors.inkMuted)
@@ -1225,6 +1223,8 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 onToggle = actions.onToggleAppLock,
             )
         }
+    }
+    val dataSettings: LazyListScope.() -> Unit = {
         item {
             Text(utilityText("Backup", "Резервное копирование"), style = MaterialTheme.typography.titleMedium)
         }
@@ -1342,6 +1342,22 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             item {
                 SettingsAction(utilityText("Control from computer", "Управление с компьютера"), actions.onDeviceControl, enabled = state.operation == null)
             }
+        }
+    }
+    val contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
+        bottom = ChurSpacing.gutter + LocalVaultBottomInset.current)
+    val spacing = Arrangement.spacedBy(ChurSpacing.two)
+    if (LocalWideVaultLayout.current) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.widthIn(max = 1280.dp).fillMaxSize()) {
+                LazyColumn(Modifier.weight(1f), contentPadding = contentPadding, verticalArrangement = spacing, content = accessSettings)
+                LazyColumn(Modifier.weight(1f), contentPadding = contentPadding, verticalArrangement = spacing, content = dataSettings)
+            }
+        }
+    } else {
+        LazyColumn(contentPadding = contentPadding, verticalArrangement = spacing) {
+            accessSettings()
+            dataSettings()
         }
     }
     if (confirmingDamagedDeletion) {

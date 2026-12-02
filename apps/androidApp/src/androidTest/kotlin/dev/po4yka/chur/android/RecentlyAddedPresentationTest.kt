@@ -103,6 +103,21 @@ class RecentlyAddedPresentationTest {
             assertEquals(1, f.imports)
         }
 
+    @Test
+    fun wide_vault_places_destinations_in_a_rail_and_access_beside_backup() =
+        present(width = 900, height = 430) { f ->
+            val library = f.bounds("Library", clickable = true)
+            val settings = f.bounds("Settings", clickable = true)
+            assertEquals(library.left, settings.left, 1f)
+            assertTrue(settings.top >= library.bottom)
+            f.click("Settings")
+            assertTrue(f.await { f.has("Access") && f.has("Backup") })
+            val access = f.bounds("Access")
+            val backup = f.bounds("Backup")
+            assertTrue("separate settings panes", backup.left > access.right)
+            assertTrue("both sections start in the viewport", access.top < backup.bottom && backup.top < access.bottom)
+        }
+
     private fun present(width: Int = 320, height: Int = 640, test: (Fixture) -> Unit) {
         val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
@@ -160,6 +175,13 @@ class RecentlyAddedPresentationTest {
         private fun nodes(merged: Boolean = true) = WindowInspector.getGlobalWindowViews().flatMap { it.roots() }
             .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = merged) }
         fun has(label: String): Boolean { var found = false; main { found = nodes().any { label in it.labels } }; return found }
+        fun bounds(label: String, clickable: Boolean = false): androidx.compose.ui.geometry.Rect {
+            var bounds = androidx.compose.ui.geometry.Rect.Zero
+            main {
+                bounds = nodes().first { label in it.labels && (!clickable || SemanticsActions.OnClick in it.config) }.boundsInRoot
+            }
+            return bounds
+        }
         fun clickableCount(label: String): Int {
             var count = 0
             main { count = nodes().count { label in it.labels && SemanticsActions.OnClick in it.config } }

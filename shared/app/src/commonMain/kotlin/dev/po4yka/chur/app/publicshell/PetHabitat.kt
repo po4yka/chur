@@ -71,6 +71,22 @@ internal fun PetHabitat(petSize: Float, modifier: Modifier = Modifier) {
         val halo = Brush.radialGradient(listOf(light.copy(alpha = .25f), light.copy(alpha = 0f)),
             center = flower, radius = (30f * unit).coerceAtLeast(1f))
         val bedRadius = minOf(petSize * .44f, w * .4f)
+        val leafBed = Path().apply {
+            moveTo(bed.x - bedRadius, bed.y - 5f * unit)
+            cubicTo(bed.x - bedRadius * .65f, bed.y - 6f * unit, bed.x, bed.y - 16f * unit,
+                bed.x + bedRadius, bed.y - 12f * unit)
+            cubicTo(bed.x + bedRadius * .66f, bed.y + 15f * unit, bed.x - bedRadius * .35f,
+                bed.y + 23f * unit, bed.x - bedRadius, bed.y - 5f * unit)
+            close()
+        }
+        val vein = Path().apply {
+            moveTo(bed.x - bedRadius, bed.y - 5f * unit)
+            quadraticTo(bed.x - bedRadius * .45f, bed.y + 10f * unit, bed.x + bedRadius, bed.y - 12f * unit)
+            moveTo(bed.x - bedRadius * .23f, bed.y + 2f * unit)
+            quadraticTo(bed.x - bedRadius * .2f, bed.y + 6f * unit, bed.x - bedRadius * .08f, bed.y + 10f * unit)
+            moveTo(bed.x + bedRadius * .2f, bed.y - unit)
+            quadraticTo(bed.x + bedRadius * .26f, bed.y + 2f * unit, bed.x + bedRadius * .38f, bed.y + 4f * unit)
+        }
         onDrawBehind {
             drawRect(background)
             drawPath(ridge, distantHill)
@@ -81,13 +97,10 @@ internal fun PetHabitat(petSize: Float, modifier: Modifier = Modifier) {
             drawCircle(light, 3.5f * unit, flower)
             drawPath(bell, moss)
             if (w >= petSize && h >= petSize) {
-                val bedTop = bed - Offset(bedRadius, 9f * unit)
-                val bedSize = Size(2f * bedRadius, 20f * unit)
-                drawOval(foliage.copy(alpha = .35f), bedTop + Offset(0f, 5f * unit), bedSize)
-                drawOval(moss, bedTop, bedSize)
-                drawOval(foliage, bedTop + Offset(bedRadius * .14f, 2f * unit),
-                    Size(bedRadius * 1.72f, 10f * unit))
-                drawArc(mist.copy(alpha = .72f), 28f, 124f, false, bedTop, bedSize, style = Stroke(1.5f * unit))
+                drawOval(foliage.copy(alpha = .22f), bed - Offset(bedRadius * .8f, -5f * unit),
+                    Size(1.65f * bedRadius, 11f * unit))
+                drawPath(leafBed, moss)
+                drawPath(vein, mist.copy(alpha = .76f), style = Stroke(1.4f * unit))
             }
         }
     })

@@ -51,6 +51,25 @@ class PublicUtilityStore(
         write("appearance", buildJsonObject { put("version", 1); put("mode", value) }.toString())
         _appearance.value = value
     }
+    internal fun petRest(): PetRest {
+        val raw = read("pet") ?: return PetRest()
+        require(raw.length <= 512)
+        val document = Json.parseToJsonElement(raw).jsonObject
+        require(document.getValue("version").jsonPrimitive.int == 1) { "Unsupported pet state version" }
+        return PetRest(document.getValue("sleeping").jsonPrimitive.boolean,
+            document["wakeAtMs"]?.jsonPrimitive?.long, document.getValue("day").jsonPrimitive.long)
+    }
+
+    internal fun savePetRest(rest: PetRest) {
+        petRest() // Preserve unreadable or unsupported public data.
+        write("pet", buildJsonObject {
+            put("version", 1)
+            put("sleeping", rest.sleeping)
+            rest.wakeAtMs?.let { put("wakeAtMs", it) }
+            put("day", requireNotNull(rest.day))
+        }.toString())
+    }
+
     fun history(): List<Calculation> {
         val raw = read("calculator") ?: return emptyList()
         require(raw.length <= 512 * 1024)

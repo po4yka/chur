@@ -10,13 +10,16 @@ public-application preferences inside authenticated Settings.
 
 The pet supports greeting, bounded dragging, a repeatable firefly treat, a
 movable toy, sleep, and wake. It has no progression, needs, rewards, sound, or
-background simulation. Leaving the scene resets the activity and position.
+background simulation. Sleep continues between visits. Other activities and
+drag positions last for the current scene.
 The 144dp touch target includes transparent margins. An undersized scene keeps
 controls usable and does not create a renderer.
 
 Tap the moon to change sleep. Hold it or use the Sleep timer accessibility
 action to set a nap of 1 to 1440 minutes. Chur wakes when the timer ends.
-Waking Chur manually or leaving the scene cancels the timer. The configured
+Leaving the scene keeps the wake time. On return, Chur sleeps on its leaf
+until that time or wakes there if the nap has ended. A manual wake cancels
+the timer. The configured
 eight-digit transition code in the Minutes field opens normal authentication
 on Start. The field clears on background and dismissal. About's Version
 fallback remains available. Public pet help does not explain private access.

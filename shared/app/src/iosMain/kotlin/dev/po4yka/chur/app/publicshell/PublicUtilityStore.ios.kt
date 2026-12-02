@@ -15,7 +15,7 @@ internal actual fun publicCodeDigest(value: String): String {
 }
 actual fun publicUtilityStore(publicDirectory: String, settingsDirectory: String): PublicUtilityStore {
     fun path(key: String): String {
-        require(key in setOf("entry", "appearance", "calculator"))
+        require(key in setOf("entry", "appearance", "calculator", "pet"))
         val directory = if (key == "entry") settingsDirectory else publicDirectory
         val parent = directory.substringBeforeLast('/')
         for (component in listOf(parent, directory)) {

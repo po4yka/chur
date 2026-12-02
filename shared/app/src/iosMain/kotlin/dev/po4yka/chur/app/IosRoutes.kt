@@ -280,7 +280,8 @@ private fun PublicShellContent(controller: ChurController, route: AppRoute) {
                 dev.po4yka.chur.app.publicshell.PetScreen(
                     onOpenSettings = { controller.goTo(AppRoute.PublicSettings) },
                     onSubmitCode = controller::submitPublicCode, inputEpoch = inputEpoch,
-                    onNavigationBusy = controller::setLauncherNavigationBusy)
+                    onNavigationBusy = controller::setLauncherNavigationBusy,
+                    showFirstWriteDisclosure = disclosureDue, onAcknowledgeDisclosure = controller::acknowledgeDisclosure)
             }
             PublicShellKind.NOTES -> PublicNotesShell(controller) { controller.goTo(AppRoute.PublicSettings) }
             PublicShellKind.CALCULATOR -> CalculatorScreen(onOpenSettings = { controller.goTo(AppRoute.PublicSettings) }, onSubmitCode = controller::submitPublicCode,

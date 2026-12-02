@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
@@ -35,8 +36,9 @@ import dev.po4yka.chur.app.spirit.*
 import dev.po4yka.chur.app.onboarding.*
 import dev.po4yka.chur.app.theme.LocalChurMotion
 import dev.po4yka.chur.app.theme.SettingsGlyph
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import dev.po4yka.chur.app.PublicShell
+import dev.po4yka.chur.app.notes.Disclosure
+import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -45,14 +47,23 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
-              inputEpoch: Long = 0L, onNavigationBusy: (Boolean) -> Unit = {}) {
+              inputEpoch: Long = 0L, onNavigationBusy: (Boolean) -> Unit = {},
+              showFirstWriteDisclosure: Boolean = false, onAcknowledgeDisclosure: () -> Unit = {}) {
     val guide = LocalGuide.current
     val guideToken = guide?.session?.collectAsState()?.value?.token
     val size = 144.dp
     val density = LocalDensity.current
     val sizePx = with(density) { size.toPx() }
     val reduced = LocalChurMotion.current.reducedMotion
-    var pet by remember { mutableStateOf(PetState()) }
+    val store = LocalPublicUtilities.current
+    val restored = remember(store) { runCatching { store.petRest() } }
+    var rest by remember(store) { mutableStateOf(restored.getOrElse { PetRest() }) }
+    var storageFailed by remember(store) { mutableStateOf(restored.isFailure) }
+    var pet by remember(store) {
+        val initial = PetState()
+        mutableStateOf(if (rest.sleeping) initial.copy(activity = PetActivity.SLEEP,
+            interaction = initial.interaction.copy(render = initial.interaction.render.copy(clip = "sleep_loop"))) else initial)
+    }
     var room by remember { mutableStateOf(false) }
     var placed by remember { mutableStateOf(false) }
     var sceneSize by remember { mutableStateOf(IntSize.Zero) }
@@ -61,8 +72,10 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     var treat by remember { mutableFloatStateOf(0f) }
     var hand by remember(inputEpoch) { mutableStateOf<OfferedHand?>(null) }
     var treatSerial by remember { mutableIntStateOf(0) }
-    val sceneScope = rememberCoroutineScope()
-    var wakeTimer by remember { mutableStateOf<Job?>(null) }
+    var consentGiven by remember(store) { mutableStateOf(false) }
+    val canSave = !showFirstWriteDisclosure || consentGiven
+    var pendingSleep by remember(inputEpoch, store) { mutableStateOf<(() -> Unit)?>(null) }
+    val focused = LocalWindowInfo.current.isWindowFocused
     var timerOpen by remember(inputEpoch) { mutableStateOf(false) }
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Only the activity is read at this level, so drags and toy steps recompose the scene, not the whole screen.
@@ -92,7 +105,41 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     fun releaseHand() { hand = null; pet = pet.releaseHand() }
     fun event(step: GuideStep) { guide?.event(step, guideToken) }
     fun act(action: PetAction) { pet = pet.act(action) }
-    DisposableEffect(timerOpen) { onNavigationBusy(timerOpen); onDispose { onNavigationBusy(false) } }
+    fun updateRest(next: PetRest, save: Boolean) {
+        rest = next
+        if (save) {
+            storageFailed = try { store.savePetRest(next); false } catch (_: Exception) { true }
+        }
+    }
+    fun setSleep(sleep: Boolean, minutes: Int? = null) {
+        fun apply() {
+            val now = Clock.System.now().toEpochMilliseconds()
+            updateRest(PetRest(sleep, minutes?.let { now + it * 60_000L }, PetRest.utcDay(now)), save = true)
+            if ((pet.activity == PetActivity.SLEEP) != sleep) act(PetAction.SLEEP)
+            event(GuideStep.PET_SLEEP)
+        }
+        if (canSave) apply() else pendingSleep = ::apply
+    }
+    // The clock is checked again on focus. The app does not schedule an alarm or service.
+    LaunchedEffect(store, focused, canSave, rest.wakeAtMs, inputEpoch) {
+        if (!focused) return@LaunchedEffect
+        val now = Clock.System.now().toEpochMilliseconds()
+        val today = PetRest.utcDay(now)
+        if (!rest.sleeping && pet.activity == PetActivity.REST && rest.longAbsence(now)) act(PetAction.GREET)
+        if (canSave && !rest.napEnded(now) && rest.day != today) updateRest(rest.copy(day = today), save = true)
+        val deadline = rest.wakeAtMs ?: return@LaunchedEffect
+        while (rest.wakeAtMs == deadline) {
+            val current = Clock.System.now().toEpochMilliseconds()
+            if (rest.napEnded(current)) {
+                updateRest(PetRest(day = PetRest.utcDay(current)), save = canSave)
+                if (pet.activity == PetActivity.SLEEP) act(PetAction.SLEEP)
+                break
+            }
+            delay(deadline - current)
+        }
+    }
+    val busy = timerOpen || pendingSleep != null
+    DisposableEffect(busy) { onNavigationBusy(busy); onDispose { onNavigationBusy(false) } }
     LaunchedEffect(sleeping, pet.interaction.maxX, pet.interaction.maxY, reduced) {
         if (!sleeping || !room) return@LaunchedEffect
         val start = Offset(pet.interaction.x, pet.interaction.y)
@@ -134,7 +181,7 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
         event(GuideStep.PET_TREAT)
     }
     val idle by remember { derivedStateOf { pet.activity == PetActivity.REST && !pet.interaction.pressed } }
-    val mayOffer = idle && room && !timerOpen && guideToken == null && LocalWindowInfo.current.isWindowFocused
+    val mayOffer = idle && room && !busy && guideToken == null && focused
     OfferFirefly(mayOffer, reduced, sceneSize, sizePx, inputEpoch,
         petCenter = { Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2) },
         onNotice = {
@@ -168,15 +215,20 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
             }
         }
     }
-    if (timerOpen) SleepTimerDialog(onSubmitCode = onSubmitCode, onStart = { minutes ->
-        wakeTimer?.cancel()
-        if (pet.activity != PetActivity.SLEEP) act(PetAction.SLEEP)
-        event(GuideStep.PET_SLEEP)
-        wakeTimer = sceneScope.launch {
-            delay(minutes * 60_000L)
-            if (pet.activity == PetActivity.SLEEP) act(PetAction.SLEEP)
-        }
-    }, onClose = { timerOpen = false })
+    if (timerOpen) SleepTimerDialog(onSubmitCode = onSubmitCode, onStart = { setSleep(true, it) },
+        onClose = { timerOpen = false })
+    pendingSleep?.let { applySleep ->
+        AlertDialog(onDismissRequest = { pendingSleep = null },
+            title = { Text(utilityText("Data storage", "Хранение данных")) },
+            text = { Text(Disclosure.storage(PublicShell.PET)) },
+            confirmButton = { TextButton(onClick = {
+                consentGiven = true
+                onAcknowledgeDisclosure()
+                pendingSleep = null
+                applySleep()
+            }) { Text(utilityText("Got it", "Понятно")) } },
+            dismissButton = { TextButton(onClick = { pendingSleep = null }) { Text(utilityText("Cancel", "Отмена")) } })
+    }
     Scaffold(topBar = { TopAppBar(title = { Text(utilityText("Chur", "Чур")) }, actions = {
         IconButton(onClick = onOpenSettings) { Icon(SettingsGlyph, utilityText("Settings", "Настройки")) }
     }) }) { padding ->
@@ -187,12 +239,12 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 toy = Offset(toy.x.coerceIn(0f, it.width.toFloat()), toy.y.coerceIn(0f, it.height.toFloat()))
                 pet = pet.copy(interaction = pet.interaction.bounds(it.width.toFloat(), it.height.toFloat(), sizePx).up(true))
                 if (!placed && room) {
-                    val position = if (sleeping) petSleepCorner(pet.interaction.maxX, pet.interaction.maxY)
+                    val position = if (sleeping || restored.getOrNull()?.sleeping == true) petSleepCorner(pet.interaction.maxX, pet.interaction.maxY)
                         else Offset(pet.interaction.maxX / 2, pet.interaction.maxY / 2)
                     pet = pet.copy(interaction = pet.interaction.copy(x = position.x, y = position.y))
                     toy = Offset(it.width / 2f, it.height / 2f); placed = true
                 }
-            }.offerHandGesture(room && !timerOpen && (activity == PetActivity.REST || activity == PetActivity.NUZZLE),
+            }.offerHandGesture(room && !busy && focused && (activity == PetActivity.REST || activity == PetActivity.NUZZLE),
                 inputEpoch, sizePx, petCentre = { Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2) },
                 offer = { offerHand(it, fromButton = false) }, release = ::releaseHand)
                 .pointerInput(inputEpoch, sizePx) {
@@ -291,6 +343,9 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 }
                 if (!room) Text(utilityText("More room is needed to show Chur. The controls still work.", "Для Чура нужно больше места. Кнопки по-прежнему работают."), Modifier.padding(16.dp))
             }
+            if (storageFailed) Text(utilityText("Pet state is unavailable on this device. You can still play.",
+                "Не удаётся прочитать или сохранить состояние питомца. Вы можете продолжить игру."),
+                Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !sleeping, modifier = Modifier.guideTarget("treat"), onClick = { act(PetAction.TREAT); treatSerial++ }) { Text(utilityText("Treat", "Угостить")) }
                 TextButton(enabled = !sleeping, modifier = Modifier.guideTarget("toy"), onClick = {
@@ -303,7 +358,7 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 // TextButton has no long press, so match its role, shape, and text style by hand.
                 Row(Modifier.guideTarget("sleep").clip(ButtonDefaults.textShape).combinedClickable(
                     role = Role.Button,
-                    onClick = { wakeTimer?.cancel(); act(PetAction.SLEEP); event(GuideStep.PET_SLEEP) },
+                    onClick = { setSleep(!sleeping) },
                     onLongClickLabel = timerLabel, onLongClick = { timerOpen = true },
                 ).semantics {
                     customActions = listOf(CustomAccessibilityAction(timerLabel) { timerOpen = true; true })

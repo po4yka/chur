@@ -188,6 +188,39 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun pet_sleep_survives_scene_reopen_only_after_storage_is_acknowledged() {
+        val files = mutableMapOf<String, String>()
+        val shown = mutableStateOf(true)
+        val disclosureDue = mutableStateOf(true)
+        present(scale = 1f, content = {
+            if (shown.value) {
+                val store = androidx.compose.runtime.remember { dev.po4yka.chur.app.publicshell.PublicUtilityStore(files::get, files::put) }
+                CompositionLocalProvider(dev.po4yka.chur.app.publicshell.LocalPublicUtilities provides store) {
+                    dev.po4yka.chur.app.publicshell.PetScreen({}, { false },
+                        showFirstWriteDisclosure = disclosureDue.value, onAcknowledgeDisclosure = { disclosureDue.value = false })
+                }
+            }
+        }) { f ->
+            f.click("Sleep")
+            f.confirm("Cancel")
+            assertTrue(f.await { f.has("Chur companion") })
+            assertTrue(files.isEmpty())
+            f.click("Sleep")
+            f.confirm("Got it")
+            assertTrue(f.await { f.has("Chur is sleeping") })
+            f.main { shown.value = false }
+            assertTrue(f.await { !f.has("Wake") })
+            f.main { shown.value = true }
+            assertTrue(f.await { f.has("Chur is sleeping") })
+            f.click("Wake")
+            f.main { shown.value = false }
+            assertTrue(f.await { !f.has("Sleep") })
+            f.main { shown.value = true }
+            assertTrue(f.await { f.has("Chur companion") })
+        }
+    }
+
+    @Test
     fun pet_long_press_does_not_sleep_and_background_revokes_code_input() {
         val epoch = mutableStateOf(0L)
         present(scale = 1f, nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }, epoch.value) }) { f ->

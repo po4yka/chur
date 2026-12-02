@@ -54,7 +54,12 @@ Every public screen has a visible Settings control. Settings is a separate route
 ### Chur pet and onboarding
 
 Chur is a local pet scene with greeting, dragging, treats, a movable toy, and
-sleep. It has no progression or needs. State ends with the screen session.
+sleep. A firefly invites an idle pet to play. The pet can approach an offered
+hand and responds to treats according to its recent activity. It has no
+progression, needs, or penalties. After the public storage disclosure, it can
+keep one record with the current sleep state, the end time of a timed nap, and
+the latest visit day in UTC. A return after seven or more days can trigger a
+greeting. Play and gestures are transient.
 The first-launch guide offers all four applications, then explains creation,
 recovery, library controls, and settings. It can be skipped. Existing users keep
 their selected application and can start tutorials manually.

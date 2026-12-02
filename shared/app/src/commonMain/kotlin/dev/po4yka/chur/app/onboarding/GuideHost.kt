@@ -143,7 +143,7 @@ private fun guideText(step: GuideStep, variant: GuideLessonVariant?): String = w
     GuideStep.PET_MOVE -> utilityText("Drag Chur to a new place, or use the accessible Move action.", "Перенесите Чура в другое место или используйте доступное действие «Переместить».")
     GuideStep.PET_TREAT -> utilityText("Use Treat to offer a firefly. You never run out of treats.", "Нажмите «Угостить», чтобы предложить огонёк. Угощения не заканчиваются.")
     GuideStep.PET_TOY -> utilityText("Use Toy, then move the firefly. Chur follows it. Press again to put the toy away.", "Нажмите «Игрушка» и двигайте огонёк: Чур следует за ним. Повторное нажатие убирает игрушку.")
-    GuideStep.PET_SLEEP -> utilityText("Tap the moon to let Chur sleep. Tap again to wake up. Each new visit starts with an awake companion.", "Нажмите луну, чтобы Чур уснул, и ещё раз, чтобы разбудить. При новом посещении питомец бодрствует.")
+    GuideStep.PET_SLEEP -> utilityText("Tap the moon to let Chur sleep. Tap again to wake up, or hold the moon to set a nap timer. Sleep continues between visits.", "Нажмите луну, чтобы Чур уснул. Нажмите ещё раз, чтобы разбудить, или удерживайте луну, чтобы задать таймер сна. Чур продолжает спать между посещениями.")
 }
 
 

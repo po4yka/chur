@@ -141,7 +141,7 @@ fun NotesScreen(
                     NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
                     TextButton(onClick = { selecting = !selecting; selection = emptySet(); tools = false }) { Text(utilityText("Select notes", "Выбрать заметки")) }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    NoteBinaryImportAction("Import note package", NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
+                    NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
                         onImported = { _, bytes ->
                             packageBusy = true
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -188,7 +188,7 @@ fun NotesScreen(
                     TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
                 }
                 NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
-                if (importFailed) Text("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", color = colors.error)
+                if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
                 if (packageFailed) Text(utilityText("The action could not be completed. Check your notes and try again.", "Не удалось завершить действие. Проверьте заметки и повторите попытку."), color = colors.error)
                 if (showFirstWriteDisclosure) {
                     FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
@@ -205,7 +205,11 @@ fun NotesScreen(
                     val selectedNotes = visible.filter { it.id in selection }
                     FlowRow {
                         TextButton(onClick = { selection = visible.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
-                        listOf(true to "Pin", false to "Unpin", null to "Trash").forEach { (pin, label) ->
+                        listOf(
+                            true to utilityText("Pin", "Закрепить"),
+                            false to utilityText("Unpin", "Открепить"),
+                            null to utilityText("Trash", "В корзину"),
+                        ).forEach { (pin, label) ->
                             TextButton(enabled = selectedNotes.isNotEmpty() && !packageBusy, onClick = {
                                 packageBusy = true
                                 scope.launch {
@@ -244,7 +248,7 @@ fun NotesScreen(
                                     }, onLongClick = { selecting = true; selection = selection + note.id }) }
                                 }
                                 else Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(ChurSpacing.two)) {
-                                    Text(note.displayTitle.ifBlank { "Untitled" })
+                                    Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") })
                                     Text(note.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Row {
                                         TextButton(enabled = !packageBusy, onClick = {
@@ -305,7 +309,7 @@ private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = utilityText("Select note", "Выбрать заметку"))) {
         Column(modifier = Modifier.padding(ChurSpacing.three)) {
             Text(
-                text = note.displayTitle.ifBlank { "Untitled" },
+                text = note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") },
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -320,9 +324,9 @@ private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
                 )
             }
             if (note.pinned) Text(utilityText("Pinned", "Закреплено"), style = MaterialTheme.typography.labelSmall)
-            note.folder?.let { Text("Folder: $it", style = MaterialTheme.typography.labelSmall) }
+            note.folder?.let { Text(utilityText("Folder: $it", "Папка: $it"), style = MaterialTheme.typography.labelSmall) }
             if (note.tags.isNotEmpty()) Text(note.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall)
-            if (note.attachments.isNotEmpty()) Text("${note.attachments.size} attachments", style = MaterialTheme.typography.labelSmall)
+            if (note.attachments.isNotEmpty()) Text(utilityText("${note.attachments.size} attachments", "Вложений: ${note.attachments.size}"), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -348,7 +352,7 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
             )
             Text(
                 text = if (hasQuery) {
-                    "Try a different word."
+                    utilityText("Try a different word.", "Попробуйте другое слово.")
                 } else {
                     // "Notes stay on this device" read as a privacy
                     // assurance for content `DISCREET_MODE.md` requires be
@@ -459,15 +463,17 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
     if (exit.requested) {
         AlertDialog(
             onDismissRequest = exit::keepEditing,
-            title = { ExcludeWindowFromCapture(); Text(if (writeFailed) "Save failed" else "Saving note") },
-            text = { Text(if (writeFailed) "Your draft is still here. Retry saving before leaving, or discard unsaved changes."
-                else "The editor will close after this note has been saved.") },
+            title = { ExcludeWindowFromCapture(); Text(if (writeFailed) utilityText("Save failed", "Ошибка сохранения") else utilityText("Saving note", "Сохранение заметки")) },
+            text = { Text(if (writeFailed) utilityText(
+                "Your draft is still here. Retry saving before leaving, or discard unsaved changes.",
+                "Черновик остался в редакторе. Перед выходом повторите сохранение или отбросьте изменения.",
+            ) else utilityText("The editor will close after this note has been saved.", "Редактор закроется после сохранения заметки.")) },
             confirmButton = { TextButton(enabled = writeFailed, onClick = {
                 currentDraftNote()?.let { exit.request(it, savedNote, onSave, closeWithoutSave) }
-            }) { Text(if (writeFailed) "Retry" else "Saving…") } },
+            }) { Text(if (writeFailed) utilityText("Retry", "Повторить") else utilityText("Saving…", "Сохранение…")) } },
             dismissButton = { Row {
-                TextButton(onClick = exit::keepEditing) { Text("Keep editing") }
-                TextButton(onClick = { exit.discard(closeWithoutSave) }) { Text("Discard") }
+                TextButton(onClick = exit::keepEditing) { Text(utilityText("Keep editing", "Продолжить редактирование")) }
+                TextButton(onClick = { exit.discard(closeWithoutSave) }) { Text(utilityText("Discard", "Отбросить изменения")) }
             } },
         )
     }
@@ -476,8 +482,8 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
     if (confirmingDelete) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
-            title = { ExcludeWindowFromCapture(); Text("Move this note to Trash?") },
-            text = { Text("You can restore the note and its retained versions from Trash.") },
+            title = { ExcludeWindowFromCapture(); Text(utilityText("Move this note to Trash?", "Переместить заметку в корзину?")) },
+            text = { Text(utilityText("You can restore the note and its retained versions from Trash.", "Заметку и её сохранённые версии можно восстановить из корзины.")) },
             confirmButton = {
                 DestructiveButton(enabled = !attachmentBusy, onClick = {
                     val latest = currentDraftNote() ?: return@DestructiveButton
@@ -490,7 +496,7 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                         } catch (_: Exception) { attachmentFailed = true
                         } finally { attachmentBusy = false }
                     }
-                }) { Text("Move to Trash") }
+                }) { Text(utilityText("Move to Trash", "Переместить в корзину")) }
             },
             dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )
@@ -499,25 +505,30 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
     history?.let { versions -> AlertDialog(onDismissRequest = { if (!attachmentBusy) history = null },
         title = { ExcludeWindowFromCapture(); Text(utilityText("Version history", "История версий")) },
         text = { LazyColumn(Modifier.height(360.dp)) {
-            item { Text("Up to 20 previous versions and 64 MiB of historical files are retained. Restoring creates a new current version.") }
-            if (versions.isEmpty()) item { Text("No previous versions yet.") }
+            item { Text(utilityText("Up to 20 previous versions and 64 MiB of historical files are retained. Restoring creates a new current version.", "Хранятся до 20 предыдущих версий и до 64 МиБ их вложений. При восстановлении появится новая текущая версия.")) }
+            if (versions.isEmpty()) item { Text(utilityText("No previous versions yet.", "Предыдущих версий пока нет.")) }
             items(versions, key = { it.id }) { version ->
                 TextButton(enabled = !attachmentBusy, onClick = { selectedVersion = version }) {
-                    Text("Revision ${version.note.revision} · ${version.note.displayTitle.ifBlank { "Untitled" }} · ${version.note.attachments.size} files")
+                    val label = version.note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") }
+                    val files = version.note.attachments.size
+                    Text(utilityText("Revision ${version.note.revision} · $label · $files files",
+                        "Версия ${version.note.revision} · $label · файлов: $files"))
                 }
             }
             selectedVersion?.let { version -> item {
-                Text("Selected revision ${version.note.revision}", style = MaterialTheme.typography.titleSmall)
+                Text(utilityText("Selected revision ${version.note.revision}", "Выбрана версия ${version.note.revision}"), style = MaterialTheme.typography.titleSmall)
                 Text(version.note.body.take(4000))
-                if (version.note.body.length > 4000) Text("Preview shows the first 4000 characters. Restore includes the complete note and files.")
-                Text("Folder: ${version.note.folder.orEmpty()} · ${version.note.tags.joinToString(", ")}")
-                TextButton(enabled = !attachmentBusy, onClick = { restoreConfirm = true }) { Text("Restore this version") }
+                if (version.note.body.length > 4000) Text(utilityText("Preview shows the first 4000 characters. Restore includes the complete note and files.", "Показаны первые 4000 символов. При восстановлении будут возвращены полный текст и файлы."))
+                val folder = version.note.folder.orEmpty()
+                val tags = version.note.tags.joinToString(", ")
+                Text(utilityText("Folder: $folder · $tags", "Папка: $folder · $tags"))
+                TextButton(enabled = !attachmentBusy, onClick = { restoreConfirm = true }) { Text(utilityText("Restore this version", "Восстановить эту версию")) }
             } }
         } },
         confirmButton = { TextButton(enabled = !attachmentBusy, onClick = { history = null; selectedVersion = null }) { Text(utilityText("Close", "Закрыть")) } }) }
     if (restoreConfirm) AlertDialog(onDismissRequest = { if (!attachmentBusy) restoreConfirm = false },
-        title = { ExcludeWindowFromCapture(); Text("Restore this version?") },
-        text = { Text("Its text, folder, tags and files become current. The current version is retained within history limits.") },
+        title = { ExcludeWindowFromCapture(); Text(utilityText("Restore this version?", "Восстановить эту версию?")) },
+        text = { Text(utilityText("Its text, folder, tags and files become current. The current version is retained within history limits.", "Текст, папка, теги и файлы выбранной версии станут текущими. Текущая версия сохранится в пределах лимита истории.")) },
         confirmButton = { TextButton(enabled = !attachmentBusy, onClick = {
             val version = selectedVersion ?: return@TextButton
             attachmentBusy = true; restoringHistory = true
@@ -529,13 +540,13 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 } catch (_: Exception) { attachmentFailed = true
                 } finally { attachmentBusy = false; restoringHistory = false }
             }
-        }) { Text("Restore version") } },
+        }) { Text(utilityText("Restore version", "Восстановить версию")) } },
         dismissButton = { TextButton(enabled = !attachmentBusy, onClick = { restoreConfirm = false }) { Text(utilityText("Cancel", "Отмена")) } })
 
     pendingRemoval?.let { id ->
         AlertDialog(onDismissRequest = { if (!attachmentBusy) pendingRemoval = null },
-            title = { ExcludeWindowFromCapture(); Text("Remove this attachment?") },
-            text = { Text("The file is removed from the current version. Earlier versions may retain it until history expires or the note is permanently deleted.") },
+            title = { ExcludeWindowFromCapture(); Text(utilityText("Remove this attachment?", "Удалить вложение?")) },
+            text = { Text(utilityText("The file is removed from the current version. Earlier versions may retain it until history expires or the note is permanently deleted.", "Файл будет удалён из текущей версии. Он может остаться в предыдущих версиях до истечения срока их хранения или до окончательного удаления заметки.")) },
             confirmButton = { TextButton(enabled = !attachmentBusy, onClick = {
                 attachmentBusy = true
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -616,12 +627,12 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 } finally { attachmentBusy = false } }
             }) { Text(utilityText("Version history", "История версий")) }
             }
-            TextButton(onClick = { details = !details }) { Text(utilityText(utilityText("Images and attachments", "Изображения и файлы"), "Изображения и файлы")) }
+            TextButton(onClick = { details = !details }) { Text(utilityText("Images and attachments", "Изображения и файлы")) }
             if (details) {
             Text(utilityText("Images and attachments", "Изображения и файлы"), style = MaterialTheme.typography.titleMedium)
 
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                NoteBinaryImportAction("Add image or file", NoteAttachments.MAX_FILE_BYTES,
+                NoteBinaryImportAction(utilityText("Add image or file", "Добавить изображение или файл"), NoteAttachments.MAX_FILE_BYTES,
                     enabled = !exit.requested && !attachmentBusy && attachments.size < NoteAttachments.MAX_ATTACHMENTS,
                     onImported = { name, bytes ->
                         attachmentBusy = true
@@ -640,7 +651,7 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                     }, onFailure = { attachmentFailed = true })
                 PublicNoteBinaryExportAction(notePackageExportFilename(title),
                     "application/vnd.chur.note+json", enabled = !exit.requested && !attachmentBusy,
-                    label = "Export note package", load = { onExportPackage(requireNotNull(currentDraftNote())) },
+                    label = utilityText("Export note package", "Экспортировать пакет заметки"), load = { onExportPackage(requireNotNull(currentDraftNote())) },
                     onFailure = { attachmentFailed = true })
             }
             }
@@ -650,7 +661,7 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(ChurSpacing.two)) {
                         Text(attachment.name, style = MaterialTheme.typography.titleSmall)
-                        Text("${attachment.sizeBytes} bytes · ${attachment.mimeType}", style = MaterialTheme.typography.bodySmall)
+                        Text(utilityText("${attachment.sizeBytes} bytes · ${attachment.mimeType}", "${attachment.sizeBytes} Б · ${attachment.mimeType}"), style = MaterialTheme.typography.bodySmall)
                         if (attachment.mimeType.startsWith("image/")) NoteAttachmentImage(attachment.id, attachment.name,
                             read = { onReadAttachment(attachment.id) })
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {

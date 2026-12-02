@@ -49,7 +49,7 @@ fun NoteOrganizationFields(folder: String, tags: List<String>, enabled: Boolean,
             } catch (_: IllegalArgumentException) { invalid = true; null }
             canonical?.let { onApply(it.first, it.second) }
         }) { Text(utilityText("Apply organization", "Применить")) }
-        if (invalid) Text("Use up to 16 tags and 64 UTF-8 bytes per folder or tag.")
+        if (invalid) Text(utilityText("Use up to 16 tags and 64 UTF-8 bytes per folder or tag.", "Можно добавить до 16 тегов. Название папки или тега может занимать до 64 байт в UTF-8."))
     }
 }
 
@@ -77,7 +77,7 @@ fun NoteFilterFields(folder: String, tag: String, enabled: Boolean, private: Boo
             }) { Text(utilityText("Apply filters", "Применить фильтры")) }
             TextButton(enabled = enabled, onClick = { folderDraft = ""; tagDraft = ""; onApply("", "") }) { Text(utilityText("Clear filters", "Сбросить фильтры")) }
         }
-        if (invalid) Text("Use valid labels up to 64 UTF-8 bytes each.")
+        if (invalid) Text(utilityText("Use valid labels up to 64 UTF-8 bytes each.", "Проверьте названия. Каждое может занимать до 64 байт в UTF-8."))
     }
 }
 
@@ -85,8 +85,8 @@ fun NoteFilterFields(folder: String, tag: String, enabled: Boolean, private: Boo
 fun NoteFilterSummary(folder: String, tag: String, enabled: Boolean, onClear: () -> Unit) {
     if (folder.isEmpty() && tag.isEmpty()) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(listOfNotNull(folder.takeIf { it.isNotEmpty() }?.let { "Folder: $it" },
-            tag.takeIf { it.isNotEmpty() }?.let { "Tag: $it" }).joinToString(" · "),
+        Text(listOfNotNull(folder.takeIf { it.isNotEmpty() }?.let { utilityText("Folder: $it", "Папка: $it") },
+            tag.takeIf { it.isNotEmpty() }?.let { utilityText("Tag: $it", "Тег: $it") }).joinToString(" · "),
             Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
         TextButton(enabled = enabled, onClick = onClear) { Text(utilityText("Clear filters", "Сбросить фильтры")) }
     }

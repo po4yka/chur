@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.app.PublicShell
+import dev.po4yka.chur.app.notes.NoteEditorScreen
+import dev.po4yka.chur.app.notes.OpenNote
 import dev.po4yka.chur.app.notes.NotesScreen
 import dev.po4yka.chur.app.notes.Disclosure
 import dev.po4yka.chur.app.notes.PublicSettingsScreen
@@ -222,6 +224,24 @@ class PublicShellPresentationTest {
             f.click("Select all")
             f.click("Pin")
             assertEquals(listOf("a"), affected)
+        }
+    }
+
+    @Test
+    fun russian_note_actions_and_trash_confirmation_follow_the_selected_language() {
+        val note = dev.po4yka.chur.notes.Note("a", "Текст", "", 1)
+        present(language = "ru", scale = 1f, content = {
+            NoteEditorScreen(OpenNote(note, isNew = false), onSave = {}, onRemove = {}, onBack = {},
+                onOpenSettings = {}, savedNote = note)
+        }) { f ->
+            assertTrue(f.await { f.has("Ещё") })
+            f.confirm("Ещё")
+            assertTrue(f.await { f.has("Добавить изображение или файл") && f.has("Экспортировать пакет заметки") })
+            f.click("Корзина")
+            assertTrue(f.await { f.has("Переместить заметку в корзину?") })
+            assertTrue(f.has("Переместить в корзину"))
+            f.confirm("Отмена")
+            assertTrue(f.await { !f.has("Переместить заметку в корзину?") })
         }
     }
 

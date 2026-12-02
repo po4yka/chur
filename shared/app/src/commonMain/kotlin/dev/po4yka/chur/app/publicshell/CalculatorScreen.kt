@@ -1,5 +1,7 @@
 package dev.po4yka.chur.app.publicshell
 
+import dev.po4yka.chur.app.notes.Disclosure
+import dev.po4yka.chur.app.PublicShell
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
@@ -102,7 +104,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     }
     pendingHistory?.let { row -> AlertDialog(onDismissRequest = { pendingHistory = null },
         title = { Text(utilityText("Data storage", "Хранение данных")) },
-        text = { Text(utilityText("Calculation history is not encrypted by this app. A system backup can include it.", "История вычислений не зашифрована приложением и может попасть в системную резервную копию.")) },
+        text = { Text(Disclosure.storage(PublicShell.CALCULATOR)) },
         confirmButton = { TextButton(onClick = { acceptedDisclosure = true; onAcknowledgeDisclosure(); pendingHistory = null; record(row) }) { Text(utilityText("Got it", "Понятно")) } },
         dismissButton = { TextButton(onClick = { pendingHistory = null }) { Text(utilityText("Cancel", "Отмена")) } }) }
     if (showingHistory) ModalBottomSheet(onDismissRequest = { showingHistory = false }) {

@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.notes
 
+import dev.po4yka.chur.app.PublicShell
 import dev.po4yka.chur.app.ExcludeWindowFromCapture
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardActions
@@ -316,7 +317,7 @@ private fun FirstWriteDisclosure(onAcknowledge: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             Text(
-                text = utilityText(Disclosure.FIRST_WRITE, "Заметки не зашифрованы приложением. Их может читать любой, у кого есть доступ к разблокированному устройству. Заметки могут попасть в системную резервную копию."),
+                text = Disclosure.storage(PublicShell.NOTES),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.ink,
             )

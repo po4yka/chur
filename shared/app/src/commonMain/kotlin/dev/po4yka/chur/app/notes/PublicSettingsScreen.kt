@@ -64,7 +64,7 @@ fun PublicSettingsScreen(
             TextButton(onClick = onTutorial) { Text(utilityText("How to use this app", "Как пользоваться приложением")) }
             HorizontalDivider()
             Text(utilityText("Data storage", "Хранение данных"), style = MaterialTheme.typography.titleMedium)
-            Text(utilityText(Disclosure.SETTINGS, "Заметки, история вычислений, фото и видео не зашифрованы приложением. Их может просматривать любой, у кого есть доступ к разблокированному устройству. Эти данные могут попасть в системную резервную копию."))
+            Text(Disclosure.storage(selectedShell))
             if (!discreet) {
                 // Existing installations keep their entry until the user tests and enables discreet mode.
                 onEncryptExternalFiles?.let { encrypt ->

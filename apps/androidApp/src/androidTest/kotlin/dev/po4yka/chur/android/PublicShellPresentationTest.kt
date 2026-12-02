@@ -36,7 +36,6 @@ import dev.po4yka.chur.app.notes.Disclosure
 import dev.po4yka.chur.app.notes.PublicSettingsScreen
 import dev.po4yka.chur.app.publicshell.CalculatorScreen
 import dev.po4yka.chur.app.publicshell.CameraScreen
-import dev.po4yka.chur.app.publicshell.PUBLIC_CAMERA_DISCLOSURE
 import dev.po4yka.chur.app.publicshell.PublicCameraPhoto
 import dev.po4yka.chur.app.theme.ChurTheme
 import java.io.File

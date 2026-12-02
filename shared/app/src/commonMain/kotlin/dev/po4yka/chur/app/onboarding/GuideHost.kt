@@ -27,7 +27,7 @@ internal fun Modifier.guideTarget(id: String, enabled: Boolean = true): Modifier
     val owner = remember(guide, id) { Any() }
     val session = guide?.session?.collectAsState()?.value
     var visible by remember { mutableStateOf(false) }
-    SideEffect { guide?.target(owner, id, visible && enabled) }
+    SideEffect { guide?.target(owner, id, visible, enabled) }
     DisposableEffect(guide, owner) { onDispose { guide?.releaseTargets(owner) } }
     onGloballyPositioned { coordinates ->
         val bounds = coordinates.boundsInWindow()
@@ -72,7 +72,8 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                 }
                 if (show && current != null) {
                     val step = current.step
-                    val targetVisible = step.target == null || targets[step.target] == true
+                    val target = targets[step.target]
+                    val targetVisible = step.target == null || target?.visible == true
                     Surface(tonalElevation = 3.dp, modifier = Modifier.onSizeChanged { onDockHeight(it.height / density) }) {
                         Column(Modifier.fillMaxWidth().heightIn(max = guideHeight).navigationBarsPadding()
                             .verticalScroll(rememberScrollState()).padding(12.dp)) {
@@ -86,7 +87,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                             if (step == GuideStep.PRIVACY) TextButton(onClick = {
                                 guide.event(step, current.token); controller.openVaultEntry()
                             }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
-                            if (step.informational && step != GuideStep.PRIVACY) TextButton(enabled = targetVisible,
+                            if (step.informational && step != GuideStep.PRIVACY) TextButton(enabled = step.target == null || target?.actionable == true,
                                 onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
                             FlowRow {
                                 TextButton(onClick = {

@@ -21,20 +21,30 @@ class GuideStore(private val read: () -> String? = { null }, private val write: 
     fun record(value: String) { require(value in setOf("seen", "complete", "skipped")); status(); write("1:$value") }
 }
 
+internal data class GuideTargetState(val visible: Boolean, val enabled: Boolean) {
+    val actionable get() = visible && enabled
+}
+
 class GuideCoordinator(private val store: GuideStore = GuideStore(), freshInstall: Boolean = false) {
-    private val targetOwners = mutableMapOf<Pair<Any, String>, Boolean>()
-    private val available = MutableStateFlow<Map<String, Boolean>>(emptyMap())
-    val targets = available.asStateFlow()
-    fun target(owner: Any, id: String, visible: Boolean) {
-        if (targetOwners[owner to id] == visible) return
-        targetOwners[owner to id] = visible
+    private val targetOwners = mutableMapOf<Pair<Any, String>, GuideTargetState>()
+    private val available = MutableStateFlow<Map<String, GuideTargetState>>(emptyMap())
+    internal val targets = available.asStateFlow()
+    internal fun target(owner: Any, id: String, visible: Boolean, enabled: Boolean = true) {
+        val state = GuideTargetState(visible, enabled)
+        if (targetOwners[owner to id] == state) return
+        targetOwners[owner to id] = state
         publishTargets()
     }
     fun releaseTargets(owner: Any) {
         targetOwners.keys.filter { it.first === owner }.forEach(targetOwners::remove)
         publishTargets()
     }
-    private fun publishTargets() { available.value = targetOwners.entries.groupBy { it.key.second }.mapValues { (_, entries) -> entries.any { it.value } } }
+    private fun publishTargets() {
+        available.value = targetOwners.entries.groupBy { it.key.second }.mapValues { (_, entries) ->
+            val states = entries.map { it.value }
+            states.firstOrNull { it.actionable } ?: states.firstOrNull { it.visible } ?: states.first()
+        }
+    }
     private var serial = 0L
     var offerPetLesson = false
     var petLessonPending = false

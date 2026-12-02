@@ -367,6 +367,7 @@ class PrivateNotesController internal constructor(
         update { it.copy(editor = PrivateNoteEditorState(loaded, attachments = attachments, organization = organization), history = null, historical = null, confirmation = null, loading = false) }
     }
     override fun title(value: String) = edit { copy(title = value) }
+    override fun currentBody(): String? = state.value.editor?.body
     override fun body(value: String) = edit { copy(body = value) }
     override fun pinned(value: Boolean) = edit { copy(pinned = value) }
     override fun format(value: PrivateNoteFormat) = edit { copy(format = value) }

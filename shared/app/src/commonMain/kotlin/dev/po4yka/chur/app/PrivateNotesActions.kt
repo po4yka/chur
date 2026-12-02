@@ -21,6 +21,7 @@ interface PrivateNotesActions {
     fun create()
     fun open(note: PrivateNoteSummary)
     fun title(value: String)
+    fun currentBody(): String?
     fun body(value: String)
     fun pinned(value: Boolean)
     fun format(value: PrivateNoteFormat)

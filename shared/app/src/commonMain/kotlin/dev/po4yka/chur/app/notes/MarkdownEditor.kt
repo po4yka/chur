@@ -78,6 +78,7 @@ import kotlinx.coroutines.withContext
 internal fun MarkdownEditor(
     body: String,
     onBodyChange: (String) -> Unit,
+    currentBody: () -> String?,
     markdown: Boolean,
     onMarkdownChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -98,7 +99,10 @@ internal fun MarkdownEditor(
     var replacement by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(body) {
-        if (value.text != body) value = TextFieldValue(body, TextRange(value.selection.start.coerceAtMost(body.length)))
+        // The owner can receive more keystrokes before this effect runs.
+        // Read its current draft so a delayed update cannot undo newer input.
+        val latest = currentBody() ?: return@LaunchedEffect
+        if (value.text != latest) value = TextFieldValue(latest, TextRange(value.selection.start.coerceAtMost(latest.length)))
     }
     DisposableEffect(history) { onDispose { history.clear() } }
     fun publish(next: TextFieldValue, record: Boolean = true) {

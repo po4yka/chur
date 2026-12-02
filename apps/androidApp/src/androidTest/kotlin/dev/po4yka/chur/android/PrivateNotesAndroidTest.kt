@@ -200,6 +200,26 @@ class PrivateNotesAndroidTest {
     }
 
     @Test
+    fun rapid_keyboard_input_survives_save_and_reopen() = present { fixture ->
+        val expected = "abcdefghijklmnopqrstuvwxyz"
+        fixture.create("Rapid typing", "")
+        fixture.fieldAction("private-note-body") { node ->
+            assertTrue(node.config[SemanticsActions.RequestFocus].action?.invoke() == true)
+        }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("input text $expected"),
+        ).use { it.readBytes() }
+        assertTrue("each key must reach the draft in order", fixture.await {
+            fixture.fieldText("private-note-body") == expected
+        })
+        fixture.clickTag("private-note-save")
+        assertTrue(fixture.await { fixture.hasText("Saved in this vault.") })
+        fixture.clickDescription("Back")
+        fixture.clickText("Rapid typing")
+        assertTrue(fixture.await { fixture.fieldText("private-note-body") == expected })
+    }
+
+    @Test
     fun accessibility_and_hardware_cut_do_not_copy_or_delete_private_draft_and_explicit_paste_works() = present { fixture ->
         val body = "Synthetic editable fixture"
         fixture.create("Public clipboard fixture", body)

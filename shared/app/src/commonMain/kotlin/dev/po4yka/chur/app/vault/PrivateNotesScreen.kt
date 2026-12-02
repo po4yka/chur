@@ -306,7 +306,7 @@ private fun PrivateNoteEditor(editor: PrivateNoteEditorState, actions: PrivateNo
                     keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Next), label = { Text("Title") },
                     modifier = Modifier.fillMaxWidth().privateNoteTextFieldPolicy().testTag("private-note-title"),
                     colors = churOutlinedTextFieldColors())
-                MarkdownEditor(editor.body, actions::body, editor.format == PrivateNoteFormat.MARKDOWN,
+                MarkdownEditor(editor.body, actions::body, actions::currentBody, editor.format == PrivateNoteFormat.MARKDOWN,
                     { actions.format(if (it) PrivateNoteFormat.MARKDOWN else PrivateNoteFormat.PLAIN_TEXT) },
                     Modifier.fillMaxWidth().height(editorHeight), private = true, enabled = !busy, readAttachment = readAttachment, attachmentIds = attachmentIds)
                 Row(verticalAlignment = Alignment.CenterVertically) {

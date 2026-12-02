@@ -240,6 +240,7 @@ class PrivateNotesPresentationTest {
             override fun create() { state.value = state.value.copy(editor = PrivateNoteEditorState(), error = null) }
             override fun open(note: PrivateNoteSummary) { state.value = state.value.copy(editor = PrivateNoteEditorState(this@Fixture.note)) }
             override fun title(value: String) { state.value = state.value.copy(editor = state.value.editor!!.copy(title = value)) }
+            override fun currentBody(): String? = state.value.editor?.body
             override fun body(value: String) { state.value = state.value.copy(editor = state.value.editor!!.copy(body = value)) }
             override fun pinned(value: Boolean) { state.value = state.value.copy(editor = state.value.editor!!.copy(pinned = value)) }
             override fun format(value: dev.po4yka.chur.ffi.PrivateNoteFormat) { state.value = state.value.copy(editor = state.value.editor!!.copy(format = value)) }

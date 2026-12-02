@@ -204,6 +204,7 @@ class SelectiveArchivePresentationTest {
             override fun create() = Unit
             override fun open(note: PrivateNoteSummary) = Unit
             override fun title(value: String) = Unit
+            override fun currentBody(): String? = notes.editor?.body
             override fun body(value: String) = Unit
             override fun pinned(value: Boolean) = Unit
             override fun format(value: dev.po4yka.chur.ffi.PrivateNoteFormat) = Unit

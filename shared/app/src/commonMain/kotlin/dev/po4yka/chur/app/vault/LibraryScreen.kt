@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import dev.po4yka.chur.app.onboarding.guideTarget
-import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.IntegrityGlyph
 import dev.po4yka.chur.app.theme.FileGlyph
@@ -106,34 +106,36 @@ data class LibraryTile(
  * The pair of enums is never stored and never shown as two values; §5.1 gives
  * the table that derives one word from both, and this is that table.
  */
-enum class PresentedState(val label: String) {
+enum class PresentedState(private val englishLabel: String, private val russianLabel: String) {
     /** Nothing to say; the tile shows its media. */
-    ORDINARY(""),
+    ORDINARY("", ""),
 
     /** `UNVERIFIED` or `RANGE_VERIFIED`. */
-    VERIFICATION_RECOMMENDED("Verification recommended"),
+    VERIFICATION_RECOMMENDED("Verification recommended", "Рекомендуется проверка"),
 
     /** `VERIFYING`. */
-    VERIFYING("Verifying"),
+    VERIFYING("Verifying", "Проверяется"),
 
     /** `COMPLETE_VERIFIED`. */
-    VERIFIED("Verified"),
+    VERIFIED("Verified", "Проверено"),
 
     /** `INCOMPLETE`. */
-    INCOMPLETE("Incomplete"),
+    INCOMPLETE("Incomplete", "Неполные данные"),
 
     /** `QUARANTINED`. */
-    QUARANTINED("Quarantined"),
+    QUARANTINED("Quarantined", "В карантине"),
 
     /** `UNSUPPORTED`. */
-    UNSUPPORTED("Unsupported format"),
+    UNSUPPORTED("Unsupported format", "Неподдерживаемый формат"),
 
     /** `MIGRATION_REQUIRED`. */
-    MIGRATION_REQUIRED("Migration required"),
+    MIGRATION_REQUIRED("Migration required", "Требуется обновление формата"),
 
     /** `CORRUPT`, which is a lifecycle state. */
-    CORRUPT("Corrupt"),
+    CORRUPT("Corrupt", "Повреждено"),
     ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 
     companion object {
         /** The table of §5.1, applied to one projection. */
@@ -208,7 +210,10 @@ fun ContentViewToggle(view: ContentView, onChange: (ContentView) -> Unit,
             TextButton(onClick = { onChange(choice) }, modifier = Modifier.semantics { selected = active },
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = if (active) colors.accent else colors.inkMuted)) {
-                Text("${if (active) "✓ " else ""}${if (choice == ContentView.GRID) "Grid" else "List"}")
+                Text(utilityText(
+                    "${if (active) "✓ " else ""}${if (choice == ContentView.GRID) "Grid" else "List"}",
+                    "${if (active) "✓ " else ""}${if (choice == ContentView.GRID) "Сетка" else "Список"}",
+                ))
             }
         }
     }
@@ -308,13 +313,13 @@ fun MediaBrowser(
         val index = tiles.indexOfFirst { it.projection.id == tile.projection.id }
         return Modifier.semantics {
             customActions = buildList {
-                if (index > 0) add(CustomAccessibilityAction("Move earlier") {
+                if (index > 0) add(CustomAccessibilityAction(utilityText("Move earlier", "Переместить ближе к началу")) {
                     onMove(tile.projection, tiles[index - 1].projection)
                     true
                 })
                 if (index >= 0 && index < tiles.lastIndex &&
                     (index < tiles.lastIndex - 1 || onLoadMore == null)) {
-                    add(CustomAccessibilityAction("Move later") {
+                    add(CustomAccessibilityAction(utilityText("Move later", "Переместить ближе к концу")) {
                         onMove(tile.projection, tiles.getOrNull(index + 2)?.projection)
                         true
                     })
@@ -402,12 +407,12 @@ fun MediaBrowser(
                         dragModifier(tile).then(reorderActions(tile)).then(if (tile == tiles.firstOrNull()) Modifier.guideTarget("open", !selecting) else Modifier).graphicsLayer {
                             if (dragged == tile.projection.id) { scaleX = 1.04f; scaleY = 1.04f; alpha = 0.8f }
                         }, if (hovered?.projection?.id == tile.projection.id && placement != null)
-                            if (after) "Place after" else "Place before" else null)
+                            if (after) utilityText("Place after", "Поместить после") else utilityText("Place before", "Поместить перед") else null)
                 }
                 if (onLoadMore != null) item(key = "load-more") {
                     LaunchedEffect(tiles.size) { onLoadMore() }
                     Box(modifier = Modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
-                        Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                        Text(utilityText("Loading…", "Загрузка…"), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -426,12 +431,12 @@ fun MediaBrowser(
                     dragModifier(tile).then(reorderActions(tile)).then(if (tile == tiles.firstOrNull()) Modifier.guideTarget("open", !selecting) else Modifier).graphicsLayer {
                         if (dragged == tile.projection.id) { scaleX = 1.02f; scaleY = 1.02f; alpha = 0.8f }
                     }, if (hovered?.projection?.id == tile.projection.id && placement != null)
-                        if (after) "Place after" else "Place before" else null)
+                        if (after) utilityText("Place after", "Поместить после") else utilityText("Place before", "Поместить перед") else null)
             }
             if (onLoadMore != null) item(key = "load-more") {
                 LaunchedEffect(tiles.size) { onLoadMore() }
                 Box(modifier = Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
-                    Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                    Text(utilityText("Loading…", "Загрузка…"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -446,7 +451,10 @@ fun MediaBrowser(
                     .heightIn(max = 240.dp),
             ) {
                 Column {
-                    Text("${draggedItems.size} item${if (draggedItems.size == 1) "" else "s"} · Choose album…",
+                    Text(utilityText(
+                        "${draggedItems.size} item${if (draggedItems.size == 1) "" else "s"} · Choose album…",
+                        "Выбрано: ${draggedItems.size} · Выбрать альбом…",
+                    ),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             .padding(ChurSpacing.two), color = colors.accent)
                     if (albumTargets.isNotEmpty()) LazyColumn(
@@ -484,7 +492,7 @@ private fun MediaRow(tile: LibraryTile, selecting: Boolean, onOpen: () -> Unit, 
     val selectionProgress by animateFloatAsState(
         targetValue = if (tile.selected) 1f else 0f,
         animationSpec = tween(LocalChurMotion.current.stateDurationMillis),
-        label = "Row selection",
+        label = utilityText("Row selection", "Выделение строки"),
     )
     Row(
         modifier = modifier.fillMaxWidth()
@@ -538,7 +546,7 @@ internal fun mediaDetails(projection: ObjectProjection): String {
             add("${projection.width}×${projection.height}")
         }
         add(sizeLabel(projection.plaintextSize))
-        if (projection.favorite) add("Favorite")
+        if (projection.favorite) add(utilityText("Favorite", "В избранном"))
     }
     return details.joinToString(" · ")
 }
@@ -553,7 +561,7 @@ internal fun mediaDetails(projection: ObjectProjection): String {
 internal fun tileLabel(projection: ObjectProjection): String = buildList {
     add(kindLabel(projection.mediaKind))
     if (projection.durationMs > 0) add(spokenDuration(projection.durationMs))
-    if (projection.favorite) add("Favorite")
+    if (projection.favorite) add(utilityText("Favorite", "В избранном"))
     val state = PresentedState.of(projection)
     if (state != PresentedState.ORDINARY) add(state.label)
 }.joinToString(", ")
@@ -565,31 +573,32 @@ internal fun tileLabel(projection: ObjectProjection): String = buildList {
  */
 internal fun rowLabel(projection: ObjectProjection): String = buildList {
     add(tileLabel(projection))
-    if (projection.width > 0 && projection.height > 0) add("${projection.width} by ${projection.height}")
+    if (projection.width > 0 && projection.height > 0) add(utilityText("${projection.width} by ${projection.height}", "${projection.width} на ${projection.height}"))
     add(sizeLabel(projection.plaintextSize))
 }.joinToString(", ")
 
 private fun kindLabel(mediaKind: Int): String = when (mediaKind) {
-    MEDIA_CLASS_IMAGE -> "Photo"
-    MEDIA_CLASS_VIDEO -> "Video"
-    MEDIA_CLASS_AUDIO -> "Audio"
-    else -> "File"
+    MEDIA_CLASS_IMAGE -> utilityText("Photo", "Фото")
+    MEDIA_CLASS_VIDEO -> utilityText("Video", "Видео")
+    MEDIA_CLASS_AUDIO -> utilityText("Audio", "Аудио")
+    else -> utilityText("File", "Файл")
 }
 
 private fun sizeLabel(size: Long): String = when {
-    size >= 1_048_576 -> "${size / 1_048_576} MB"
-    size >= 1_024 -> "${size / 1_024} KB"
-    else -> "$size B"
+    size >= 1_048_576 -> utilityText("${size / 1_048_576} MB", "${size / 1_048_576} МБ")
+    size >= 1_024 -> utilityText("${size / 1_024} KB", "${size / 1_024} КБ")
+    else -> utilityText("$size B", "$size Б")
 }
 
 /** A length in words, "2 minutes 18 seconds", because "2:18" is read as a time of day. */
 private fun spokenDuration(durationMs: Long): String {
     val seconds = durationMs / 1_000
-    if (seconds == 0L) return "less than 1 second"
-    fun count(n: Long, unit: String) = "$n $unit${if (n == 1L) "" else "s"}"
+    if (seconds == 0L) return utilityText("less than 1 second", "менее 1 секунды")
+    fun count(n: Long, englishUnit: String, russianUnit: String) =
+        utilityText("$n $englishUnit${if (n == 1L) "" else "s"}", "$n $russianUnit")
     return buildList {
-        if (seconds >= 60) add(count(seconds / 60, "minute"))
-        if (seconds % 60 > 0 || seconds < 60) add(count(seconds % 60, "second"))
+        if (seconds >= 60) add(count(seconds / 60, "minute", "мин"))
+        if (seconds % 60 > 0 || seconds < 60) add(count(seconds % 60, "second", "с"))
     }.joinToString(" ")
 }
 
@@ -613,7 +622,7 @@ private fun MediaTile(
     val selectionProgress by animateFloatAsState(
         targetValue = if (tile.selected) 1f else 0f,
         animationSpec = tween(LocalChurMotion.current.stateDurationMillis),
-        label = "Tile selection",
+        label = utilityText("Tile selection", "Выделение плитки"),
     )
     // §11.4: selection is a 2dp outline plus a checkmark, never colour alone.
     Box(
@@ -665,7 +674,7 @@ private fun MediaTile(
                     .size(24.dp).padding(ChurSpacing.one), tint = colors.ink)
         }
         if (tile.projection.mediaKind == MEDIA_CLASS_FILE) {
-            Text("File", modifier = Modifier.align(Alignment.BottomStart).padding(ChurSpacing.one)
+            Text(utilityText("File", "Файл"), modifier = Modifier.align(Alignment.BottomStart).padding(ChurSpacing.one)
                 .clip(RoundedCornerShape(ChurSpacing.one)).background(colors.surface)
                 .padding(horizontal = ChurSpacing.one), color = colors.ink,
                 style = MaterialTheme.typography.labelSmall)
@@ -703,16 +712,16 @@ private fun selectionSemantics(tile: LibraryTile, label: String, onToggleSelecti
     Modifier.semantics {
         contentDescription = label
         if (tile.thumbnailConcealed) stateDescription =
-            if (tile.selected) "Selected, thumbnail hidden" else "Thumbnail hidden"
+            if (tile.selected) utilityText("Selected, thumbnail hidden", "Выбрано, миниатюра скрыта") else utilityText("Thumbnail hidden", "Миниатюра скрыта")
         selected = tile.selected
-        onLongClick(label = if (tile.selected) "Deselect" else "Select") { onToggleSelection(); true }
+        onLongClick(label = if (tile.selected) utilityText("Deselect", "Снять выделение") else utilityText("Select", "Выбрать")) { onToggleSelection(); true }
     }
 
 /** What a tap does, named for a screen reader: it opens, or it changes a running selection. */
 private fun clickLabel(tile: LibraryTile, selecting: Boolean): String = when {
-    !selecting -> "Open"
-    tile.selected -> "Deselect"
-    else -> "Select"
+    !selecting -> utilityText("Open", "Открыть")
+    tile.selected -> utilityText("Deselect", "Снять выделение")
+    else -> utilityText("Select", "Выбрать")
 }
 
 @Composable
@@ -782,7 +791,7 @@ fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier
         ) {
             PrivateBoundaryMark(size = 72.dp, media = true)
             Text(
-                if (albumName == null) utilityText("Your private library is empty", "Ваша библиотека пуста")
+                if (albumName == null) utilityText("Your private library is empty", "Ваша приватная библиотека пуста")
                 else utilityText("No items in “$albumName”", "В альбоме «$albumName» нет объектов"),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
@@ -807,18 +816,21 @@ fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier
  * The groups are ranges rather than timestamps, because §11.2 forbids a precise
  * time on a public surface and this label is one a screenshot can carry.
  */
-enum class TimeGroup(val label: String) {
+enum class TimeGroup(private val englishLabel: String, private val russianLabel: String) {
     /** Today. */
-    TODAY("Today"),
+    TODAY("Today", "Сегодня"),
 
     /** Yesterday. */
-    YESTERDAY("Yesterday"),
+    YESTERDAY("Yesterday", "Вчера"),
 
     /** This month, named. */
-    THIS_MONTH("This month"),
+    THIS_MONTH("This month", "В этом месяце"),
 
     /** Anything older. */
-    EARLIER("Earlier"),
+    EARLIER("Earlier", "Ранее"),
+    ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
 /**

@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.ffi.QuerySort
@@ -35,12 +36,14 @@ import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.TagSummary
 
 /** The catalog's four allocated media classes, encoded as ObjectQuery.kinds bits. */
-enum class MediaKindFilter(val label: String, mediaClass: Int) {
-    PHOTOS("Photos", MEDIA_CLASS_IMAGE),
-    VIDEOS("Videos", MEDIA_CLASS_VIDEO),
-    AUDIO("Audio", MEDIA_CLASS_AUDIO),
-    FILES("Files", 4),
+enum class MediaKindFilter(private val englishLabel: String, private val russianLabel: String, mediaClass: Int) {
+    PHOTOS("Photos", "Фото", MEDIA_CLASS_IMAGE),
+    VIDEOS("Videos", "Видео", MEDIA_CLASS_VIDEO),
+    AUDIO("Audio", "Аудио", MEDIA_CLASS_AUDIO),
+    FILES("Files", "Файлы", 4),
     ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 
     val bit: Int = 1 shl (mediaClass - 1)
 }
@@ -59,10 +62,10 @@ fun sortChoices(album: Boolean): List<QuerySort> =
     else listOf(QuerySort.CAPTURE_DESC, QuerySort.CAPTURE_ASC, QuerySort.IMPORT_DESC)
 
 fun sortLabel(sort: QuerySort, trash: Boolean): String = when (sort) {
-    QuerySort.ALBUM_MANUAL -> "Manual order"
-    QuerySort.CAPTURE_DESC -> if (trash) "Recently deleted" else "Newest capture"
-    QuerySort.CAPTURE_ASC -> if (trash) "Oldest deleted" else "Oldest capture"
-    QuerySort.IMPORT_DESC -> "Recently imported"
+    QuerySort.ALBUM_MANUAL -> utilityText("Manual order", "Вручную")
+    QuerySort.CAPTURE_DESC -> if (trash) utilityText("Recently deleted", "Сначала недавно удалённые") else utilityText("Newest capture", "Сначала новые снимки")
+    QuerySort.CAPTURE_ASC -> if (trash) utilityText("Oldest deleted", "Сначала давно удалённые") else utilityText("Oldest capture", "Сначала старые снимки")
+    QuerySort.IMPORT_DESC -> utilityText("Recently imported", "Сначала недавно импортированные")
 }
 
 /** The visible search owner, excluding its text so consecutive edits share one scope. */
@@ -149,12 +152,12 @@ fun MediaSortFilterControls(
     Column {
         Row(modifier = Modifier.padding(horizontal = ChurSpacing.gutter)) {
             if (recentlyAdded) {
-                Text("Order: Recently added",
+                Text(utilityText("Order: Recently added", "Порядок: недавно добавленные"),
                     modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 12.dp),
                     color = colors.inkMuted)
             } else Box {
                 TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Sort: ${sortLabel(sort, trash)} ▾", color = colors.accent)
+                    Text(utilityText("Sort: ${sortLabel(sort, trash)} ▾", "Сортировка: ${sortLabel(sort, trash)} ▾"), color = colors.accent)
                 }
                 PrivateDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     sortChoices(album).forEach { choice ->
@@ -174,7 +177,7 @@ fun MediaSortFilterControls(
             FilterChip(
                 selected = kinds == 0,
                 onClick = { onKinds(0) },
-                label = { Text("All") },
+                label = { Text(utilityText("All", "Все")) },
                 leadingIcon = if (kinds == 0) ({ Text("✓") }) else null,
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = FilterChipDefaults.filterChipColors(
@@ -222,7 +225,7 @@ fun MediaPresentationControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
         ) {
-            Text("Hide thumbnails", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
+            Text(utilityText("Hide thumbnails", "Скрыть миниатюры"), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
             Switch(checked = concealed, onCheckedChange = null)
         }
     }

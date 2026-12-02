@@ -1,6 +1,7 @@
 package dev.po4yka.chur.android
 
 import android.content.Context
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.security.state.SecurityPatchState
 import androidx.security.state.SecurityPatchState.Companion.COMPONENT_SYSTEM
 import kotlinx.coroutines.Dispatchers
@@ -100,15 +101,15 @@ internal suspend fun checkPublishedSystemPatchLevel(context: Context): Published
 internal fun systemSecurityLine(levels: SystemPatchLevels?, check: PublishedCheck): String? {
     levels ?: return null
     val installed =
-        levels.ready?.let { "Installed: ${levels.installed}. Update to $it is ready in system settings." }
-            ?: "Installed: ${levels.installed}."
+        levels.ready?.let { utilityText("Installed: ${levels.installed}. Update to $it is ready in system settings.", "Установлено обновление от ${levels.installed}. В настройках системы доступно обновление от $it.") }
+            ?: utilityText("Installed: ${levels.installed}.", "Установлено обновление от ${levels.installed}.")
     val published =
         when (check) {
-            PublishedCheck.NotChecked -> "Tap to compare with the Android Security Bulletin on osv.dev."
-            PublishedCheck.Checking -> "Checking osv.dev…"
-            PublishedCheck.Failed -> "Couldn't reach osv.dev. Tap to try again."
+            PublishedCheck.NotChecked -> utilityText("Tap to compare with the Android Security Bulletin on osv.dev.", "Нажмите, чтобы сравнить с бюллетенем безопасности Android на osv.dev.")
+            PublishedCheck.Checking -> utilityText("Checking osv.dev…", "Проверка на osv.dev…")
+            PublishedCheck.Failed -> utilityText("Couldn't reach osv.dev. Tap to try again.", "Не удалось подключиться к osv.dev. Нажмите, чтобы повторить.")
             is PublishedCheck.Done ->
-                if (check.covered) "This has every fix published up to ${check.latest}." else "Latest published: ${check.latest}."
+                if (check.covered) utilityText("This has every fix published up to ${check.latest}.", "Установлены все исправления, опубликованные до ${check.latest} включительно.") else utilityText("Latest published: ${check.latest}.", "Последнее опубликованное обновление — от ${check.latest}.")
         }
     return "$installed $published"
 }

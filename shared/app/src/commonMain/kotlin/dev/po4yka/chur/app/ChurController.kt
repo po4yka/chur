@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.PresentedState
 import dev.po4yka.chur.app.vault.ThumbnailCache
 import dev.po4yka.chur.app.vault.isAcceptableNewPassword
@@ -256,7 +257,7 @@ class ChurController(
             guide.offerPetLesson = shell == PublicShell.PET
             guide.event(dev.po4yka.chur.app.onboarding.GuideStep.CHOOSE)
             _publicShellError.value = null
-        } catch (_: Exception) { _publicShellError.value = "The public screen could not be changed. Try again." }
+        } catch (_: Exception) { _publicShellError.value = utilityText("The public screen could not be changed. Try again.", "Не удалось сменить публичный экран. Попробуйте ещё раз.") }
     }
     fun startPrivateGuide() {
         if (_route.value == AppRoute.Vault && repository.state.value is VaultState.Unlocked) {
@@ -280,7 +281,7 @@ class ChurController(
             refreshPublicPresentation()
             _publicShellError.value = null
         } catch (_: Exception) {
-            _publicShellError.value = "The public screen could not be changed. Try again."
+            _publicShellError.value = utilityText("The public screen could not be changed. Try again.", "Не удалось сменить публичный экран. Попробуйте ещё раз.")
         }
     }
 
@@ -548,7 +549,7 @@ class ChurController(
             (hostActivities > 0 && !gate) ||
             _route.value !in setOf(AppRoute.PublicShell, AppRoute.PublicSettings, AppRoute.Vault, AppRoute.Unlock, AppRoute.AppUnlock)
         ) {
-            post("Finish or cancel the current action first.")
+            post(utilityText("Finish or cancel the current action first.", "Сначала завершите или отмените текущее действие."))
             return false
         }
         action.publicShell?.let { shell ->
@@ -594,7 +595,7 @@ class ChurController(
     fun rejectLauncherAction(token: Long) {
         if (_launcherRequest.value?.token != token) return
         clearLauncherAction()
-        post("Finish or cancel the current action first.")
+        post(utilityText("Finish or cancel the current action first.", "Сначала завершите или отмените текущее действие."))
     }
 
     /** An incoming share takes precedence over deferred launcher navigation. */
@@ -617,7 +618,7 @@ class ChurController(
             is VaultState.NoVault -> {
                 clearLauncherAction()
                 setRoute(AppRoute.PublicSettings)
-                post("Set up Chur before using this action.")
+                post(utilityText("Set up Chur before using this action.", "Сначала настройте Чур."))
             }
             is VaultState.Locked -> {
                 val next = if (_route.value == AppRoute.AppUnlock) AppRoute.AppUnlock else AppRoute.Unlock
@@ -683,7 +684,7 @@ class ChurController(
     /** Creates a vault, `PROVISIONING.md` §3. */
     fun create(password: String, offerRecovery: Boolean) = requestPhrase {
         if (!isAcceptableNewPassword(password)) {
-            say(NEW_PASSWORD_RULE)
+            say(newPasswordRule)
             return@requestPhrase
         }
         val epoch = endOpenSession()
@@ -702,7 +703,7 @@ class ChurController(
             // would answer, from inside a decoy session, the question the
             // design refuses to answer. The residual signal that a creation
             // failed at all is structural and is recorded in §5 there.
-            say("This vault could not be created. Try a different credential.")
+            say(utilityText("This vault could not be created. Try a different credential.", "Не удалось создать хранилище. Попробуйте другой пароль или ПИН-код."))
             return@requestPhrase
         } finally {
             bytes.fill(0)
@@ -756,9 +757,9 @@ class ChurController(
                 }
                 if (confirmed) {
                     guide.event(dev.po4yka.chur.app.onboarding.GuideStep.RECOVERY)
-                    if (creating) enterVault(notice = PHRASE_SAVED) else say(PHRASE_SAVED)
+                    if (creating) enterVault(notice = phraseSaved) else say(phraseSaved)
                 } else {
-                    say("This recovery phrase was not saved.")
+                    say(utilityText("This recovery phrase was not saved.", "Не удалось сохранить фразу восстановления."))
                 }
             } finally {
                 if (token == entryRequestToken) phraseRequested = false
@@ -918,7 +919,7 @@ class ChurController(
         } finally {
             endHostActivity()
         }
-        say("This device can now open the vault.")
+        say(utilityText("This device can now open the vault.", "Теперь это устройство может открывать хранилище."))
         loadSlots()
         refreshDeviceUnlockOffer()
     }
@@ -931,7 +932,7 @@ class ChurController(
         } finally {
             endHostActivity()
         }
-        say("This device can now open the vault.")
+        say(utilityText("This device can now open the vault.", "Теперь это устройство может открывать хранилище."))
         loadSlots()
         refreshDeviceUnlockOffer()
     }
@@ -1524,7 +1525,7 @@ class ChurController(
                            onSuccess: () -> Unit = {}) = guarded {
         withContext(Dispatchers.Default) { repository.setFavorites(objectIds, favorite) }
         reload()
-        say("Updated ${items(objectIds.size)}.")
+        say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
@@ -1562,7 +1563,7 @@ class ChurController(
         withContext(Dispatchers.Default) { repository.restoreAll(objectIds) }
         reload()
         refreshAlbums()
-        say("Restored ${items(objectIds.size)}.")
+        say(utilityText("Restored ${items(objectIds.size)}.", "Восстановлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
@@ -1574,7 +1575,7 @@ class ChurController(
             reload()
             refreshAlbums()
         }
-        say("Deleted permanently.")
+        say(utilityText("Deleted permanently.", "Объекты удалены безвозвратно."))
         onSuccess()
     }
 
@@ -1586,7 +1587,7 @@ class ChurController(
             reload()
             refreshAlbums()
         }
-        say("Damaged files deleted permanently.")
+        say(utilityText("Damaged files deleted permanently.", "Повреждённые файлы удалены безвозвратно."))
     }
 
     fun emptyTrash(onSuccess: () -> Unit = {}) = guarded {
@@ -1597,7 +1598,7 @@ class ChurController(
             reload()
             refreshAlbums()
         }
-        say("Deleted permanently.")
+        say(utilityText("Deleted permanently.", "Объекты удалены безвозвратно."))
         onSuccess()
     }
 
@@ -1606,7 +1607,7 @@ class ChurController(
         reload()
         refreshAlbums()
         // The engine does not return how many it restored.
-        say("Restored everything in Trash.")
+        say(utilityText("Restored everything in Trash.", "Все объекты восстановлены из корзины."))
         onSuccess()
     }
 
@@ -1626,7 +1627,7 @@ class ChurController(
         }
         reload()
         refreshAlbums()
-        say("Removed ${items(objectIds.size)} from the album.")
+        say(utilityText("Removed ${items(objectIds.size)} from the album.", "Убрано из альбома: ${objectIds.size}."))
         onSuccess()
     }
 
@@ -1688,7 +1689,7 @@ class ChurController(
         withContext(Dispatchers.Default) { repository.deleteAlbum(albumId) }
         reload()
         refreshAlbums()
-        say("Album deleted.")
+        say(utilityText("Album deleted.", "Альбом удалён."))
         onSuccess()
     }
 
@@ -1725,7 +1726,7 @@ class ChurController(
             repository.applyTagSelection(tagId, "", objectIds, tagged)
         }
         reload()
-        say("Updated ${items(objectIds.size)}.")
+        say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
@@ -1736,7 +1737,7 @@ class ChurController(
         }
         reload()
         publishPrivate(_tags) { repository.tags() }
-        say("Updated ${items(objectIds.size)}.")
+        say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
@@ -1755,17 +1756,18 @@ class ChurController(
         withContext(Dispatchers.Default) { repository.deleteTag(tagId) }
         reload()
         publishPrivate(_tags) { repository.tags() }
-        say("Tag deleted.")
+        say(utilityText("Tag deleted.", "Метка удалена."))
         onSuccess()
     }
 
     /** Confirms a move to Trash with its count and an undo that restores it. */
     private suspend fun sayTrashed(objectIds: List<ByteArray>) {
-        say("Moved ${items(objectIds.size)} to Trash.", action = "Undo" to { restoreAll(objectIds) })
+        say(utilityText("Moved ${items(objectIds.size)} to Trash.", "Перемещено в корзину: ${objectIds.size}."), action = utilityText("Undo", "Отменить") to { restoreAll(objectIds) })
     }
 
     private suspend fun sayPlaced(count: Int, move: Boolean) {
-        say("${if (move) "Moved" else "Added"} ${items(count)} to the album.")
+        say(if (move) utilityText("Moved ${items(count)} to the album.", "Перемещено в альбом: $count.")
+            else utilityText("Added ${items(count)} to the album.", "Добавлено в альбом: $count."))
     }
 
     // Foreground-only peer synchronization. Network state never enters durable storage.
@@ -1808,7 +1810,7 @@ class ChurController(
         _pairingApproval.value?.fill(0)
         _pairingApproval.value = approval
         _devicePairing.value = _devicePairing.value.copy(approvalReady = true)
-        say("Device approved. Save the encrypted approval file and connect directly to finish pairing.")
+        say(utilityText("Device approved. Save the encrypted approval file and connect directly to finish pairing.", "Устройство одобрено. Сохраните зашифрованный файл подтверждения и подключитесь напрямую, чтобы завершить сопряжение."))
     }
     fun acceptPairingApproval(approval: ByteArray) {
         if (_devicePairing.value.busy) return
@@ -1816,7 +1818,7 @@ class ChurController(
         pairingAction {
             try {
                 withContext(Dispatchers.Default) { sync?.acceptPairingApproval(captured) }
-                say("Approval verified. Connect directly to the approving device to finish pairing.")
+                say(utilityText("Approval verified. Connect directly to the approving device to finish pairing.", "Подтверждение проверено. Чтобы завершить сопряжение, подключитесь напрямую к устройству, которое одобрило запрос."))
             } finally { captured.fill(0) }
         }
     }
@@ -1827,7 +1829,7 @@ class ChurController(
         val engine = sync ?: return@pairingAction
         withContext(Dispatchers.Default) { engine.revokePairedDevice(peer.deviceId, peer.fingerprint) }
         _devicePairing.value = _devicePairing.value.copy(devices = engine.pairedDevices())
-        say("Device revoked locally. Sync with your other devices to propagate the revocation.")
+        say(utilityText("Device revoked locally. Sync with your other devices to propagate the revocation.", "Доступ устройства отозван локально. Синхронизируйте остальные устройства, чтобы они применили отзыв."))
     }
     private fun pairingAction(body: suspend () -> Unit) {
         if (_devicePairing.value.busy) return
@@ -1892,7 +1894,7 @@ class ChurController(
             // A lockout, or a prompt the platform could not show. The unlock
             // line of [userCopy] would send the user to recovery, which is
             // what they are setting up.
-            say("This device could not confirm it's you. Try again.")
+            say(utilityText("This device could not confirm it's you. Try again.", "Не удалось подтвердить вашу личность. Попробуйте ещё раз."))
             return@requestPhrase
         } finally {
             if (prompt == null) endHostActivity() else current = endPrompt(prompt)
@@ -1904,11 +1906,18 @@ class ChurController(
             OwnerCheck.NOT_SET_UP -> {
                 say(
                     if (strict) {
-                        "Set up a fingerprint or face unlock first. With Biometrics only on, " +
-                            "Chur asks for it before it shows a recovery phrase."
+                        utilityText(
+                            "Set up a fingerprint or face unlock first. With Biometrics only on, " +
+                                "Chur asks for it before it shows a recovery phrase.",
+                            "Сначала настройте разблокировку по лицу или отпечатку пальца. В режиме «Только биометрия» " +
+                                "Чур запрашивает её перед показом фразы восстановления.",
+                        )
                     } else {
-                        "Set a screen lock on this device first. Chur asks for it before it " +
-                            "shows a recovery phrase."
+                        utilityText(
+                            "Set a screen lock on this device first. Chur asks for it before it shows a recovery phrase.",
+                            "Сначала настройте блокировку экрана. Перед показом фразы восстановления Чур попросит " +
+                                "подтвердить личность с помощью блокировки экрана.",
+                        )
                     },
                 )
                 return@requestPhrase
@@ -1921,7 +1930,7 @@ class ChurController(
     /** Replaces the password slot with a password or a long numeric PIN. */
     fun changePassword(password: String) = guarded {
         if (!isAcceptableNewPassword(password)) {
-            say(NEW_PASSWORD_RULE)
+            say(newPasswordRule)
             return@guarded
         }
         val bytes = password.encodeToByteArray()
@@ -1930,7 +1939,7 @@ class ChurController(
         } finally {
             bytes.fill(0)
         }
-        say("Vault credential changed. Existing backups still use the old credential.")
+        say(utilityText("Vault credential changed. Existing backups still use the old credential.", "Данные для входа изменены. Для существующих резервных копий по-прежнему нужен прежний пароль или ПИН-код."))
         publishPrivate(_slots) { repository.slots() }
     }
 
@@ -2001,7 +2010,7 @@ class ChurController(
                 if (!withContext(Dispatchers.Default) { output.publishChecked() }) throw ChurFailure(ChurStatus.IO_FAILURE, "the export destination")
                 checkSession()
                 published = true
-                say("Note exported. The destination may keep an unencrypted copy.")
+                say(utilityText("Note exported. The destination may keep an unencrypted copy.", "Заметка экспортирована. В месте назначения может остаться незашифрованная копия."))
             }
         } finally {
             try { if (!published) destination?.discard() } finally { destination?.close() }
@@ -2024,7 +2033,7 @@ class ChurController(
             destination = output
             writeVerifiedExport(objectId, output, token)
             published = true
-            say("Export prepared. The destination may keep a plaintext copy.")
+            say(utilityText("Export prepared. The destination may keep a plaintext copy.", "Всё готово к экспорту. В месте назначения может остаться незашифрованная копия."))
         } finally {
             try {
                 if (!published) destination?.discard()
@@ -2077,7 +2086,7 @@ class ChurController(
                                     item = item, items = total, processed = 0, total = 0, stage = 1, cancellable = true,
                                 ) ?: current }
                             })
-                        say("Live Photo restored: $count resources and a portable original. Exported copies are unencrypted.")
+                        say(utilityText("Live Photo restored: $count resources and a portable original. Exported copies are unencrypted.", "Live Photo восстановлено. Экспортированы переносимый оригинал и ресурсы ($count). Копии не зашифрованы."))
                     }
                 }
             } finally {
@@ -2195,7 +2204,7 @@ class ChurController(
             }
         } catch (failure: ChurFailure) {
             if (failure.status == ChurStatus.CANCELLED && exported > 0) {
-                say("Cancelled after exporting $exported. Exported copies remain outside the vault.")
+                say(utilityText("Cancelled after exporting $exported. Exported copies remain outside the vault.", "Экспорт отменён. За пределами хранилища остались экспортированные копии ($exported)."))
             } else {
                 throw failure
             }
@@ -2228,7 +2237,7 @@ class ChurController(
 
     fun openExternalArchive() {
         if (_route.value != AppRoute.PublicSettings && _route.value != AppRoute.Vault) return
-        if (_activeOperation.value != null) { report("Finish the current operation first."); return }
+        if (_activeOperation.value != null) { report(utilityText("Finish the current operation first.", "Сначала завершите текущую операцию.")); return }
         externalArchiveReturn = _route.value
         externalArchiveGeneration = (repository.state.value as? VaultState.Unlocked)?.generation
         privacy.setEnabled(true)
@@ -2328,7 +2337,7 @@ class ChurController(
                 if (!withContext(Dispatchers.Default) { output.publishChecked() }) throw ChurFailure(ChurStatus.IO_FAILURE, "the archive destination")
                 checkOwner()
                 published = true
-                say("Encrypted archive ready. Use its password to restore it or import fresh copies. The library was not changed.")
+                say(utilityText("Encrypted archive ready. Use its password to restore it or import fresh copies. The library was not changed.", "Зашифрованный архив готов. С его паролем можно восстановить архив или импортировать копии. Библиотека не изменилась."))
             }
         } finally {
             nativeOperation?.let { runCatching { closeOperation(it) } }
@@ -2389,7 +2398,7 @@ class ChurController(
                 if (!withContext(Dispatchers.Default) { output.publishChecked() }) throw ChurFailure(ChurStatus.IO_FAILURE, "the archive destination")
                 checkSession()
                 published = true
-                say("Encrypted archive ready. Open it with its archive password using Restore or Import encrypted archive.")
+                say(utilityText("Encrypted archive ready. Open it with its archive password using Restore or Import encrypted archive.", "Зашифрованный архив готов. Чтобы открыть его, выберите восстановление или импорт зашифрованного архива и введите его пароль."))
             }
         } finally {
             bytes?.fill(0)
@@ -2448,11 +2457,11 @@ class ChurController(
                         _albums.value = refreshed.second
                         _tags.value = refreshed.third
                     }
-                    val refreshCopy = if (refreshed == null) " Refresh the library to see the imported items." else ""
+                    val refreshCopy = if (refreshed == null) utilityText(" Refresh the library to see the imported items.", " Обновите библиотеку, чтобы увидеть импортированные объекты.") else ""
                     if (result.status == 0) {
-                        say("${result.processed} items imported from the encrypted archive. Existing items were kept." + refreshCopy)
+                        say(utilityText("${result.processed} items imported from the encrypted archive. Existing items were kept.", "Импортировано из зашифрованного архива: ${result.processed}. Существующие объекты сохранены.") + refreshCopy)
                     } else if (result.processed > 0) {
-                        say("${result.processed} items saved. Saved originals and notes remain; tags, previews, or album organization may be incomplete. " +
+                        say(utilityText("${result.processed} items saved. Saved originals and notes remain; tags, previews, or album organization may be incomplete. ", "Сохранено объектов: ${result.processed}. Оригиналы и заметки сохранены. Некоторые метки, миниатюры или сведения об альбомах могли не сохраниться. ") +
                             userCopy(ChurStatus.fromValue(result.status)) + refreshCopy)
                     } else {
                         throw ChurFailure(ChurStatus.fromValue(result.status), "the archive import")
@@ -2469,7 +2478,7 @@ class ChurController(
 
     /** Restore installs an independent identity and leaves the existing vault locked. */
     fun restoreArchiveAsSeparateVault() = guarded {
-        if (_activeOperation.value != null) { say("Finish the current operation first."); return@guarded }
+        if (_activeOperation.value != null) { say(utilityText("Finish the current operation first.", "Сначала завершите текущую операцию.")); return@guarded }
         val epoch = endOpenSession()
         if (epoch != lockEpoch) return@guarded
         privacy.setEnabled(true)
@@ -2510,14 +2519,14 @@ class ChurController(
                     throw ChurFailure(ChurStatus.CANCELLED, "the backup")
                 }
                 if (target == ExportTarget.SHARE) {
-                    say("Backup ready. Choose where to save or share it.")
+                    say(utilityText("Backup ready. Choose where to save or share it.", "Резервная копия готова. Выберите, куда её сохранить или отправить."))
                 }
                 if (!withContext(Dispatchers.Default) { destination.publishChecked() }) {
                     throw ChurFailure(ChurStatus.IO_FAILURE, "the backup destination")
                 }
                 published = true
                 if (target != ExportTarget.SHARE) {
-                    say("Backup written. It opens with the password or phrase you use now.")
+                    say(utilityText("Backup written. It opens with the password or phrase you use now.", "Резервная копия записана. Для открытия нужен текущий пароль или фраза восстановления."))
                 }
             } finally {
                 try {
@@ -2595,7 +2604,7 @@ class ChurController(
                             // The creation sentence: a refused restore is a
                             // refused creation, `DECOY_VAULT.md` §5, and a
                             // reason would answer what §10 refuses to.
-                            say("This vault could not be created. Try a different credential.")
+                            say(utilityText("This vault could not be created. Try a different credential.", "Не удалось создать хранилище. Попробуйте другой пароль или ПИН-код."))
                             return@tracked
                         }
                         throw ChurFailure(ChurStatus.fromValue(terminal), "the restore")
@@ -2983,7 +2992,7 @@ class ChurController(
 
     private suspend fun <T> tracked(name: String, body: suspend (Long) -> T): T? {
         if (_activeOperation.value != null) {
-            say("Finish the current operation first.")
+            say(utilityText("Finish the current operation first.", "Сначала завершите текущую операцию."))
             return null
         }
         val token = ++operationToken
@@ -3077,7 +3086,7 @@ class ChurController(
                 }
                 if (epoch != lockEpoch) return@launch
                 val after = withContext(Dispatchers.Default) { repository.reencryptionCounts() }
-                _reencryptionNotice.value = if (after.failed > 0) REENCRYPTION_FAILED_COPY else null
+                _reencryptionNotice.value = if (after.failed > 0) reencryptionFailedCopy else null
             } catch (_: ChurFailure) {
                 // A lock or a closed session ends the pass. The candidates are
                 // catalog state, so the next unlock resumes it.
@@ -3132,15 +3141,15 @@ class ChurController(
      */
     private fun verificationSummary(checked: Long, corrupt: Boolean, quarantined: Long, unverifiable: Long): String {
         val problems = buildList {
-            if (corrupt) add("at least 1 corrupt and no longer shown in the library")
-            if (quarantined > 0) add("$quarantined quarantined (see Browse > Quarantine)")
-            if (unverifiable > 0) add("$unverifiable incomplete or in an unsupported format (marked in the library)")
+            if (corrupt) add(utilityText("at least 1 corrupt and no longer shown in the library", "как минимум один повреждённый объект скрыт из библиотеки"))
+            if (quarantined > 0) add(utilityText("$quarantined quarantined (see Browse > Quarantine)", "на карантине: $quarantined (см. «Обзор» → «Карантин»)"))
+            if (unverifiable > 0) add(utilityText("$unverifiable incomplete or in an unsupported format (marked in the library)", "неполных или неподдерживаемых объектов: $unverifiable (отмечены в библиотеке)"))
         }
-        val checkedLine = "Checked $checked ${if (checked == 1L) "item" else "items"}."
+        val checkedLine = utilityText("Checked $checked ${if (checked == 1L) "item" else "items"}.", "Проверено объектов: $checked.")
         return if (problems.isEmpty()) {
-            "$checkedLine No problems found."
+            utilityText("$checkedLine No problems found.", "$checkedLine Проблем не найдено.")
         } else {
-            "$checkedLine Some items could not be verified: ${problems.joinToString("; ")}."
+            utilityText("$checkedLine Some items could not be verified: ${problems.joinToString("; ")}.", "$checkedLine Не удалось проверить часть объектов: ${problems.joinToString("; ")}.")
         }
     }
 
@@ -3325,8 +3334,8 @@ class ChurController(
                     publicUtilities.configureDigest(checkedDigest)
                     guide.verifiedEntry()
                     refreshPublicPresentation()
-                    "Entry checked. Discreet mode is enabled."
-                } catch (_: Exception) { "The entry was checked, but settings could not be saved. Try setup again." }
+                    utilityText("Entry checked. Discreet mode is enabled.", "Вход проверен. Скрытый режим включён.")
+                } catch (_: Exception) { utilityText("The entry was checked, but settings could not be saved. Try setup again.", "Вход проверен, но сохранить настройки не удалось. Повторите настройку.") }
             }
             enterVault(notice = setupNotice)
         }
@@ -3528,10 +3537,10 @@ class ChurController(
 
     private companion object {
         /** The confirmation of `DESIGN.md` §17.1 step 6. */
-        const val PHRASE_SAVED = "Recovery phrase saved."
+        val phraseSaved: String get() = utilityText("Recovery phrase saved.", "Фраза восстановления сохранена.")
 
         /** The rule a new or changed credential meets, `PASSWORD_PROFILE.md` §3. */
-        const val NEW_PASSWORD_RULE = "Use at least 12 characters, or a PIN of at least 12 digits."
+        val newPasswordRule: String get() = utilityText("Use at least 12 characters, or a PIN of at least 12 digits.", "Введите пароль длиной не менее 12 символов или ПИН-код длиной не менее 12 цифр.")
 
         /** The routes whose screen is a credential form, which reads [formError]. */
         val FORM_ROUTES: Set<AppRoute> = setOf(
@@ -3593,8 +3602,7 @@ class ChurController(
          * The Settings line when objects cannot be re-encrypted after a
          * revocation, ADR-0069. It names no identity and no member.
          */
-        const val REENCRYPTION_FAILED_COPY =
-            "Some items could not be protected with new keys. A former member may still open copies they already have."
+        val reencryptionFailedCopy: String get() = utilityText("Some items could not be protected with new keys. A former member may still open copies they already have.", "Не удалось защитить некоторые объекты новыми ключами. Бывший участник по-прежнему может открыть сохранённые у него копии.")
 
         /** A count of library items for a notice: "1 item", "3 items". */
         fun items(count: Int): String = if (count == 1) "1 item" else "$count items"
@@ -3620,30 +3628,30 @@ class ChurController(
             val single = outcomes.singleOrNull()
             if (requested == 1 && single != null) return when (single) {
                 is MediaImporter.Outcome.Imported -> when {
-                    single.storedAsFile -> "Saved original as a file; a media preview is unavailable on this device."
+                    single.storedAsFile -> utilityText("Saved original as a file; a media preview is unavailable on this device.", "Оригинал сохранён как файл. На этом устройстве нельзя создать предпросмотр.")
                     single.previewWarning == MediaImporter.PreviewWarning.DECODING_FAILED && intoAlbum ->
-                        "Imported original into album; some previews could not be decoded."
+                        utilityText("Imported original into album; some previews could not be decoded.", "Оригинал добавлен в альбом. Не удалось декодировать некоторые миниатюры.")
                     single.previewWarning == MediaImporter.PreviewWarning.DECODING_FAILED ->
-                        "Imported original; some previews could not be decoded."
+                        utilityText("Imported original; some previews could not be decoded.", "Оригинал импортирован. Не удалось декодировать некоторые миниатюры.")
                     single.previewWarning == MediaImporter.PreviewWarning.DECODER_CLEANUP_FAILED && intoAlbum ->
-                        "Imported original into album; preview processing could not stop safely. Restart Chur before importing more media."
+                        utilityText("Imported original into album; preview processing could not stop safely. Restart Chur before importing more media.", "Оригинал добавлен в альбом. Не удалось безопасно завершить обработку миниатюр. Перед следующим импортом перезапустите Чур.")
                     single.previewWarning == MediaImporter.PreviewWarning.DECODER_CLEANUP_FAILED ->
-                        "Imported original; preview processing could not stop safely. Restart Chur before importing more media."
+                        utilityText("Imported original; preview processing could not stop safely. Restart Chur before importing more media.", "Оригинал импортирован. Не удалось безопасно завершить обработку миниатюр. Перед следующим импортом перезапустите Чур.")
                     single.previewWarning == MediaImporter.PreviewWarning.STORAGE_FAILED && intoAlbum ->
-                        "Imported original into album; some previews could not be saved."
+                        utilityText("Imported original into album; some previews could not be saved.", "Оригинал добавлен в альбом. Не удалось сохранить некоторые миниатюры.")
                     single.previewWarning == MediaImporter.PreviewWarning.STORAGE_FAILED ->
-                        "Imported original; some previews could not be saved."
+                        utilityText("Imported original; some previews could not be saved.", "Оригинал импортирован. Не удалось сохранить некоторые миниатюры.")
                     single.previewWarning == MediaImporter.PreviewWarning.TIMED_OUT && intoAlbum ->
-                        "Imported original into album; preview generation timed out."
+                        utilityText("Imported original into album; preview generation timed out.", "Оригинал добавлен в альбом. Время создания миниатюр истекло.")
                     single.previewWarning == MediaImporter.PreviewWarning.TIMED_OUT ->
-                        "Imported original; preview generation timed out."
-                    single.previewsSkipped && intoAlbum -> "Imported original into album; remaining previews cancelled."
-                    single.previewsSkipped -> "Imported original; remaining previews cancelled."
-                    intoAlbum -> "Imported into album."
-                    else -> "Imported into vault."
+                        utilityText("Imported original; preview generation timed out.", "Оригинал импортирован. Время создания миниатюр истекло.")
+                    single.previewsSkipped && intoAlbum -> utilityText("Imported original into album; remaining previews cancelled.", "Оригинал добавлен в альбом. Создание оставшихся миниатюр отменено.")
+                    single.previewsSkipped -> utilityText("Imported original; remaining previews cancelled.", "Оригинал импортирован. Создание оставшихся миниатюр отменено.")
+                    intoAlbum -> utilityText("Imported into album.", "Добавлено в альбом.")
+                    else -> utilityText("Imported into vault.", "Сохранено в хранилище.")
                 }
                 is MediaImporter.Outcome.TooLarge -> single.reason
-                MediaImporter.Outcome.Unreadable -> "That file could not be opened."
+                MediaImporter.Outcome.Unreadable -> utilityText("That file could not be opened.", "Не удалось открыть файл.")
                 is MediaImporter.Outcome.Refused -> userCopy(single.status)
             }
             val imported = outcomes.filterIsInstance<MediaImporter.Outcome.Imported>()
@@ -3659,26 +3667,26 @@ class ChurController(
             val skipped = if (stopped) unopened else 0
             val cancelled = refused.size - failed.size + unopened - skipped
             val counts = listOfNotNull(
-                "${imported.size} imported",
-                "$unreadable could not be opened".takeIf { unreadable > 0 },
-                "$tooLarge too large to import".takeIf { tooLarge > 0 },
-                "${failed.size} could not be imported".takeIf { failed.isNotEmpty() },
-                "$cancelled cancelled".takeIf { cancelled > 0 },
-                "$skipped skipped".takeIf { skipped > 0 },
+                utilityText("${imported.size} imported", "импортировано: ${imported.size}"),
+                utilityText("$unreadable could not be opened", "не удалось открыть: $unreadable").takeIf { unreadable > 0 },
+                utilityText("$tooLarge too large to import", "превышают допустимый размер: $tooLarge").takeIf { tooLarge > 0 },
+                utilityText("${failed.size} could not be imported", "не удалось импортировать: ${failed.size}").takeIf { failed.isNotEmpty() },
+                utilityText("$cancelled cancelled", "отменено: $cancelled").takeIf { cancelled > 0 },
+                utilityText("$skipped skipped", "пропущено: $skipped").takeIf { skipped > 0 },
             ).joinToString(", ")
             val previews = listOfNotNull(
-                "some originals were saved as files without media previews".takeIf { imported.any { it.storedAsFile } },
-                "some previews could not be decoded".takeIf { imported.any {
+                utilityText("some originals were saved as files without media previews", "некоторые оригиналы сохранены как файлы без миниатюр").takeIf { imported.any { it.storedAsFile } },
+                utilityText("some previews could not be decoded", "не удалось декодировать некоторые миниатюры").takeIf { imported.any {
                     it.previewWarning == MediaImporter.PreviewWarning.DECODING_FAILED && !it.storedAsFile
                 } },
-                "some previews could not be saved".takeIf { imported.any { it.previewWarning == MediaImporter.PreviewWarning.STORAGE_FAILED } },
-                "preview generation timed out".takeIf { imported.any { it.previewWarning == MediaImporter.PreviewWarning.TIMED_OUT } },
-                "remaining previews cancelled".takeIf { imported.any { it.previewsSkipped } },
+                utilityText("some previews could not be saved", "не удалось сохранить некоторые миниатюры").takeIf { imported.any { it.previewWarning == MediaImporter.PreviewWarning.STORAGE_FAILED } },
+                utilityText("preview generation timed out", "время создания миниатюр истекло").takeIf { imported.any { it.previewWarning == MediaImporter.PreviewWarning.TIMED_OUT } },
+                utilityText("remaining previews cancelled", "создание оставшихся миниатюр отменено").takeIf { imported.any { it.previewsSkipped } },
             ).joinToString("; ").let { if (it.isEmpty()) "" else "; $it" }
             val reason = failed.firstOrNull { it.status in SECURITY_STATUSES }
                 ?: if (stopped) failed.lastOrNull() else failed.firstOrNull()
             val decoderWarning = if (decoderStopped)
-                " Preview processing could not stop safely. Restart Chur before importing more media." else ""
+                utilityText(" Preview processing could not stop safely. Restart Chur before importing more media.", " Не удалось безопасно завершить обработку миниатюр. Перед следующим импортом перезапустите Чур.") else ""
             return "$counts$previews." + reason?.let { " " + userCopy(it.status) }.orEmpty() + decoderWarning
         }
 

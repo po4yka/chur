@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.secretKeyboardOptions
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -98,10 +99,16 @@ fun CreateVaultScreen(
         (if (usePin) isValidVaultPin(password) else isAcceptableNewPassword(password))
     val confirmationMismatch = confirmationChecked && confirmation.isNotEmpty() && password != confirmation
     val confirmationHint = when {
-        confirmationMismatch -> if (usePin) "PINs do not match." else "Passwords do not match."
-        matching -> if (usePin) "PINs match. Ready to create vault." else "Passwords match. Ready to create vault."
-        usePin -> "Enter the same 12–20 digit PIN in both fields to enable Create vault."
-        else -> "Enter the same password of at least 12 characters in both fields to enable Create vault."
+        confirmationMismatch -> if (usePin) utilityText("PINs do not match.", "ПИН-коды не совпадают.") else utilityText("Passwords do not match.", "Пароли не совпадают.")
+        matching -> if (usePin) utilityText("PINs match. Ready to create vault.", "ПИН-коды совпадают. Можно создать хранилище.") else utilityText("Passwords match. Ready to create vault.", "Пароли совпадают. Можно создать хранилище.")
+        usePin -> utilityText(
+            "Enter the same 12–20 digit PIN in both fields to enable Create vault.",
+            "Введите один и тот же ПИН-код из 12–20 цифр в оба поля, чтобы создать хранилище.",
+        )
+        else -> utilityText(
+            "Enter the same password of at least 12 characters in both fields to enable Create vault.",
+            "Введите один и тот же пароль длиной от 12 символов в оба поля, чтобы создать хранилище.",
+        )
     }
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
         Column(
@@ -115,14 +122,19 @@ fun CreateVaultScreen(
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
             ) {
                 onHide?.let { hide ->
-                    TextButton(onClick = hide) { Text("Lock and hide") }
+                    TextButton(onClick = hide) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
                 }
                 // §3 step 1.
-                Text("Create a vault", style = MaterialTheme.typography.headlineSmall)
+                Text(utilityText("Create a vault", "Создать хранилище"), style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "A vault keeps photos, video, and audio on this device, encrypted. " +
-                        "There is no server copy and no support path: if you lose the " +
-                        "${if (usePin) "PIN" else "password"} and the recovery phrase, the contents are gone.",
+                    utilityText(
+                        "A vault keeps photos, video, and audio on this device, encrypted. " +
+                            "There is no server copy and no support path: if you lose the " +
+                            "${if (usePin) "PIN" else "password"} and the recovery phrase, the contents are gone.",
+                        "Хранилище шифрует фотографии, видео и аудио на этом устройстве. " +
+                            "Копии на сервере нет, и поддержка не сможет вернуть доступ: если вы потеряете " +
+                            "${if (usePin) "ПИН-код" else "пароль"} и фразу восстановления, содержимое будет утрачено.",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
@@ -136,11 +148,14 @@ fun CreateVaultScreen(
                     },
                     enabled = !busy,
                 ) {
-                    Text(if (usePin) "Use a password instead" else "Use a PIN instead")
+                    Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
                 }
                 if (usePin) {
                     Text(
-                        "Choose 12–20 digits. This vault PIN is separate from your device PIN.",
+                        utilityText(
+                            "Choose 12–20 digits. This vault PIN is separate from your device PIN.",
+                            "Введите от 12 до 20 цифр. ПИН-код хранилища не связан с кодом устройства.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkMuted,
                     )
@@ -155,7 +170,7 @@ fun CreateVaultScreen(
                     },
                     singleLine = true,
                     enabled = !busy,
-                    label = { Text(if (usePin) "PIN" else "Password") },
+                    label = { Text(if (usePin) utilityText("PIN", "ПИН-код") else utilityText("Password", "Пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
@@ -171,7 +186,7 @@ fun CreateVaultScreen(
                     },
                     singleLine = true,
                     enabled = !busy,
-                    label = { Text(if (usePin) "Repeat PIN" else "Repeat password") },
+                    label = { Text(if (usePin) utilityText("Repeat PIN", "Повторите ПИН-код") else utilityText("Repeat password", "Повторите пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(pin = usePin),
                     isError = confirmationMismatch,
@@ -202,15 +217,23 @@ fun CreateVaultScreen(
                                 checkmarkColor = colors.onInk,
                             ),
                         )
-                        Text("Create a recovery phrase", style = MaterialTheme.typography.bodyMedium)
+                        Text(utilityText("Create a recovery phrase", "Создать фразу восстановления"), style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(
                         text = if (offerRecovery) {
-                            "You will see 24 words once. Write them down and keep them offline."
+                            utilityText(
+                                "You will see 24 words once. Write them down and keep them offline.",
+                                "Вы увидите 24 слова только один раз. Запишите их и храните вне сети.",
+                            )
                         } else {
-                            "Without a recovery phrase, a forgotten ${if (usePin) "PIN" else "password"} cannot be " +
-                                "recovered. You can set one up later in Settings. Chur asks for your " +
-                                "screen lock first."
+                            utilityText(
+                                "Without a recovery phrase, a forgotten ${if (usePin) "PIN" else "password"} cannot be " +
+                                    "recovered. You can set one up later in Settings. Chur asks for your " +
+                                    "screen lock first.",
+                                "Без фразы восстановления вы не сможете восстановить забытый ${if (usePin) "ПИН-код" else "пароль"}. " +
+                                    "Фразу можно настроить позже в настройках. Сначала Чур попросит подтвердить личность " +
+                                    "с помощью блокировки экрана.",
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkMuted,
@@ -223,14 +246,14 @@ fun CreateVaultScreen(
                     modifier = Modifier.fillMaxWidth().guideTarget("create", !busy && matching,
                         if (usePin) GuideLessonVariant.CREATE_PIN else null),
                 ) {
-                    Text(if (busy) "Creating" else "Create vault")
+                    Text(if (busy) utilityText("Creating", "Создание…") else utilityText("Create vault", "Создать хранилище"))
                 }
                 if (onRestore != null) {
                     TextButton(onClick = onRestore, enabled = !busy) {
-                        Text("Restore from a backup")
+                        Text(utilityText("Restore from a backup", "Восстановить из резервной копии"))
                     }
                 }
-                TextButton(onClick = onCancel, enabled = !busy) { Text("Not now") }
+                TextButton(onClick = onCancel, enabled = !busy) { Text(utilityText("Not now", "Не сейчас")) }
             }
         }
     }
@@ -287,40 +310,49 @@ fun RecoveryPhraseScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Your recovery phrase",
+                        utilityText("Your recovery phrase", "Ваша фраза восстановления"),
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f).guideTarget("recovery"),
                     )
                     LockControl(onLock = onLock, onPanic = onPanic)
                 }
                 Text(
-                    "These 24 words open your vault without the password. You see them " +
-                        "once, on this screen. Nothing is saved until you confirm them. If " +
-                        "the app locks or you leave it before then, the words are discarded.",
+                    utilityText(
+                        "These 24 words open your vault without the password. You see them " +
+                            "once, on this screen. Nothing is saved until you confirm them. If " +
+                            "the app locks or you leave it before then, the words are discarded.",
+                        "Эти 24 слова открывают хранилище без пароля. Вы увидите их один раз на этом экране. " +
+                            "Слова сохраняются только после подтверждения. Если до этого приложение заблокируется " +
+                            "или вы из него выйдете, слова будут сброшены.",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
                 when (step) {
                     PhraseStep.EXPLAIN, PhraseStep.WORDS -> {
                         Text(
-                            "Write the words on paper, in order. Do not keep them on or beside " +
-                                "this phone while it is unlocked. Do not take a screenshot or copy them.",
+                            utilityText(
+                                "Write the words on paper, in order. Do not keep them on or beside " +
+                                    "this phone while it is unlocked. Do not take a screenshot or copy them.",
+                                "Запишите слова на бумаге по порядку. Не храните их на разблокированном устройстве или рядом с ним. " +
+                                    "Не делайте снимок экрана и не копируйте слова.",
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         if (step == PhraseStep.EXPLAIN) {
                             Button(onClick = { step = PhraseStep.WORDS }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Show words")
+                                Text(utilityText("Show words", "Показать слова"))
                             }
                         } else {
                             PhraseGrid(words)
                             Button(onClick = { step = PhraseStep.CHECK }, modifier = Modifier.fillMaxWidth()) {
-                                Text("I have written them down")
+                                Text(utilityText("I have written them down", "Я записал слова"))
                             }
                         }
                     }
                     PhraseStep.CHECK -> {
                         Text(
-                            "To check what you wrote, enter these words from your paper.",
+                            utilityText("To check what you wrote, enter these words from your paper.", "Для проверки введите указанные слова с листа."),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         positions.forEachIndexed { index, position ->
@@ -335,10 +367,10 @@ fun RecoveryPhraseScreen(
                                 value = answer,
                                 onValueChange = { answers[index] = it },
                                 singleLine = true,
-                                label = { Text("Word ${position + 1}") },
+                                label = { Text(utilityText("Word ${position + 1}", "Слово ${position + 1}")) },
                                 isError = wrong,
                                 supportingText = if (wrong) {
-                                    { Text("Word ${position + 1} does not match.") }
+                                    { Text(utilityText("Word ${position + 1} does not match.", "Слово ${position + 1} не совпадает.")) }
                                 } else {
                                     null
                                 },
@@ -353,13 +385,13 @@ fun RecoveryPhraseScreen(
                             enabled = positions.indices.all { recoveryWordMatches(words[positions[it]], answers[it]) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Continue")
+                            Text(utilityText("Continue", "Продолжить"))
                         }
                         TextButton(
                             onClick = { step = PhraseStep.WORDS },
                             modifier = Modifier.padding(bottom = 8.dp),
                         ) {
-                            Text("Show the words again")
+                            Text(utilityText("Show the words again", "Показать слова ещё раз"))
                         }
                     }
                 }
@@ -504,12 +536,18 @@ private fun RestoreArchiveContent(
                 modifier = Modifier.widthIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
             ) {
-                Text("Restore a backup or archive", style = MaterialTheme.typography.headlineSmall)
+                Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"), style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Enter the password of the archive, or the password or recovery phrase of the backup. " +
-                        "Then choose the file. Restore creates a separate vault and does not replace existing data. " +
-                        "If this device cannot add another vault, use an empty installation. " +
-                        "To add items to your current vault instead, use Import encrypted archive.",
+                    utilityText(
+                        "Enter the password of the archive, or the password or recovery phrase of the backup. " +
+                            "Then choose the file. Restore creates a separate vault and does not replace existing data. " +
+                            "If this device cannot add another vault, use an empty installation. " +
+                            "To add items to your current vault instead, use Import encrypted archive.",
+                        "Введите пароль архива либо пароль или фразу восстановления резервной копии. " +
+                            "Затем выберите файл. Восстановление создаёт отдельное хранилище и сохраняет существующие данные. " +
+                            "Если на устройстве нельзя добавить хранилище, используйте чистую установку. " +
+                            "Чтобы добавить объекты в текущее хранилище, выберите импорт зашифрованного архива.",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
@@ -519,7 +557,7 @@ private fun RestoreArchiveContent(
                     onValueChange = { password = it },
                     singleLine = true,
                     enabled = !busy,
-                    label = { Text("Backup password or recovery phrase") },
+                    label = { Text(utilityText("Backup password or recovery phrase", "Пароль или фраза восстановления")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(),
                     modifier = Modifier.fillMaxWidth(),
@@ -530,14 +568,14 @@ private fun RestoreArchiveContent(
                     enabled = !busy && password.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().guideTarget("restore", !busy && password.isNotEmpty()),
                 ) {
-                    Text(if (preparing) "Opening backup file" else if (busy) "Restoring" else "Choose backup file")
+                    Text(if (preparing) utilityText("Opening backup file", "Открытие резервной копии") else if (busy) utilityText("Restoring", "Восстановление…") else utilityText("Choose backup file", "Выбрать файл резервной копии"))
                 }
                 if (operation != null) {
                     OperationProgressCard(operation, onCancel)
                 } else if (preparing) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = onCancel) { Text(utilityText("Cancel", "Отмена")) }
                 }
-                TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+                TextButton(onClick = onBack, enabled = !busy) { Text(utilityText("Back", "Назад")) }
             }
         }
     }

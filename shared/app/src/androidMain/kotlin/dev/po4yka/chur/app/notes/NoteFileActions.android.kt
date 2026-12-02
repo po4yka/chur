@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.po4yka.chur.app.publicshell.utilityText
 
 @Composable
 actual fun NoteImportAction(
@@ -79,7 +80,7 @@ actual fun NoteImportAction(
             pickerLease.begin { pickerActive(it) }
             launcher.launch(arrayOf("text/markdown", "text/x-markdown", "text/plain", "application/octet-stream"))
         } catch (_: Exception) { pending = false; pendingGeneration = null; pickerLease.finish(); failure() }
-    }) { Text("Import .md") }
+    }) { Text(utilityText("Import .md", "Импорт .md")) }
 }
 
 /** MainActivity owns the document result even when recreation closes the note editor. */
@@ -153,7 +154,7 @@ actual fun PublicNoteExportAction(
             catch (_: Exception) { failure() }
             finally { preparing = false }
         }
-    }) { Text(if (markdown) "Export .md" else "Export .txt") }
+    }) { Text(if (markdown) utilityText("Export .md", "Экспорт .md") else utilityText("Export .txt", "Экспорт .txt")) }
 }
 
 private fun documentName(resolver: ContentResolver, uri: Uri): String =

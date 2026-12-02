@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.PrivateNote
@@ -210,7 +211,10 @@ class PrivateNotesController internal constructor(
         if (!current() || state.value.editor != null || state.value.busy) return
         if (terms != state.value.terms) onActivity()
         if (utf8Size(terms) > 256 || terms.splitToSequence(Regex("\\s+")).count { it.isNotEmpty() } > 32) {
-            update { it.copy(error = "Use at most 256 UTF-8 bytes and 32 words in the search.") }
+            update { it.copy(error = utilityText(
+                "Use at most 256 UTF-8 bytes and 32 words in the search.",
+                "Поисковый запрос не должен превышать 256 байт UTF-8 и 32 слова.",
+            )) }
             return
         }
         update { it.copy(terms = terms, error = null, selection = if (terms != it.terms) emptyMap() else it.selection) }
@@ -229,7 +233,10 @@ class PrivateNotesController internal constructor(
     override fun filter(folder: String, tag: String) {
         if (!current() || state.value.editor != null || state.value.busy) return
         if (utf8Size(folder) > 64 || utf8Size(tag) > 64 || (folder + tag).any { it.isISOControl() }) {
-            update { it.copy(error = "Folder and tag filters must fit in 64 UTF-8 bytes each.") }; return
+            update { it.copy(error = utilityText(
+                "Folder and tag filters must fit in 64 UTF-8 bytes each.",
+                "Каждый фильтр по папке или метке не должен превышать 64 байта UTF-8.",
+            )) }; return
         }
         onActivity()
         update { it.copy(folderFilter = folder.trim(), tagFilter = tag.trim(), filtersVisible = false, selection = emptyMap()) }
@@ -340,12 +347,12 @@ class PrivateNotesController internal constructor(
             if (recovered != null) {
                 listing?.cancel()
                 request++
-                update { it.copy(editor = recovered, loading = false, error = "Recovered unsaved changes.") }
+                update { it.copy(editor = recovered, loading = false, error = utilityText("Recovered unsaved changes.", "Несохранённые изменения восстановлены.")) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            update { it.copy(error = "The encrypted note draft could not be recovered.") }
+            update { it.copy(error = utilityText("The encrypted note draft could not be recovered.", "Не удалось восстановить зашифрованный черновик.")) }
         } finally {
             update { it.copy(busy = false) }
         }
@@ -407,7 +414,10 @@ class PrivateNotesController internal constructor(
                 (if (editor.body.isEmpty()) "" else "\n\n") + attachmentMarkdownReference(name, id, image) else editor.body
             val canInsert = utf8Size(body) <= PRIVATE_NOTE_BODY_MAX_BYTES
             update { it.copy(editor = PrivateNoteEditorState(saved, body = if (canInsert) body else editor.body, attachments = attachments, organization = editor.organization), history = null, historical = null,
-                error = if (canInsert) null else "The attachment was saved. Its reference would exceed the 256 KiB text limit.") }
+                error = if (canInsert) null else utilityText(
+                    "The attachment was saved. Its reference would exceed the 256 KiB text limit.",
+                    "Вложение сохранено. Ссылка на него превысила бы лимит текста в 256 КиБ.",
+                )) }
         }
     }
     override fun removeAttachment(id: String) {
@@ -443,7 +453,10 @@ class PrivateNotesController internal constructor(
         val changed = editor.change()
         if (changed != editor) onActivity()
         if (utf8Size(changed.title) > PRIVATE_NOTE_TITLE_MAX_BYTES || utf8Size(changed.body) > PRIVATE_NOTE_BODY_MAX_BYTES) {
-            update { it.copy(error = "Use at most 256 UTF-8 bytes for the title and 256 KiB for the note.") }
+            update { it.copy(error = utilityText(
+                "Use at most 256 UTF-8 bytes for the title and 256 KiB for the note.",
+                "Название ограничено 256 байтами в UTF-8, а текст — 256 КиБ.",
+            )) }
             return
         }
         update { it.copy(editor = changed, history = null, historical = null, error = null) }
@@ -459,7 +472,10 @@ class PrivateNotesController internal constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                update { it.copy(error = "The encrypted draft could not be saved. Save the note before locking.") }
+                update { it.copy(error = utilityText(
+                    "The encrypted draft could not be saved. Save the note before locking.",
+                    "Не удалось сохранить зашифрованный черновик. Сохраните заметку перед блокировкой.",
+                )) }
             }
         }
     }
@@ -546,7 +562,7 @@ class PrivateNotesController internal constructor(
         if (!current() || state.value.busy || state.value.trash || state.value.editor != null || note.trashedAtMs != null) return
         val selected = state.value.selection
         if (note.id !in selected && selected.size >= 1_000) {
-            update { it.copy(error = "Select at most 1000 private notes for one archive.") }
+            update { it.copy(error = utilityText("Select at most 1000 private notes for one archive.", "Для одного архива можно выбрать до 1000 приватных заметок.")) }
             return
         }
         update { it.copy(selection = if (note.id in selected) selected - note.id
@@ -556,7 +572,7 @@ class PrivateNotesController internal constructor(
         if (!current() || state.value.busy || state.value.loading || state.value.trash || state.value.editor != null) return
         val additions = state.value.notes.filter { it.trashedAtMs == null && it.id !in state.value.selection }
         if (state.value.selection.size + additions.size > 1_000) {
-            update { it.copy(error = "Select at most 1000 private notes for one archive.") }
+            update { it.copy(error = utilityText("Select at most 1000 private notes for one archive.", "Для одного архива можно выбрать до 1000 приватных заметок.")) }
             return
         }
         update { it.copy(selection = it.selection + additions.associate { note ->
@@ -613,11 +629,17 @@ class PrivateNotesController internal constructor(
     }
     private fun errorCopy(failure: Exception): String = when (failure) {
         is ChurFailure -> if (failure.status == ChurStatus.CONFLICT) {
-            if (state.value.editor != null) "This note changed. Your unsaved text is still here. Reopen the note to load the saved version."
-            else "This note changed. Refresh the list and try again."
+            if (state.value.editor != null) utilityText(
+                "This note changed. Your unsaved text is still here. Reopen the note to load the saved version.",
+                "Заметка изменилась. Несохранённый текст остался здесь. Откройте заметку заново, чтобы загрузить сохранённую версию.",
+            )
+            else utilityText("This note changed. Refresh the list and try again.", "Заметка изменилась. Обновите список и попробуйте ещё раз.")
         } else userCopy(failure.status)
-        else -> if (state.value.editor != null) "The note operation could not finish. Your unsaved text is still here. Try again."
-            else "The note operation could not finish. Try again."
+        else -> if (state.value.editor != null) utilityText(
+            "The note operation could not finish. Your unsaved text is still here. Try again.",
+            "Не удалось завершить действие с заметкой. Несохранённый текст остался здесь. Попробуйте ещё раз.",
+        )
+            else utilityText("The note operation could not finish. Try again.", "Не удалось завершить действие с заметкой. Попробуйте ещё раз.")
     }
 }
 

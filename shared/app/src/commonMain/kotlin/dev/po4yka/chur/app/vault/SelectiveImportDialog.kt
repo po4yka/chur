@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -32,17 +33,22 @@ fun SelectiveImportDialog(
     ArchiveSecretInput {
         PrivateAlertDialog(
             onDismissRequest = dismiss,
-            title = { Text("Import encrypted archive") },
+            title = { Text(utilityText("Import encrypted archive", "Импорт зашифрованного архива")) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                    Text("Enter the archive password, then choose its file. Chur checks the whole archive before adding items to this vault. " +
-                        "Existing items are kept. If import stops or is cancelled, saved originals and notes remain. Tags, previews, or album organization may be incomplete; unfinished originals are discarded.")
+                    Text(utilityText(
+                        "Enter the archive password, then choose its file. Chur checks the whole archive before adding items to this vault. " +
+                        "Existing items are kept. If import stops or is cancelled, saved originals and notes remain. Tags, previews, or album organization may be incomplete; unfinished originals are discarded.",
+                        "Введите пароль архива и выберите файл. Чур проверит весь архив, прежде чем добавить объекты в хранилище. " +
+                        "Существующие объекты сохранятся. При остановке или отмене импорта уже сохранённые оригиналы и заметки останутся. " +
+                        "Некоторые метки, миниатюры и сведения об альбомах могут отсутствовать. Неполные оригиналы будут удалены.",
+                    ))
                     ArchivePasswordField(password, { value ->
                         tooLong = utf8Size(value) > 1_024
                         if (!tooLong) password = value
-                    }, "Archive password", "archive-import-password", enabled)
-                    if (tooLong) Text("Use at most 1024 UTF-8 bytes for the password.")
+                    }, utilityText("Archive password", "Пароль архива"), "archive-import-password", enabled)
+                    if (tooLong) Text(utilityText("Use at most 1024 UTF-8 bytes for the password.", "Пароль должен занимать не более 1024 байт в кодировке UTF-8."))
                 }
             },
             confirmButton = { TextButton(enabled = enabled && archivePasswordValid(password) && !tooLong, onClick = {
@@ -51,8 +57,8 @@ fun SelectiveImportDialog(
                     password = ""
                     onChoose(entered)
                 }
-            }) { Text("Choose archive") } },
-            dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+            }) { Text(utilityText("Choose archive", "Выбрать архив")) } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
 }

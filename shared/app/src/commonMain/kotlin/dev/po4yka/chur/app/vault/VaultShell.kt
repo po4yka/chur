@@ -96,6 +96,7 @@ import dev.po4yka.chur.app.ActiveOperation
 import dev.po4yka.chur.app.AutoLock
 import dev.po4yka.chur.app.Notice
 import dev.po4yka.chur.app.privateKeyboardOptions
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.secretKeyboardOptions
 import dev.po4yka.chur.app.theme.AlbumsGlyph
 import dev.po4yka.chur.app.theme.ChurSpacing
@@ -130,18 +131,21 @@ import dev.po4yka.chur.sync.PeerSyncStatus
  * Import is not one of them: it is the primary floating action on Library and a
  * contextual action inside an open album.
  */
-enum class VaultDestination(val label: String) {
+enum class VaultDestination(private val englishLabel: String, private val russianLabel: String) {
     /** The media grid. */
-    LIBRARY("Library"),
+    LIBRARY("Library", "Библиотека"),
 
     /** The albums list. */
-    ALBUMS("Albums"),
+    ALBUMS("Albums", "Альбомы"),
 
     /** Catalog search, §16.4 of the catalog schema. */
-    SEARCH("Search"),
+    SEARCH("Search", "Поиск"),
 
     /** Slots, auto-lock, and integrity. */
-    SETTINGS("Settings"),
+    SETTINGS("Settings", "Настройки"),
+    ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
 /** Everything the vault shell renders, gathered so the shell itself is pure. */
@@ -452,7 +456,7 @@ fun VaultShell(
                             }) {
                                 Icon(
                                     dev.po4yka.chur.app.theme.BackGlyph,
-                                    contentDescription = "Back",
+                                    contentDescription = utilityText("Back", "Назад"),
                                 )
                             }
                         }
@@ -460,38 +464,38 @@ fun VaultShell(
                     actions = {
                         if (state.destination == VaultDestination.LIBRARY && state.openAlbum == null) {
                             Box {
-                                TextButton(onClick = { scopesExpanded = true }) { Text("Browse") }
+                                TextButton(onClick = { scopesExpanded = true }) { Text(utilityText("Browse", "Обзор")) }
                                 PrivateDropdownMenu(expanded = scopesExpanded,
                                     onDismissRequest = { scopesExpanded = false }) {
-                                    DropdownMenuItem(text = { Text("All media") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("All media", "Все материалы")) }, onClick = {
                                         scopesExpanded = false; actions.onShowAllMedia()
                                     })
-                                    DropdownMenuItem(text = { Text("Recently added") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Recently added", "Недавно добавленные")) }, onClick = {
                                         scopesExpanded = false; actions.onShowRecentlyAdded()
                                     })
                                     actions.onOpenPrivateNotes?.let { openNotes ->
-                                        DropdownMenuItem(text = { Text("Private notes") }, onClick = {
+                                        DropdownMenuItem(text = { Text(utilityText("Private notes", "Приватные заметки")) }, onClick = {
                                             scopesExpanded = false; openNotes()
                                         })
                                     }
-                                    DropdownMenuItem(text = { Text("Favorites") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Favorites", "Избранное")) }, onClick = {
                                         scopesExpanded = false; actions.onShowFavorites()
                                     })
-                                    DropdownMenuItem(text = { Text("Tags…") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Tags…", "Метки…")) }, onClick = {
                                         scopesExpanded = false; actions.onShowTags()
                                     })
-                                    DropdownMenuItem(text = { Text("Trash") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Trash", "Корзина")) }, onClick = {
                                         scopesExpanded = false; actions.onShowTrash()
                                     })
-                                    DropdownMenuItem(text = { Text("Quarantine") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Quarantine", "Карантин")) }, onClick = {
                                         scopesExpanded = false; actions.onShowQuarantine()
                                     })
                                     if (state.trashOpen) DropdownMenuItem(
-                                        text = { Text("Restore all") },
+                                        text = { Text(utilityText("Restore all", "Восстановить всё")) },
                                         onClick = { scopesExpanded = false; actions.onRestoreTrash() },
                                     )
                                     if (state.trashOpen) DropdownMenuItem(
-                                        text = { Text("Empty trash") },
+                                        text = { Text(utilityText("Empty trash", "Очистить корзину")) },
                                         onClick = { scopesExpanded = false; actions.onEmptyTrash() },
                                     )
                                 }
@@ -500,13 +504,13 @@ fun VaultShell(
                         state.openAlbum?.let { album ->
                             Box {
                                 TextButton(enabled = state.operation == null, onClick = { albumExportExpanded = true }) {
-                                    Text("Export album")
+                                    Text(utilityText("Export album", "Экспорт альбома"))
                                 }
                                 PrivateDropdownMenu(expanded = albumExportExpanded, onDismissRequest = { albumExportExpanded = false }) {
-                                    DropdownMenuItem(text = { Text("Unencrypted folder") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Unencrypted folder", "Папка без шифрования")) }, onClick = {
                                         albumExportExpanded = false; actions.onExportAlbum(album)
                                     })
-                                    DropdownMenuItem(text = { Text("Encrypted archive…") }, onClick = {
+                                    DropdownMenuItem(text = { Text(utilityText("Encrypted archive…", "Зашифрованный архив…")) }, onClick = {
                                         albumExportExpanded = false; actions.onEncryptedExportAlbum(album)
                                     })
                                 }
@@ -558,7 +562,7 @@ fun VaultShell(
                     state.openAlbum != null)
             ) {
                 FloatingActionButton(onClick = actions.onImport, modifier = Modifier.guideTarget("import")) {
-                    Icon(PlusGlyph, contentDescription = "Import")
+                    Icon(PlusGlyph, contentDescription = utilityText("Import", "Импорт"))
                 }
             } else if (
                 state.selectedCount == 0 &&
@@ -566,7 +570,7 @@ fun VaultShell(
                 state.openAlbum == null
             ) {
                 FloatingActionButton(onClick = actions.onCreateAlbum) {
-                    Icon(PlusGlyph, contentDescription = "New album")
+                    Icon(PlusGlyph, contentDescription = utilityText("New album", "Новый альбом"))
                 }
             }
         },
@@ -705,7 +709,7 @@ internal fun OperationProgressCard(
             }
             if (operation.cancellable) {
                 TextButton(onClick = onCancel, enabled = !operation.cancelling) {
-                    Text(if (operation.cancelling) "Cancelling…" else "Cancel")
+                    Text(if (operation.cancelling) utilityText("Cancelling…", "Отмена…") else utilityText("Cancel", "Отмена"))
                 }
             }
         }
@@ -738,11 +742,11 @@ internal fun LockControl(
             .combinedClickable(
                 onClick = onLock,
                 onLongClick = onPanic,
-                onLongClickLabel = "Lock immediately",
+                onLongClickLabel = utilityText("Lock immediately", "Немедленно заблокировать"),
             )
             .semantics {
                 customActions = listOf(
-                    CustomAccessibilityAction("Lock immediately") {
+                    CustomAccessibilityAction(utilityText("Lock immediately", "Немедленно заблокировать")) {
                         onPanic()
                         true
                     },
@@ -750,7 +754,7 @@ internal fun LockControl(
             }
             .padding(ChurSpacing.three),
     ) {
-        Icon(LockGlyph, contentDescription = "Lock now", tint = tint)
+        Icon(LockGlyph, contentDescription = utilityText("Lock now", "Заблокировать"), tint = tint)
     }
 }
 
@@ -786,10 +790,10 @@ private fun SelectionHeader(
 ) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
-        title = { Text("${state.selectedCount} selected", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(utilityText("${state.selectedCount} selected", "Выбрано: ${state.selectedCount}"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             IconButton(onClick = onClearSelection, enabled = enabled) {
-                Icon(dev.po4yka.chur.app.theme.BackGlyph, contentDescription = "Clear selection")
+                Icon(dev.po4yka.chur.app.theme.BackGlyph, contentDescription = utilityText("Clear selection", "Снять выделение"))
             }
         },
         actions = { LockControl(onLock = actions.onLock, onPanic = actions.onPanic) },
@@ -831,36 +835,36 @@ private fun SelectionActions(
             }
         }
         if (!state.trashOpen) {
-            Action("Export", ExportGlyph) { it.onExportSelection() }
-            Action("Add to album", AlbumsGlyph) { it.onAddSelectionToAlbum() }
-        } else Action("Restore") { it.onRestoreSelection() }
-        Action(if (state.trashOpen) "Delete permanently" else "Move to Trash", DeleteGlyph) { it.onDeleteSelection() }
+            Action(utilityText("Export", "Экспорт"), ExportGlyph) { it.onExportSelection() }
+            Action(utilityText("Add to album", "Добавить в альбом"), AlbumsGlyph) { it.onAddSelectionToAlbum() }
+        } else Action(utilityText("Restore", "Восстановить")) { it.onRestoreSelection() }
+        Action(if (state.trashOpen) utilityText("Delete permanently", "Удалить навсегда") else utilityText("Move to Trash", "В корзину"), DeleteGlyph) { it.onDeleteSelection() }
         Box(Modifier.weight(1f)) {
             TextButton(
                 enabled = enabled && !expanded,
                 onClick = { onExpandedChange(true) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 contentPadding = PaddingValues(horizontal = ChurSpacing.one, vertical = ChurSpacing.two),
-            ) { Text("More", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            ) { Text(utilityText("More", "Ещё"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelMedium) }
             PrivateDropdownMenu(expanded = expanded && enabled, onDismissRequest = { onExpandedChange(false) }) {
                 fun choose(command: (VaultActions) -> Unit) {
                     onExpandedChange(false)
                     onAction(command)
                 }
-                DropdownMenuItem(text = { Text("Select loaded items") },
+                DropdownMenuItem(text = { Text(utilityText("Select loaded items", "Выбрать загруженные")) },
                     onClick = { choose { it.onSelectLoadedItems() } })
                 if (!state.trashOpen) {
-                    DropdownMenuItem(text = { Text("Encrypted archive…") },
+                    DropdownMenuItem(text = { Text(utilityText("Encrypted archive…", "Зашифрованный архив…")) },
                         onClick = { choose { it.onEncryptedExportSelection() } })
-                    if (state.openAlbum != null) DropdownMenuItem(text = { Text("Move to album") },
+                    if (state.openAlbum != null) DropdownMenuItem(text = { Text(utilityText("Move to album", "Переместить в альбом")) },
                         onClick = { choose { it.onMoveSelectionToAlbum() } })
-                    DropdownMenuItem(text = { Text("Tags") }, onClick = { choose { it.onTagSelection() } })
-                    DropdownMenuItem(text = { Text("Add to favorites") },
+                    DropdownMenuItem(text = { Text(utilityText("Tags", "Метки")) }, onClick = { choose { it.onTagSelection() } })
+                    DropdownMenuItem(text = { Text(utilityText("Add to favorites", "В избранное")) },
                         onClick = { choose { it.onSetSelectionFavorite(true) } })
-                    DropdownMenuItem(text = { Text("Remove from favorites") },
+                    DropdownMenuItem(text = { Text(utilityText("Remove from favorites", "Убрать из избранного")) },
                         onClick = { choose { it.onSetSelectionFavorite(false) } })
-                    if (state.openAlbum != null) DropdownMenuItem(text = { Text("Remove from album") },
+                    if (state.openAlbum != null) DropdownMenuItem(text = { Text(utilityText("Remove from album", "Убрать из альбома")) },
                         onClick = { choose { it.onRemoveSelectionFromAlbum() } })
                 }
             }
@@ -896,14 +900,14 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
                         onValueChange = actions.onSearch,
                         enabled = state.operation == null && state.selectedCount == 0,
                         singleLine = true,
-                        label = { Text(if (album != null) "Search album" else "Search library") },
-                        placeholder = { Text("Names, tags, or indexed text", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(if (album != null) utilityText("Search album", "Поиск по альбому") else utilityText("Search library", "Поиск по библиотеке")) },
+                        placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         trailingIcon = if (state.searchTerms.isNotEmpty()) ({
                             IconButton(onClick = { actions.onSearch("") },
                                 enabled = state.operation == null && state.selectedCount == 0,
-                                modifier = Modifier.semantics { contentDescription = "Clear search" },
+                                modifier = Modifier.semantics { contentDescription = utilityText("Clear search", "Очистить поиск") },
                             ) { Text("×", style = MaterialTheme.typography.titleLarge) }
                         }) else null,
                         modifier = Modifier.fillMaxWidth().padding(ChurSpacing.gutter),
@@ -931,16 +935,16 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
                 )
                 else EmptyBrowseResult(
                     message = when {
-                        state.searchTerms.isNotBlank() -> "No matching items. Try another word or remove a filter."
-                        state.kinds != 0 -> "No media matches these filters"
-                        state.recentlyAdded -> "No recently added media. Import files to see them here."
-                        else -> "No media in ${state.libraryScopeTitle}"
+                        state.searchTerms.isNotBlank() -> utilityText("No matching items. Try another word or remove a filter.", "Совпадений нет. Введите другое слово или снимите фильтр.")
+                        state.kinds != 0 -> utilityText("No media matches these filters", "Подходящих материалов нет")
+                        state.recentlyAdded -> utilityText("No recently added media. Import files to see them here.", "Недавно добавленных материалов нет. Импортируйте файлы.")
+                        else -> utilityText("No media in ${state.libraryScopeTitle}", "Нет материалов в разделе «${state.libraryScopeTitle}»")
                     },
                     actionLabel = when {
-                        state.searchTerms.isNotBlank() -> "Clear search"
-                        state.kinds != 0 -> "Clear filters"
-                        state.recentlyAdded -> "Import"
-                        else -> "Show all media"
+                        state.searchTerms.isNotBlank() -> utilityText("Clear search", "Очистить поиск")
+                        state.kinds != 0 -> utilityText("Clear filters", "Сбросить фильтры")
+                        state.recentlyAdded -> utilityText("Import", "Импорт")
+                        else -> utilityText("Show all media", "Показать все материалы")
                     },
                     onAction = when {
                         state.searchTerms.isNotBlank() -> ({ actions.onSearch("") })
@@ -993,8 +997,8 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
                     onValueChange = actions.onSearch,
                     enabled = state.selectedCount == 0 && state.operation == null,
                     singleLine = true,
-                    label = { Text("Search") },
-                    placeholder = { Text("Names, tags, or indexed text", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(utilityText("Search", "Поиск")) },
+                    placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     keyboardOptions = privateKeyboardOptions(),
                     modifier = Modifier.fillMaxWidth().padding(ChurSpacing.gutter).focusRequester(focusRequester).guideTarget("search", state.selectedCount == 0 && state.operation == null),
                     colors = churOutlinedTextFieldColors(),
@@ -1013,14 +1017,14 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "Search names, captions, tags, and indexed text.",
+                        utilityText("Search names, captions, tags, and indexed text.", "Поиск по названиям, подписям, меткам и распознанному тексту."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkMuted,
                     )
                 }
                 state.tiles.isEmpty() -> EmptyBrowseResult(
-                    message = "No matching items. Try another word or remove a filter.",
-                    actionLabel = if (state.kinds != 0) "Clear filters" else "Clear search",
+                    message = utilityText("No matching items. Try another word or remove a filter.", "Совпадений нет. Введите другое слово или снимите фильтр."),
+                    actionLabel = if (state.kinds != 0) utilityText("Clear filters", "Сбросить фильтры") else utilityText("Clear search", "Очистить поиск"),
                     onAction = if (state.kinds != 0) ({ actions.onKindsChange(0) }) else ({ actions.onSearch("") }),
                     modifier = Modifier.weight(1f),
                 )
@@ -1076,20 +1080,27 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         item { actions.publicSettingsContent() }
         item {
-            Text("Access", style = MaterialTheme.typography.titleMedium, modifier = Modifier.guideTarget("unlock-method"))
+            Text(utilityText("Access", "Доступ"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.guideTarget("unlock-method"))
         }
         items(state.slots, key = { it.id }) { slot ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(ChurSpacing.three)) {
-                    Text(slot.familyName, style = MaterialTheme.typography.bodyLarge)
+                    val family = when (slot.slotType) {
+                        1 -> utilityText("Password", "Пароль")
+                        4 -> utilityText("Recovery", "Восстановление")
+                        5 -> utilityText("Peer device", "Сопряжённое устройство")
+                        2, 3 -> slot.familyName
+                        else -> utilityText("Unknown", "Неизвестный способ")
+                    }
+                    Text(family, style = MaterialTheme.typography.bodyLarge)
                     Text(
                         // §10 of KEY_SLOTS: portability is what decides whether
                         // a slot survives a lost device, so it is the fact the
                         // row states.
                         if (slot.portable) {
-                            "Portable: survives losing this device"
+                            utilityText("Portable: survives losing this device", "Подходит и при потере устройства")
                         } else {
-                            "This device only"
+                            utilityText("This device only", "Только на этом устройстве")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkMuted,
@@ -1099,7 +1110,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         item {
             SettingsAction(
-                "Change password or PIN",
+                utilityText("Change password or PIN", "Сменить пароль или ПИН-код"),
                 { changingPassword = true },
                 enabled = state.operation == null,
             )
@@ -1113,7 +1124,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             // ends with that route, so the row waits for the operation as the
             // other actions do.
             SettingsAction(
-                if (hasRecovery) "Replace recovery phrase" else "Set up a recovery phrase",
+                if (hasRecovery) utilityText("Replace recovery phrase", "Заменить фразу восстановления") else utilityText("Set up a recovery phrase", "Настроить фразу восстановления"),
                 { askingRecovery = true },
                 enabled = state.operation == null,
             )
@@ -1127,9 +1138,9 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             item {
                 SettingsAction(
                     if (state.deviceSlotStrict == true) {
-                        "Unlock with this device's biometrics"
+                        utilityText("Unlock with this device's biometrics", "Разблокировка по биометрии устройства")
                     } else {
-                        "Unlock with this device's screen lock"
+                        utilityText("Unlock with this device's screen lock", "Разблокировка средствами защиты экрана")
                     },
                     actions.onAddDeviceSlot,
                 )
@@ -1145,13 +1156,21 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                     // survives, so after a cancelled prompt the switch still
                     // shows the policy in force.
                     SettingsSwitch(
-                        "Biometrics only",
+                        utilityText("Biometrics only", "Только биометрия"),
                         if (strict) {
-                            "Unlocking with this device needs your biometrics. " +
-                                "Your screen lock can't open the vault."
+                            utilityText(
+                                "Unlocking with this device needs your biometrics. " +
+                                    "Your screen lock can't open the vault.",
+                                "Для разблокировки на этом устройстве нужна биометрия. " +
+                                    "Код блокировки экрана не откроет хранилище.",
+                            )
                         } else {
-                            "Unlocking with this device also accepts your screen lock, " +
-                                "so anyone who knows it can open the vault."
+                            utilityText(
+                                "Unlocking with this device also accepts your screen lock, " +
+                                    "so anyone who knows it can open the vault.",
+                                "Для разблокировки подходит и код блокировки экрана. " +
+                                    "Любой, кто знает этот код, сможет открыть хранилище.",
+                            )
                         },
                         checked = strict,
                         onToggle = actions.onToggleDeviceSlotPolicy,
@@ -1164,7 +1183,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             // `DESIGN.md` §14.4: the row shows the choice in force, and the
             // dialog it opens explains what the timer counts.
             ListItem(
-                headlineContent = { Text("Auto-lock") },
+                headlineContent = { Text(utilityText("Auto-lock", "Автоблокировка")) },
                 supportingContent = { Text(state.autoLock.label) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.guideTarget("auto-lock").clickable(role = Role.Button) { choosingAutoLock = true },
@@ -1172,16 +1191,20 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         if (state.quickSettingsLockAvailable) item {
             SettingsAction(
-                "Add Quick Settings lock",
+                utilityText("Add Quick Settings lock", "Добавить блокировку в быстрые настройки"),
                 actions.onAddQuickSettingsLock,
                 enabled = !state.quickSettingsLockBusy,
             )
             Text(
                 state.quickSettingsLockMessage ?: if (state.quickSettingsLockBusy) {
-                    "Complete the request in Android."
+                    utilityText("Complete the request in Android.", "Подтвердите запрос Android.")
                 } else {
-                    "Lock Chur closes the open session without opening the app. " +
-                        "The tile does not show whether a session is open."
+                    utilityText(
+                        "Lock Chur closes the open session without opening the app. " +
+                            "The tile does not show whether a session is open.",
+                        "Кнопка «Заблокировать Чур» завершает текущий сеанс без запуска приложения. " +
+                            "Кнопка не показывает, открыт ли сеанс.",
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
@@ -1190,29 +1213,33 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         item {
             SettingsSwitch(
-                "Lock whole app",
-                "Also hides public Notes until you unlock. " +
-                    "Public Notes remain unencrypted on this device.",
+                utilityText("Lock whole app", "Блокировать всё приложение"),
+                utilityText(
+                    "Also hides public Notes until you unlock. " +
+                        "Public Notes remain unencrypted on this device.",
+                    "Публичные заметки также будут скрыты до разблокировки. " +
+                        "На устройстве они остаются незашифрованными.",
+                ),
                 checked = state.appLockEnabled,
                 onToggle = actions.onToggleAppLock,
             )
         }
         item {
-            Text("Backup", style = MaterialTheme.typography.titleMedium)
+            Text(utilityText("Backup", "Резервное копирование"), style = MaterialTheme.typography.titleMedium)
         }
         item {
-            SettingsAction("Write a backup file", actions.onCreateBackup, enabled = state.operation == null, modifier = Modifier.guideTarget("backup", state.operation == null))
+            SettingsAction(utilityText("Write a backup file", "Создать резервную копию"), actions.onCreateBackup, enabled = state.operation == null, modifier = Modifier.guideTarget("backup", state.operation == null))
         }
         actions.onEncryptExternalFiles?.let { encrypt ->
             item {
-                SettingsAction("Encrypt external files", encrypt, enabled = state.operation == null)
+                SettingsAction(utilityText("Encrypt external files", "Зашифровать внешние файлы"), encrypt, enabled = state.operation == null)
             }
         }
         item {
-            SettingsAction("Import encrypted archive", actions.onImportArchive, enabled = state.operation == null)
+            SettingsAction(utilityText("Import encrypted archive", "Импортировать зашифрованный архив"), actions.onImportArchive, enabled = state.operation == null)
         }
         item {
-            SettingsAction("Restore archive as a separate vault", actions.onRestoreArchive, enabled = state.operation == null)
+            SettingsAction(utilityText("Restore archive as a separate vault", "Восстановить архив как отдельное хранилище"), actions.onRestoreArchive, enabled = state.operation == null)
         }
         item {
             // `BACKUP_FORMAT_V1.md` §12: rotating a password does not revoke an
@@ -1221,21 +1248,25 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             // package reveals its size and its creation time to anyone holding
             // it, whatever it is stored on.
             Text(
-                "A backup file is opened by the password or recovery phrase it " +
-                    "was written with. Changing either does not close an old file.",
+                utilityText(
+                    "A backup file is opened by the password or recovery phrase it " +
+                        "was written with. Changing either does not close an old file.",
+                    "Резервную копию открывают пароль или фраза восстановления, действовавшие при её создании. " +
+                        "Их замена не изменит доступ к старой копии.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 modifier = Modifier.padding(horizontal = ChurSpacing.three),
             )
         }
         item {
-            Text("Integrity", style = MaterialTheme.typography.titleMedium)
+            Text(utilityText("Integrity", "Целостность"), style = MaterialTheme.typography.titleMedium)
         }
         item {
-            SettingsAction("Verify every object", actions.onVerifyAll, enabled = state.operation == null)
+            SettingsAction(utilityText("Verify every object", "Проверить все объекты"), actions.onVerifyAll, enabled = state.operation == null)
         }
         item {
-            SettingsAction("Delete damaged files", { confirmingDamagedDeletion = true }, enabled = state.operation == null)
+            SettingsAction(utilityText("Delete damaged files", "Удалить повреждённые файлы"), { confirmingDamagedDeletion = true }, enabled = state.operation == null)
         }
         state.systemSecurity?.let { line ->
             item {
@@ -1244,7 +1275,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 // describes the device, not the vault. The tap is the only
                 // trigger for the request that ADR-0059 permits.
                 ListItem(
-                    headlineContent = { Text("System security update") },
+                    headlineContent = { Text(utilityText("System security update", "Обновление безопасности системы")) },
                     supportingContent = { Text(line) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(role = Role.Button, onClick = actions.onCheckSystemSecurity),
@@ -1252,7 +1283,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             }
         }
         state.sync?.let { sync ->
-            item { Text("Devices and P2P sync", style = MaterialTheme.typography.titleMedium) }
+            item { Text(utilityText("Devices and P2P sync", "Устройства и прямая синхронизация"), style = MaterialTheme.typography.titleMedium) }
             item {
                 DevicePairingCard(state.devicePairing, sync.canApprove, sync.busy || state.devicePairing.busy,
                     actions.onPrepareDevicePairing, actions.onInspectDevicePairing, actions.onApproveDevicePairing,
@@ -1269,14 +1300,14 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         // either identity, the one question the design refuses to answer. An
         // attempt on a full registry reports a bounded message instead.
         item {
-            Text("Another vault", style = MaterialTheme.typography.titleMedium)
+            Text(utilityText("Another vault", "Другое хранилище"), style = MaterialTheme.typography.titleMedium)
         }
         item {
             // The creation form takes the place of the vault route, and a
             // running import ends with that route, so the row waits for the
             // operation as the other actions do.
             SettingsAction(
-                "Set up a second vault",
+                utilityText("Set up a second vault", "Создать второе хранилище"),
                 actions.onCreateSecondIdentity,
                 enabled = state.operation == null,
             )
@@ -1287,10 +1318,16 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             // claimed: the feature is public by design, so a coercer may know a
             // second credential can exist before demanding anything.
             Text(
-                "A second vault has its own password, its own recovery, and " +
-                    "nothing in common with this one. This feature is described " +
-                    "in the store listing, so someone demanding your password may " +
-                    "already know a second vault can exist.",
+                utilityText(
+                    "A second vault has its own password, its own recovery, and " +
+                        "nothing in common with this one. This feature is described " +
+                        "in the store listing, so someone demanding your password may " +
+                        "already know a second vault can exist.",
+                    "У второго хранилища свои пароль и фраза восстановления. " +
+                        "Оно независимо от этого хранилища. " +
+                        "Возможность описана в магазине приложений. Человек, требующий ваш пароль, " +
+                        "может знать о существовании второго хранилища.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 modifier = Modifier.padding(horizontal = ChurSpacing.three),
@@ -1299,25 +1336,28 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         // A desktop session is not a backup, so it has a heading of its own.
         if (state.deviceControlAvailable) {
             item {
-                Text("Advanced", style = MaterialTheme.typography.titleMedium)
+                Text(utilityText("Advanced", "Дополнительно"), style = MaterialTheme.typography.titleMedium)
             }
             item {
-                SettingsAction("Control from computer", actions.onDeviceControl, enabled = state.operation == null)
+                SettingsAction(utilityText("Control from computer", "Управление с компьютера"), actions.onDeviceControl, enabled = state.operation == null)
             }
         }
     }
     if (confirmingDamagedDeletion) {
         PrivateAlertDialog(
             onDismissRequest = { confirmingDamagedDeletion = false },
-            title = { Text("Delete damaged files permanently?") },
-            text = { Text("This deletes every file that verification found damaged. These files cannot be restored from Trash.") },
+            title = { Text(utilityText("Delete damaged files permanently?", "Удалить повреждённые файлы навсегда?")) },
+            text = { Text(utilityText(
+                "This deletes every file that verification found damaged. These files cannot be restored from Trash.",
+                "Все файлы, в которых проверка обнаружила повреждения, будут удалены. Восстановить их из корзины будет невозможно.",
+            )) },
             confirmButton = {
                 DestructiveButton(onClick = {
                     confirmingDamagedDeletion = false
                     actions.onDeleteDamagedFiles()
-                }) { Text("Delete permanently") }
+                }) { Text(utilityText("Delete permanently", "Удалить навсегда")) }
             },
-            dismissButton = { TextButton(onClick = { confirmingDamagedDeletion = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmingDamagedDeletion = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
     if (askingRecovery) {
@@ -1331,21 +1371,30 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         // destructive.
         PrivateAlertDialog(
             onDismissRequest = { askingRecovery = false },
-            title = { Text(if (hasRecovery) "Replace recovery phrase?" else "Set up a recovery phrase?") },
+            title = { Text(if (hasRecovery) utilityText("Replace recovery phrase?", "Заменить фразу восстановления?") else utilityText("Set up a recovery phrase?", "Настроить фразу восстановления?")) },
             text = {
                 Text(
-                    "A recovery phrase is 24 words that open this vault if you forget your password or " +
-                        "PIN. It can't bring back items: if this device is lost and you have no backup " +
-                        "file, they are gone. " +
+                    utilityText(
+                        "A recovery phrase is 24 words that open this vault if you forget your password or " +
+                            "PIN. It can't bring back items: if this device is lost and you have no backup " +
+                            "file, they are gone. ",
+                        "Фраза из 24 слов открывает хранилище, если вы забыли пароль или ПИН-код. " +
+                            "Она не восстанавливает файлы: если вы потеряете устройство без резервной копии, " +
+                            "файлы будут утрачены. ",
+                    ) +
                         (
                             if (hasRecovery) {
-                                "After you confirm the new words, the current phrase stops opening this " +
-                                    "vault. Backup files you wrote earlier still open with the current phrase. "
+                                utilityText(
+                                    "After you confirm the new words, the current phrase stops opening this " +
+                                        "vault. Backup files you wrote earlier still open with the current phrase. ",
+                                    "После подтверждения новых слов старая фраза больше не откроет это хранилище. " +
+                                        "Ранее созданные резервные копии по-прежнему открываются старой фразой. ",
+                                )
                             } else {
                                 ""
                             }
                         ) +
-                        "Next, this device asks you to confirm it's you.",
+                        utilityText("Next, this device asks you to confirm it's you.", "Устройство попросит вас подтвердить личность."),
                 )
             },
             confirmButton = {
@@ -1355,9 +1404,9 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                         actions.onAddRecoverySlot()
                     },
                     enabled = state.operation == null,
-                ) { Text(if (hasRecovery) "Replace" else "Continue") }
+                ) { Text(if (hasRecovery) utilityText("Replace", "Заменить") else utilityText("Continue", "Продолжить")) }
             },
-            dismissButton = { TextButton(onClick = { askingRecovery = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { askingRecovery = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
     if (choosingAutoLock) {
@@ -1399,17 +1448,23 @@ private fun AutoLockDialog(current: AutoLock, onChoose: (AutoLock) -> Unit, onDi
     val colors = LocalChurColors.current
     PrivateAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Auto-lock") },
+        title = { Text(utilityText("Auto-lock", "Автоблокировка")) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
             ) {
                 Text(
-                    "The vault locks after this long without activity while Chur is open. " +
-                        "Looking at one photo or playing a video is not activity, so the vault " +
-                        "can lock during either. An import or export keeps it open until it ends. " +
-                        "Leaving Chur always locks the vault at once and stops playback.",
+                    utilityText(
+                        "The vault locks after this long without activity while Chur is open. " +
+                            "Looking at one photo or playing a video is not activity, so the vault " +
+                            "can lock during either. An import or export keeps it open until it ends. " +
+                            "Leaving Chur always locks the vault at once and stops playback.",
+                        "Хранилище блокируется через выбранное время бездействия, пока Чур открыт. " +
+                            "Просмотр фото и воспроизведение видео не считаются действиями. " +
+                            "Во время импорта или экспорта хранилище остаётся открытым до завершения операции. " +
+                            "При выходе из Чура хранилище сразу блокируется и воспроизведение останавливается.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Column(modifier = Modifier.selectableGroup()) {
@@ -1438,7 +1493,7 @@ private fun AutoLockDialog(current: AutoLock, onChoose: (AutoLock) -> Unit, onDi
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(utilityText("Cancel", "Отмена")) } },
     )
 }
 
@@ -1455,15 +1510,19 @@ private fun ChangePasswordDialog(
         (if (usePin) isValidVaultPin(password) else isAcceptableNewPassword(password))
     PrivateAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Change password or PIN") },
+        title = { Text(utilityText("Change password or PIN", "Сменить пароль или ПИН-код")) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
             ) {
                 Text(
-                    "Old backup files still accept the password or PIN used when they were written. " +
-                        "Write a new backup and delete old copies if you need to retire it.",
+                    utilityText(
+                        "Old backup files still accept the password or PIN used when they were written. " +
+                            "Write a new backup and delete old copies if you need to retire it.",
+                        "Старые копии открываются паролем или ПИН-кодом, с которым они были созданы. " +
+                            "Если старый пароль больше не должен действовать, создайте новую копию и удалите старые.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(
@@ -1474,10 +1533,10 @@ private fun ChangePasswordDialog(
                     },
                     enabled = enabled,
                 ) {
-                    Text(if (usePin) "Use a password instead" else "Use a PIN instead")
+                    Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
                 }
                 if (usePin) {
-                    Text("Choose 12–20 digits.", style = MaterialTheme.typography.bodySmall)
+                    Text(utilityText("Choose 12–20 digits.", "Введите от 12 до 20 цифр."), style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(
                     value = password,
@@ -1488,7 +1547,7 @@ private fun ChangePasswordDialog(
                     },
                     singleLine = true,
                     enabled = enabled,
-                    label = { Text(if (usePin) "New PIN" else "New password") },
+                    label = { Text(if (usePin) utilityText("New PIN", "Новый ПИН-код") else utilityText("New password", "Новый пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
                     // Next moves to the repeat field, as on the creation form.
                     keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Next),
@@ -1503,7 +1562,7 @@ private fun ChangePasswordDialog(
                     },
                     singleLine = true,
                     enabled = enabled,
-                    label = { Text(if (usePin) "Repeat PIN" else "Repeat password") },
+                    label = { Text(if (usePin) utilityText("Repeat PIN", "Повторите ПИН-код") else utilityText("Repeat password", "Повторите пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(pin = usePin),
                     isError = confirmation.isNotEmpty() && !matching,
@@ -1513,10 +1572,10 @@ private fun ChangePasswordDialog(
         },
         confirmButton = {
             TextButton(onClick = { onChange(password) }, enabled = enabled && matching) {
-                Text("Change")
+                Text(utilityText("Change", "Изменить"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(utilityText("Cancel", "Отмена")) } },
     )
 }
 

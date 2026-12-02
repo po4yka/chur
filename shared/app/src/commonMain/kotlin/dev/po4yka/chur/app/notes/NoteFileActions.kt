@@ -1,6 +1,7 @@
 package dev.po4yka.chur.app.notes
 
 import androidx.compose.runtime.Composable
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.notes.NoteAttachments
 
 /** Opens one Markdown file. Source stays in the owning screen's memory only. */
@@ -35,7 +36,7 @@ internal fun decodeMarkdownNote(filename: String, bytes: ByteArray): ImportedMar
     }
     val body = bytes.decodeToString(throwOnInvalidSequence = true)
     require('\u0000' !in body) { "note contains NUL" }
-    val title = truncateNoteTitle(name.substringBeforeLast('.').ifBlank { "Untitled" })
+    val title = truncateNoteTitle(name.substringBeforeLast('.').ifBlank { utilityText("Untitled", "Без названия") })
     return ImportedMarkdownNote(title, body)
 }
 
@@ -52,7 +53,7 @@ private fun truncateUtf8(value: String, maxBytes: Int): String {
 private fun exportBasename(title: String, maxBytes: Int): String =
     truncateUtf8(title.map { char ->
         if (char.isISOControl() || char in "/\\:*?\"<>|") '_' else char
-    }.joinToString("").trim().trim('.').ifBlank { "Note" }, maxBytes)
+    }.joinToString("").trim().trim('.').ifBlank { utilityText("Note", "Заметка") }, maxBytes)
 
 internal fun noteExportFilename(title: String, markdown: Boolean): String =
     "${exportBasename(title, 240)}.${if (markdown) "md" else "txt"}"

@@ -93,8 +93,8 @@ class PeerSyncHostTest {
             val invitation = left.status.first { it.invitation != null }.invitation!!
             withContext(Dispatchers.IO) { right.connect(invitation) }
             listening.await()
-            assertEquals("Synced directly with the other device.", left.status.value.message)
-            assertEquals(left.status.value.message, right.status.value.message)
+            assertEquals(PeerSyncPhase.SYNCED, left.status.value.phase)
+            assertEquals(left.status.value.phase, right.status.value.phase)
             assertNull(left.status.value.invitation)
         }
     }

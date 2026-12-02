@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.vault.LockPolicy
 
 /**
@@ -13,12 +14,14 @@ import dev.po4yka.chur.vault.LockPolicy
  * would lock the vault on the next idle tick, before the user could use it,
  * set a longer limit again, or let an import or export finish.
  */
-enum class AutoLock(val idleTimeoutMs: Long, val label: String) {
-    AFTER_30_SECONDS(30_000, "After 30 seconds"),
-    AFTER_1_MINUTE(60_000, "After 1 minute"),
-    AFTER_2_MINUTES(LockPolicy.DEFAULT_IDLE_TIMEOUT_MS, "After 2 minutes (default)"),
-    AFTER_5_MINUTES(300_000, "After 5 minutes"),
+enum class AutoLock(val idleTimeoutMs: Long, private val englishLabel: String, private val russianLabel: String) {
+    AFTER_30_SECONDS(30_000, "After 30 seconds", "Через 30 секунд"),
+    AFTER_1_MINUTE(60_000, "After 1 minute", "Через 1 минуту"),
+    AFTER_2_MINUTES(LockPolicy.DEFAULT_IDLE_TIMEOUT_MS, "After 2 minutes (default)", "Через 2 минуты (по умолчанию)"),
+    AFTER_5_MINUTES(300_000, "After 5 minutes", "Через 5 минут"),
     ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 
     companion object {
         /** The §14.4 default. */

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.ExcludeWindowFromCapture
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 
 /** Bound only around private routes: a public dialog never advertises a private action. */
@@ -87,7 +88,7 @@ fun PrivateAlertDialog(
                 // that the privacy cover excludes.
                 ExcludeWindowFromCapture()
                 panic?.let { hide ->
-                    TextButton(onClick = hide, modifier = Modifier.fillMaxWidth()) { Text("Lock and hide") }
+                    TextButton(onClick = hide, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
                 }
                 title?.invoke()
             }
@@ -121,7 +122,7 @@ fun PrivateDropdownMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
         Column(Modifier.width(IntrinsicSize.Max).heightIn(max = maxHeight)) {
             ExcludeWindowFromCapture()
-            TextButton(onClick = panic, modifier = Modifier.fillMaxWidth()) { Text("Lock and hide") }
+            TextButton(onClick = panic, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
         }
     }

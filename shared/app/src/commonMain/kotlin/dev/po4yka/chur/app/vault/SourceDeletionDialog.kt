@@ -4,6 +4,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import dev.po4yka.chur.app.MediaImporter
+import dev.po4yka.chur.app.publicshell.utilityText
 
 /**
  * The copy of the source-deletion step, `DESIGN.md` §15.3.
@@ -14,15 +15,22 @@ import dev.po4yka.chur.app.MediaImporter
  * it does not reach are named, §27. The two labels are the section's own.
  */
 object SourceDeletionCopy {
-    const val KEEP: String = "Keep original"
-    const val REVIEW: String = "Review source deletion"
+    fun keep(count: Int): String = if (count == 1) utilityText("Keep original", "Оставить оригинал")
+        else utilityText("Keep originals", "Оставить оригиналы")
 
-    fun title(count: Int): String =
-        if (count == 1) "Original still on this device" else "Originals still on this device"
+    val review: String get() = utilityText("Review source deletion", "Проверить перед удалением")
 
-    fun body(count: Int): String =
-        (if (count == 1) "Chur has a protected copy. " else "Chur has protected copies. ") +
-            "Your system handles deletion, and copies can stay in Recently deleted, backups, or other apps."
+    fun title(count: Int): String = if (count == 1)
+        utilityText("Original still on this device", "Оригинал остался на этом устройстве")
+    else utilityText("Originals still on this device", "Оригиналы остались на этом устройстве")
+
+    fun body(count: Int): String = (if (count == 1)
+        utilityText("Chur has a protected copy. ", "Чур сохранил защищённую копию. ")
+    else utilityText("Chur has protected copies. ", "Чур сохранил защищённые копии. ")) +
+        utilityText(
+            "Your system handles deletion, and copies can stay in Recently deleted, backups, or other apps.",
+            "Удалением управляет система. Копии могут остаться в разделе «Недавно удалённые», резервных копиях или других приложениях.",
+        )
 
     /**
      * What a review ended in: of [picked] originals, the host found [found]
@@ -32,27 +40,46 @@ object SourceDeletionCopy {
     fun outcome(picked: Int, found: Int, deleted: Int, place: String): String {
         val rest = picked - deleted
         return when {
-            found == 0 && picked == 1 -> "Chur could not reach the original. Delete it in $place."
-            found == 0 -> "Chur could not reach the originals. Delete them in $place."
-            deleted == 0 -> if (picked == 1) "Kept the original." else "Kept the originals."
-            rest == 0 -> "Deleted ${originals(deleted)}."
-            rest == 1 -> "Deleted ${originals(deleted)}. Delete the last one in $place."
-            else -> "Deleted ${originals(deleted)}. Delete the other $rest in $place."
+            found == 0 && picked == 1 -> utilityText(
+                "Chur could not reach the original. Delete it in $place.",
+                "У Чура нет доступа к оригиналу. Чтобы удалить его, откройте $place.",
+            )
+            found == 0 -> utilityText(
+                "Chur could not reach the originals. Delete them in $place.",
+                "У Чура нет доступа к оригиналам. Чтобы удалить их, откройте $place.",
+            )
+            deleted == 0 -> kept(picked)
+            rest == 0 -> deletionCount(deleted)
+            rest == 1 -> deletionCount(deleted) + utilityText(
+                " Delete the last one in $place.", " Чтобы удалить оставшийся оригинал, откройте $place.",
+            )
+            else -> deletionCount(deleted) + utilityText(
+                " Delete the other $rest in $place.", " Чтобы удалить остальные оригиналы ($rest), откройте $place.",
+            )
         }
     }
 
     /** A source that fails the complete-copy check must never get manual deletion advice. */
     fun verifiedOutcome(picked: Int, found: Int, deleted: Int): String {
-        if (found == 0) return if (picked == 1)
-            "Kept the original. Chur could not verify a complete copy or access the source."
-        else "Kept the originals. Chur could not verify complete copies or access the sources."
-        if (deleted == 0) return if (picked == 1) "Kept the original." else "Kept the originals."
-        val retained = picked - deleted
-        return "Deleted ${originals(deleted)}." + if (retained > 0)
-            " Kept the remaining originals; Chur could not verify complete copies or access all sources." else ""
+        if (found == 0) return if (picked == 1) utilityText(
+            "Kept the original. Chur could not verify a complete copy or access the source.",
+            "Оригинал сохранён. Чуру не удалось подтвердить полноту копии или получить доступ к оригиналу.",
+        ) else utilityText(
+            "Kept the originals. Chur could not verify complete copies or access the sources.",
+            "Оригиналы сохранены. Чуру не удалось подтвердить полноту копий или получить доступ к оригиналам.",
+        )
+        if (deleted == 0) return kept(picked)
+        return deletionCount(deleted) + if (picked > deleted) utilityText(
+            " Kept the remaining originals; Chur could not verify complete copies or access all sources.",
+            " Остальные оригиналы сохранены. Чуру не удалось подтвердить полноту копий или получить доступ ко всем оригиналам.",
+        ) else ""
     }
 
-    private fun originals(count: Int): String = if (count == 1) "1 original" else "$count originals"
+    private fun kept(count: Int): String = if (count == 1) utilityText("Kept the original.", "Оригинал сохранён.")
+        else utilityText("Kept the originals.", "Оригиналы сохранены.")
+
+    private fun deletionCount(count: Int): String = if (count == 1) utilityText("Deleted 1 original.", "Оригинал удалён.")
+        else utilityText("Deleted $count originals.", "Удалено оригиналов: $count.")
 }
 
 /**
@@ -69,8 +96,8 @@ fun SourceDeletionDialog(count: Int, onKeep: () -> Unit, onReview: () -> Unit) {
         onDismissRequest = onKeep,
         title = { Text(SourceDeletionCopy.title(count)) },
         text = { Text(SourceDeletionCopy.body(count)) },
-        confirmButton = { TextButton(onClick = onReview) { Text(SourceDeletionCopy.REVIEW) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text(SourceDeletionCopy.KEEP) } },
+        confirmButton = { TextButton(onClick = onReview) { Text(SourceDeletionCopy.review) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text(SourceDeletionCopy.keep(count)) } },
     )
 }
 

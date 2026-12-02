@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.ffi.PrivateNoteSelection
 
 /** An unlocked-session selection. It contains no password, title, body, or destination. */
@@ -22,9 +23,9 @@ class SelectiveExportRequest(
 
     /** Counts only: the host can show this without exposing private names. */
     val summary: String get() = buildList {
-        if (objectIds.isNotEmpty()) add("${objectIds.size} ${if (objectIds.size == 1) "file" else "files"}")
-        if (albumIds.isNotEmpty()) add("${albumIds.size} ${if (albumIds.size == 1) "album" else "albums"}, including subalbums")
-        if (notes.isNotEmpty()) add("${notes.size} private ${if (notes.size == 1) "note" else "notes"}")
+        if (objectIds.isNotEmpty()) add(utilityText("${objectIds.size} ${if (objectIds.size == 1) "file" else "files"}", "Файлов: ${objectIds.size}"))
+        if (albumIds.isNotEmpty()) add(utilityText("${albumIds.size} ${if (albumIds.size == 1) "album" else "albums"}, including subalbums", "Альбомов: ${albumIds.size}, включая вложенные"))
+        if (notes.isNotEmpty()) add(utilityText("${notes.size} private ${if (notes.size == 1) "note" else "notes"}", "Приватных заметок: ${notes.size}"))
     }.joinToString("; ")
 
     override fun toString(): String = "SelectiveExportRequest(<redacted>)"

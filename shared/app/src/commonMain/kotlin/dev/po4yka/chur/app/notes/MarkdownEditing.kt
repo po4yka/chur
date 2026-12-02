@@ -6,13 +6,17 @@ import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
+import dev.po4yka.chur.app.publicshell.utilityText
 
 /** Source edits use UTF-16 offsets, like Compose selection and the Markdown AST. */
-internal enum class MarkdownCommand(val label: String) {
-    BOLD("Bold"), ITALIC("Italic"), STRIKE("Strike"), CODE("Code"), FENCE("Code block"),
-    HEADING("Heading"), BULLET("Bullet list"), NUMBER("Numbered list"), TASK("Checklist"),
-    QUOTE("Quote"), LINK("Link"), IMAGE("Image"), TABLE("Table"), RULE("Divider"),
-    INDENT("Indent"), OUTDENT("Outdent"),
+internal enum class MarkdownCommand(private val englishLabel: String, private val russianLabel: String) {
+    BOLD("Bold", "Полужирный"), ITALIC("Italic", "Курсив"), STRIKE("Strike", "Зачёркнутый"), CODE("Code", "Код"), FENCE("Code block", "Блок кода"),
+    HEADING("Heading", "Заголовок"), BULLET("Bullet list", "Маркированный список"), NUMBER("Numbered list", "Нумерованный список"), TASK("Checklist", "Список задач"),
+    QUOTE("Quote", "Цитата"), LINK("Link", "Ссылка"), IMAGE("Image", "Изображение"), TABLE("Table", "Таблица"), RULE("Divider", "Разделитель"),
+    INDENT("Indent", "Увеличить отступ"), OUTDENT("Outdent", "Уменьшить отступ"),
+    ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
 internal fun markdownEdit(value: TextFieldValue, command: MarkdownCommand): TextFieldValue {

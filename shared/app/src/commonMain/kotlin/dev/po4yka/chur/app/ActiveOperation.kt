@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.humanSize
 
 /** Non-private progress for the operation currently owned by the user. */
@@ -47,7 +48,7 @@ data class ActiveOperation(
      * the kind of work and nothing it works on, as [description] does.
      */
     val spoken: String get() = when {
-        !cancelling && stage == 2 && total > 0 -> "$title, $percent percent"
+        !cancelling && stage == 2 && total > 0 -> utilityText("$title, $percent percent", "$title, $percent %")
         else -> status?.let { "$title, $it" } ?: title
     }
 
@@ -56,39 +57,39 @@ data class ActiveOperation(
      * a reader hearing "verification, 40 percent" heard the key.
      */
     private val title: String get() = when (name) {
-        "import" -> if (items > 1) "Importing item $item of $items" else "Importing"
-        "export" -> "Exporting"
-        "album-export" -> if (items > 0) "Exporting item $item of $items" else "Preparing album export"
-        "archive-export", "external-archive" -> "Creating encrypted archive"
-        "archive-import" -> "Importing encrypted archive"
-        "backup" -> "Writing backup"
-        "restore" -> "Restoring"
-        "verification" -> "Checking items"
-        else -> "Working"
+        "import" -> if (items > 1) utilityText("Importing item $item of $items", "Импорт объекта $item из $items") else utilityText("Importing", "Импорт")
+        "export" -> utilityText("Exporting", "Экспорт")
+        "album-export" -> if (items > 0) utilityText("Exporting item $item of $items", "Экспорт объекта $item из $items") else utilityText("Preparing album export", "Подготовка экспорта альбома")
+        "archive-export", "external-archive" -> utilityText("Creating encrypted archive", "Создание зашифрованного архива")
+        "archive-import" -> utilityText("Importing encrypted archive", "Импорт зашифрованного архива")
+        "backup" -> utilityText("Writing backup", "Запись резервной копии")
+        "restore" -> utilityText("Restoring", "Восстановление")
+        "verification" -> utilityText("Checking items", "Проверка объектов")
+        else -> utilityText("Working", "Обработка")
     }
 
     /** Where the work is, or `null` while it runs with no count. */
     private val status: String? get() = when {
-        cancelling -> "Cancelling"
+        cancelling -> utilityText("Cancelling", "Отмена")
         items > 0 && name == "import" -> phase
         items > 0 && name == "album-export" -> when {
-            stage >= 3 -> "Finishing"
-            stage == 2 -> "Writing"
-            else -> "Preparing"
+            stage >= 3 -> utilityText("Finishing", "Завершение")
+            stage == 2 -> utilityText("Writing", "Запись")
+            else -> utilityText("Preparing", "Подготовка")
         }
-        stage >= 3 -> "Finishing"
-        stage == 1 -> "Preparing"
+        stage >= 3 -> utilityText("Finishing", "Завершение")
+        stage == 1 -> utilityText("Preparing", "Подготовка")
         total <= 0 -> null
-        name == "verification" -> "$processed of $total"
-        name == "archive-export" || name == "archive-import" -> "$processed of $total items"
-        else -> "${humanSize(processed)} of ${humanSize(total)}"
+        name == "verification" -> utilityText("$processed of $total", "$processed из $total")
+        name == "archive-export" || name == "archive-import" -> utilityText("$processed of $total items", "Объектов: $processed из $total")
+        else -> utilityText("${humanSize(processed)} of ${humanSize(total)}", "${humanSize(processed)} из ${humanSize(total)}")
     }
 
     /** The native stage in the phase words of `DESIGN.md` §15.2. */
     private val phase: String get() = when {
-        stage >= 3 -> "Adding to library"
-        stage == 2 -> "Encrypting"
-        else -> "Preparing"
+        stage >= 3 -> utilityText("Adding to library", "Добавление в библиотеку")
+        stage == 2 -> utilityText("Encrypting", "Шифрование")
+        else -> utilityText("Preparing", "Подготовка")
     }
 
     private val percent: Long get() = processed.coerceIn(0, total) * 10 / total * 10

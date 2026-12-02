@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.AlbumsGlyph
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -48,7 +49,7 @@ fun AlbumBreadcrumbs(
     val scroll = remember(pathIds) { LazyListState(firstVisibleItemIndex = shownPath.lastIndex) }
     val colors = LocalChurColors.current
     Row(modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onRoot, enabled = enabled, modifier = Modifier.testTag("album-breadcrumb-root")) { Text("Albums") }
+        TextButton(onClick = onRoot, enabled = enabled, modifier = Modifier.testTag("album-breadcrumb-root")) { Text(utilityText("Albums", "Альбомы")) }
         LazyRow(state = scroll, modifier = Modifier.weight(1f).testTag("album-breadcrumb-path"),
             verticalAlignment = Alignment.CenterVertically) {
             itemsIndexed(shownPath, key = { _, album -> album.id }) { index, album ->
@@ -58,7 +59,7 @@ fun AlbumBreadcrumbs(
                         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = ChurSpacing.one)
                             .testTag("album-breadcrumb-current-${album.id}").semantics(mergeDescendants = true) {
                                 contentDescription = album.name
-                                stateDescription = "Current album"
+                                stateDescription = utilityText("Current album", "Текущий альбом")
                                 selected = true
                             }, contentAlignment = Alignment.CenterStart) {
                             Text(album.name, maxLines = 1, color = colors.ink, style = MaterialTheme.typography.labelLarge)
@@ -87,14 +88,14 @@ fun AlbumChildren(
     val colors = LocalChurColors.current
     val scroll = remember(children.map { it.id }) { LazyListState() }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("Subalbums", style = MaterialTheme.typography.labelMedium, color = colors.inkMuted,
+        Text(utilityText("Subalbums", "Вложенные альбомы"), style = MaterialTheme.typography.labelMedium, color = colors.inkMuted,
             modifier = Modifier.padding(start = ChurSpacing.two, end = ChurSpacing.one))
         LazyRow(state = scroll, modifier = Modifier.weight(1f).testTag("album-children"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
             itemsIndexed(children, key = { _, album -> album.id }) { _, album ->
                 TextButton(onClick = { onOpen(album) }, enabled = enabled,
                     modifier = Modifier.testTag("album-child-${album.id}").semantics {
-                        contentDescription = "${album.name}, ${album.memberCount} items"
+                        contentDescription = utilityText("${album.name}, ${album.memberCount} items", "${album.name}, объектов: ${album.memberCount}")
                     }) {
                     Icon(AlbumsGlyph, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(album.name, maxLines = 1, modifier = Modifier.padding(start = ChurSpacing.one))

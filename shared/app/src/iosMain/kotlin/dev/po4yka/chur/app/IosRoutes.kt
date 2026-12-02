@@ -37,6 +37,7 @@ import dev.po4yka.chur.app.notes.OpenNote
 import dev.po4yka.chur.app.notes.PublicSettingsScreen
 import dev.po4yka.chur.app.PublicShell as PublicShellKind
 import dev.po4yka.chur.app.publicshell.CalculatorScreen
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.runtime.key
 import dev.po4yka.chur.app.notes.rememberOpenNote
 import dev.po4yka.chur.app.vault.CreateVaultScreen
@@ -396,7 +397,7 @@ private fun IosExternalArchiveRoute(controller: ChurController) {
         selectFiles = { answer ->
             val present = IosDocumentPicker.present
             if (present == null) {
-                controller.report("This build cannot open the document picker.")
+                controller.report(utilityText("This build cannot open the document picker.", "В этой сборке недоступен выбор документов."))
                 answer(null)
             } else {
                 pending = answer
@@ -407,7 +408,7 @@ private fun IosExternalArchiveRoute(controller: ChurController) {
                         if (!alive || current == null || count <= 0 || count > 32) {
                             releaseSelection()
                             if (alive && current != null) {
-                                if (count > 32) controller.report("Select at most 32 files for one encrypted archive.")
+                                if (count > 32) controller.report(utilityText("Select at most 32 files for one encrypted archive.", "Выберите не более 32 файлов для одного зашифрованного архива."))
                                 current(null)
                             }
                         } else {
@@ -429,7 +430,7 @@ private fun IosExternalArchiveRoute(controller: ChurController) {
                     }
                 } catch (_: Exception) {
                     pending = null
-                    controller.report("The file picker could not be opened.")
+                    controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                     answer(null)
                 }
             }
@@ -835,7 +836,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val importFiles: () -> Unit = {
         val present = IosDocumentPicker.present
         if (present == null) {
-            controller.report("This build cannot open the document picker.")
+            controller.report(utilityText("This build cannot open the document picker.", "В этой сборке недоступен выбор документов."))
         } else {
             val albumId = openAlbum?.albumId
             documentPickerPending = true
@@ -876,7 +877,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
             IosMediaFileSource.Media -> IosMediaFilesPicker.present
         }
         if (present == null) {
-            controller.report("This build cannot open the media file picker.")
+            controller.report(utilityText("This build cannot open the media file picker.", "В этой сборке недоступен выбор медиафайлов."))
         } else {
             val albumId = openAlbum?.albumId
             documentPickerPending = true
@@ -920,7 +921,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val importMedia: (Boolean) -> Unit = { fullLivePhoto ->
         val present = if (fullLivePhoto) IosLivePhotoPicker.present else IosMediaPicker.present
         if (present == null) {
-            controller.report("This build cannot open the photo picker.")
+            controller.report(utilityText("This build cannot open the photo picker.", "В этой сборке недоступен выбор фотографий."))
         } else {
             val albumId = openAlbum?.albumId
             controller.beginHostActivity()
@@ -956,8 +957,12 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
                         if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
                             if (!fullLivePhoto && imported.size > deletable.size) {
                                 val summary = controller.notice.value?.text.orEmpty()
-                                controller.report("$summary Some Photos originals may contain additional media or edits. " +
-                                    "Keep them in Photos; Chur has not verified a complete copy.")
+                                controller.report("$summary " + utilityText(
+                                    "Some Photos originals may contain additional media or edits. " +
+                                        "Keep them in Photos; Chur has not verified a complete copy.",
+                                    "Оригиналы в приложении «Фото» могут содержать дополнительные материалы или правки. " +
+                                        "Сохраните оригиналы: Чур не смог проверить полноту копии.",
+                                ))
                             }
                             if (deletable.isNotEmpty()) {
                                 originals = PickedOriginals(deletable.size) { done -> review(deletable, done) }
@@ -971,19 +976,19 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     if (choosingImportSource) {
         PrivateAlertDialog(
             onDismissRequest = { choosingImportSource = false },
-            title = { Text("Import") },
+            title = { Text(utilityText("Import", "Импорт")) },
             text = {
                 Column {
-                    TextButton(onClick = { choosingImportSource = false; importMedia(false) }, modifier = Modifier.fillMaxWidth()) { Text("Photos and videos") }
-                    TextButton(onClick = { choosingImportSource = false; importMedia(true) }, modifier = Modifier.fillMaxWidth()) { Text("Full Live Photos (Photos access)") }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Media) }, modifier = Modifier.fillMaxWidth()) { Text("Media files") }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Audio) }, modifier = Modifier.fillMaxWidth()) { Text("Audio files") }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.LivePhoto) }, modifier = Modifier.fillMaxWidth()) { Text("Live Photo packages") }
-                    TextButton(onClick = { choosingImportSource = false; importFiles() }, modifier = Modifier.fillMaxWidth()) { Text("Documents and files") }
-                    TextButton(onClick = { choosingImportSource = false; choosingArchiveImport = true }, modifier = Modifier.fillMaxWidth()) { Text("Encrypted archive") }
+                    TextButton(onClick = { choosingImportSource = false; importMedia(false) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Photos and videos", "Фото и видео")) }
+                    TextButton(onClick = { choosingImportSource = false; importMedia(true) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Full Live Photos (Photos access)", "Оригиналы Live Photo (доступ к приложению «Фото»)")) }
+                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Media) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Media files", "Медиафайлы")) }
+                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Audio) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Audio files", "Аудиофайлы")) }
+                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.LivePhoto) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Live Photo packages", "Пакеты Live Photo")) }
+                    TextButton(onClick = { choosingImportSource = false; importFiles() }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Documents and files", "Документы и файлы")) }
+                    TextButton(onClick = { choosingImportSource = false; choosingArchiveImport = true }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Encrypted archive", "Зашифрованный архив")) }
                 }
             },
-            confirmButton = { TextButton(onClick = { choosingImportSource = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { choosingImportSource = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
     exportingAlbum?.let { album ->
@@ -993,7 +998,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
                 exportingAlbum = null
                 val present = IosAlbumExportPicker.present
                 if (present == null) {
-                    controller.report("This build cannot open the folder picker.")
+                    controller.report(utilityText("This build cannot open the folder picker.", "В этой сборке недоступен выбор папки."))
                 } else {
                     controller.beginHostActivity()
                     albumPickerPending = true
@@ -1129,7 +1134,12 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         slots = slots,
         reencryptionNotice = reencryptionNotice,
         openAlbum = openAlbum,
-        libraryScopeTitle = if (recentlyAdded) "Recently added" else if (trashOpen) "Trash" else if (quarantineOpen) "Quarantine" else openTag?.name ?: if (favoritesOnly) "Favorites" else null,
+        libraryScopeTitle = when {
+            recentlyAdded -> utilityText("Recently added", "Недавно добавленные")
+            trashOpen -> utilityText("Trash", "Корзина")
+            quarantineOpen -> utilityText("Quarantine", "Карантин")
+            else -> openTag?.name ?: if (favoritesOnly) utilityText("Favorites", "Избранное") else null
+        },
         trashOpen = trashOpen,
         recentlyAdded = recentlyAdded,
         mediaView = mediaView,
@@ -1336,7 +1346,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         onExportSelection = { selectionAction { choosingExport = true } },
         onEncryptedExportSelection = {
             selectionAction {
-                if (renderedSelection.size > 1000) controller.report("Select at most 1000 items for one encrypted archive.")
+                if (renderedSelection.size > 1000) controller.report(utilityText("Select at most 1000 items for one encrypted archive.", "Выберите не более 1000 объектов для одного зашифрованного архива."))
                 else choosingArchive = SelectiveExportRequest(generation, objectIds = renderedSelection.sorted().map { it.fromHex() })
             }
         },
@@ -1642,10 +1652,10 @@ private fun IosViewerRoute(
                 token = viewerToken,
                 itemId = projection.id,
                 title = when (projection.mediaKind) {
-                    MEDIA_CLASS_IMAGE -> "Photo"
-                    MEDIA_CLASS_VIDEO -> "Video"
-                    MEDIA_CLASS_AUDIO -> "Audio"
-                    else -> "File"
+                    MEDIA_CLASS_IMAGE -> utilityText("Photo", "Фото")
+                    MEDIA_CLASS_VIDEO -> utilityText("Video", "Видео")
+                    MEDIA_CLASS_AUDIO -> utilityText("Audio", "Аудио")
+                    else -> utilityText("File", "Файл")
                 },
                 favorite = favorite,
                 trashed = trashOpen,
@@ -1730,17 +1740,17 @@ private fun IosViewerRoute(
                 presentation = PrivateModalPresentation.Popover,
                 anchor = PrivateModalAnchor.Info,
                 onDismissRequest = { visit.complete(canObserve() && showDetail) { showDetail = false } },
-                title = { Text("Info") },
+                title = { Text(utilityText("Info", "Сведения")) },
                 text = {
                     val facts = detail
                     if (facts != null) ViewerDetailContent(facts, projection,
                         containerColor = colors.surface, contentColor = colors.ink)
-                    else Text("Loading…")
+                    else Text(utilityText("Loading…", "Загрузка…"))
                 },
                 confirmButton = {},
                 dismissButton = { TextButton(onClick = privateModalAction {
                     visit.complete(canObserve() && showDetail) { showDetail = false }
-                }) { Text("Close") } },
+                }) { Text(utilityText("Close", "Закрыть")) } },
             )
         }
     }
@@ -1894,7 +1904,7 @@ private fun IosRestoreRoute(controller: ChurController) {
             controller.report(null)
             val present = IosBackupPicker.present
             if (present == null) {
-                controller.report("This build cannot open the file picker.")
+                controller.report(utilityText("This build cannot open the file picker.", "В этой сборке недоступен выбор файла."))
             } else {
                 pending?.clear()
                 pending = ArchiveCredential(password)
@@ -1929,7 +1939,7 @@ private fun IosRestoreRoute(controller: ChurController) {
                     request?.cancelled()
                     if (pickerOpen) { pickerOpen = false; controller.endHostActivity() }
                     running = false
-                    controller.report("The file picker could not be opened.")
+                    controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                 }
             }
         },
@@ -1939,7 +1949,7 @@ private fun IosRestoreRoute(controller: ChurController) {
             if (pick?.preparing == true) {
                 pick.cancelled()
                 cancelled = true
-                controller.report("Cancelled.")
+                controller.report(utilityText("Cancelled.", "Отменено."))
             } else controller.cancelActiveOperation()
         },
     )

@@ -73,6 +73,7 @@ import dev.po4yka.chur.app.notes.OpenNote
 import dev.po4yka.chur.app.notes.PublicSettingsScreen
 import dev.po4yka.chur.app.PublicShell as PublicShellKind
 import dev.po4yka.chur.app.publicshell.CalculatorScreen
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.notes.rememberOpenNote
 import dev.po4yka.chur.app.vault.CreateVaultScreen
 import dev.po4yka.chur.app.vault.loadedObjectSelection
@@ -493,11 +494,11 @@ private fun RestoreRoute(controller: ChurController) {
                             } catch (failure: kotlinx.coroutines.CancellationException) {
                                 if (controller.route.value == AppRoute.RestoreBackup) {
                                     cancelled = true
-                                    controller.report("Cancelled.")
+                                    controller.report(utilityText("Cancelled.", "Отменено."))
                                 }
                                 throw failure
                             } catch (_: Exception) {
-                                controller.report("That file could not be opened.")
+                                controller.report(utilityText("That file could not be opened.", "Не удалось открыть файл."))
                             } finally {
                                 if (!transferred) {
                                     source?.close?.invoke()
@@ -533,7 +534,7 @@ private fun RestoreRoute(controller: ChurController) {
                 pending?.clear(); pending = null
                 pickerOpen = false; controller.endHostActivity()
                 running = false
-                controller.report("The file picker could not be opened.")
+                controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
             }
         },
         onBack = back, onCancel = {
@@ -569,7 +570,7 @@ private fun ExternalArchiveRoute(controller: ChurController) {
                 pendingFiles = null
                 if (alive && answer != null) {
                     if (uris.size > 32) {
-                        controller.report("Select at most 32 files for one encrypted archive.")
+                        controller.report(utilityText("Select at most 32 files for one encrypted archive.", "Выберите не более 32 файлов для одного зашифрованного архива."))
                         answer(null)
                     } else {
                         answer(uris.takeIf { it.isNotEmpty() }?.toList()?.let { selected ->
@@ -598,7 +599,7 @@ private fun ExternalArchiveRoute(controller: ChurController) {
                 files.launch(arrayOf("*/*"))
             } catch (_: Exception) {
                 pendingFiles = null
-                controller.report("The file picker could not be opened.")
+                controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                 answer(null)
             }
         },
@@ -608,7 +609,7 @@ private fun ExternalArchiveRoute(controller: ChurController) {
                 destination.launch("chur-archive.churbak")
             } catch (_: Exception) {
                 pendingDestination = null
-                controller.report("The destination picker could not be opened.")
+                controller.report(utilityText("The destination picker could not be opened.", "Не удалось открыть окно выбора места сохранения."))
                 answer(null)
             }
         },
@@ -890,7 +891,7 @@ private fun VaultRoute(controller: ChurController) {
                         throw failure
                     } catch (_: Exception) {
                         if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
-                            controller.report("That file could not be opened.")
+                            controller.report(utilityText("That file could not be opened.", "Не удалось открыть файл."))
                         }
                         archiveTransfers.importedFile(null)
                     } finally { source?.close?.invoke() }
@@ -959,15 +960,15 @@ private fun VaultRoute(controller: ChurController) {
         // button only closed it.
         ModalBottomSheet(onDismissRequest = { choosingImport = false }) {
             TextButton(onClick = { controller.panic() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Lock and hide")
+                Text(utilityText("Lock and hide", "Заблокировать и скрыть"))
             }
             Text(
-                "Import",
+                utilityText("Import", "Импорт"),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
             )
             ListItem(
-                headlineContent = { Text("Photos and videos") },
+                headlineContent = { Text(utilityText("Photos and videos", "Фото и видео")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     importAlbumId = openAlbum?.albumId
@@ -976,7 +977,7 @@ private fun VaultRoute(controller: ChurController) {
                 },
             )
             ListItem(
-                headlineContent = { Text("Media files") },
+                headlineContent = { Text(utilityText("Media files", "Медиафайлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     importAlbumId = openAlbum?.albumId
@@ -987,12 +988,12 @@ private fun VaultRoute(controller: ChurController) {
                         mediaFilePicker.launch(arrayOf("*/*"))
                     } catch (_: Exception) {
                         controller.endHostActivity()
-                        controller.report("The media file picker could not be opened.")
+                        controller.report(utilityText("The media file picker could not be opened.", "Не удалось открыть окно выбора медиафайла."))
                     }
                 },
             )
             ListItem(
-                headlineContent = { Text("Audio files") },
+                headlineContent = { Text(utilityText("Audio files", "Аудиофайлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     importAlbumId = openAlbum?.albumId
@@ -1001,7 +1002,7 @@ private fun VaultRoute(controller: ChurController) {
                 },
             )
             ListItem(
-                headlineContent = { Text("Live Photo packages") },
+                headlineContent = { Text(utilityText("Live Photo packages", "Пакеты Live Photo")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     importAlbumId = openAlbum?.albumId
@@ -1010,19 +1011,19 @@ private fun VaultRoute(controller: ChurController) {
                         livePhotoPicker.launch(arrayOf("application/vnd.chur.live-photo", "application/octet-stream"))
                     } catch (_: Exception) {
                         controller.endHostActivity()
-                        controller.report("The Live Photo file picker could not be opened.")
+                        controller.report(utilityText("The Live Photo file picker could not be opened.", "Не удалось открыть окно выбора Live Photo."))
                     }
                 },
             )
             ListItem(
-                headlineContent = { Text("Encrypted archive") },
+                headlineContent = { Text(utilityText("Encrypted archive", "Зашифрованный архив")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     choosingArchiveImport = true
                 },
             )
             ListItem(
-                headlineContent = { Text("Documents and files") },
+                headlineContent = { Text(utilityText("Documents and files", "Документы и файлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
                     if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
@@ -1033,7 +1034,7 @@ private fun VaultRoute(controller: ChurController) {
                         } catch (_: Exception) {
                             pendingDocumentImport = null
                             controller.endHostActivity()
-                            controller.report("The file picker could not be opened.")
+                            controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                         }
                     }
                 },
@@ -1055,16 +1056,16 @@ private fun VaultRoute(controller: ChurController) {
     devicePairing?.let { pairing ->
         PrivateAlertDialog(
             onDismissRequest = deviceControl::stop,
-            title = { Text("Control from computer") },
+            title = { Text(utilityText("Control from computer", "Управление с компьютера")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(if (deviceConnected) "Computer connected" else "Waiting for computer",
+                    Text(if (deviceConnected) utilityText("Computer connected", "Компьютер подключён") else utilityText("Waiting for computer", "Ожидание подключения компьютера"),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge)
-                    Text("Keep Chur open and unlocked. Connect your computer with USB debugging enabled.")
+                    Text(utilityText("Keep Chur open and unlocked. Connect your computer with USB debugging enabled.", "Держите Чур открытым и разблокированным. Включите отладку по USB и подключите компьютер."))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -1074,20 +1075,27 @@ private fun VaultRoute(controller: ChurController) {
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Session link", style = MaterialTheme.typography.labelMedium)
+                            Text(utilityText("Session link", "Ссылка на сеанс"), style = MaterialTheme.typography.labelMedium)
                             Text(pairing.link, fontFamily = FontFamily.Monospace)
                         }
                     }
                     Text(
-                        "Type this link at the hidden prompt of scripts/chur-device.py --session-stdin. " +
-                            "Chur does not copy it to the clipboard. Only ADB on the connected computer can " +
-                            "use it. Keep it private: anyone with the link and ADB access can control this " +
-                            "vault. Stop revokes the session. It also stops after 10 minutes without a command.",
+                        utilityText(
+                            "Type this link at the hidden prompt of scripts/chur-device.py --session-stdin. " +
+                                "Chur does not copy it to the clipboard. Only ADB on the connected computer can " +
+                                "use it. Keep it private: anyone with the link and ADB access can control this " +
+                                "vault. Stop revokes the session. It also stops after 10 minutes without a command.",
+                            "Введите ссылку в скрытом поле scripts/chur-device.py --session-stdin. " +
+                                "Чур не копирует её в буфер обмена. Ссылка работает только через ADB на подключённом " +
+                                "компьютере. Не передавайте её другим: ссылка и доступ к ADB позволяют управлять " +
+                                "хранилищем. Нажмите «Остановить», чтобы закрыть сеанс. Сеанс также закроется, " +
+                                "если 10 минут не поступают команды.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = deviceControl::stop) { Text("Stop") } },
+            confirmButton = { TextButton(onClick = deviceControl::stop) { Text(utilityText("Stop", "Остановить")) } },
         )
     }
 
@@ -1210,7 +1218,7 @@ private fun VaultRoute(controller: ChurController) {
                     } catch (_: Exception) {
                         pendingAlbumExport = null
                         controller.endHostActivity()
-                        controller.report("The folder picker could not be opened.")
+                        controller.report(utilityText("The folder picker could not be opened.", "Не удалось открыть окно выбора папки."))
                     }
                 }
             },
@@ -1268,7 +1276,7 @@ private fun VaultRoute(controller: ChurController) {
                         }) } catch (_: Exception) {
                             pendingPrivateNoteExport = null
                             controller.endHostActivity()
-                            controller.report("The file picker could not be opened.")
+                            controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                         }
                     } else controller.exportPrivateNote(request, target)
                 }, onDismiss = { choosingPrivateNoteExport = null })
@@ -1348,7 +1356,12 @@ private fun VaultRoute(controller: ChurController) {
                 slots = slots,
                 reencryptionNotice = reencryptionNotice,
                 openAlbum = openAlbum,
-                libraryScopeTitle = if (recentlyAdded) "Recently added" else if (trashOpen) "Trash" else if (quarantineOpen) "Quarantine" else openTag?.name ?: if (favoritesOnly) "Favorites" else null,
+                libraryScopeTitle = when {
+                    recentlyAdded -> utilityText("Recently added", "Недавно добавленные")
+                    trashOpen -> utilityText("Trash", "Корзина")
+                    quarantineOpen -> utilityText("Quarantine", "Карантин")
+                    else -> openTag?.name ?: if (favoritesOnly) utilityText("Favorites", "Избранное") else null
+                },
                 trashOpen = trashOpen,
                 recentlyAdded = recentlyAdded,
                 mediaView = mediaView,
@@ -1526,7 +1539,7 @@ private fun VaultRoute(controller: ChurController) {
                 onExportSelection = { selectionAction { choosingExport = true } },
                 onEncryptedExportSelection = {
                     selectionAction {
-                        if (renderedSelection.size > 1000) controller.report("Select at most 1000 items for one encrypted archive.")
+                        if (renderedSelection.size > 1000) controller.report(utilityText("Select at most 1000 items for one encrypted archive.", "Выберите не более 1000 объектов для одного зашифрованного архива."))
                         else choosingArchive = SelectiveExportRequest(generation, objectIds = renderedSelection.sorted().map { it.fromHex() })
                     }
                 },
@@ -1885,7 +1898,7 @@ private fun ViewerRoute(
                     try { liveRestorePicker.launch(null) } catch (_: Exception) {
                         pendingLiveRestore = null
                         controller.endHostActivity()
-                        controller.report("The destination folder picker could not be opened.")
+                        controller.report(utilityText("The destination folder picker could not be opened.", "Не удалось открыть окно выбора папки для сохранения."))
                     }
                 }
             } else null,

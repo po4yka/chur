@@ -94,37 +94,37 @@ index 9ce11896..532b2375 100644
      /**
       * Stages a recovery slot and shows the phrase once, after the device
 diff --git a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
-index f75fc008..0f7e9246 100644
+index b9e39550..68c20072 100644
 --- a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
 +++ b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
-@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
- import androidx.compose.foundation.layout.Row
+@@ -6,6 +6,7 @@
  import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.padding
+ import dev.po4yka.chur.app.publicshell.utilityText
 +import dev.po4yka.chur.ffi.PAIRING_CODE_MAX_CHARS
  import dev.po4yka.chur.app.rememberSensitiveCopy
  import androidx.compose.material3.TextButton
  import androidx.compose.material3.Button
-@@ -84,8 +85,7 @@ internal fun DevicePairingCard(
-                 Button(onClick = onPrepare, enabled = !busy) { Text("Create pairing request") }
-                 state.requestFingerprint?.let { Text("New device fingerprint: $it") }
+@@ -92,8 +93,7 @@
+                 Button(onClick = onPrepare, enabled = !busy) { Text(utilityText("Create pairing request", "Создать запрос на сопряжение")) }
+                 state.requestFingerprint?.let { Text(utilityText("New device fingerprint: $it", "Отпечаток нового устройства: $it")) }
                  state.requestCode?.let { code ->
--                    Text("Send this request to your connected device:")
+-                    Text(utilityText("Send this request to your connected device:", "Отправьте этот запрос на подключённое устройство:"))
 -                    Text(code, style = MaterialTheme.typography.bodySmall)
-+                    Text("Copy the request and send it to your connected device.")
-                     TextButton(onClick = { copy("Chur pairing request", code) }) { Text("Copy request") }
++                    Text(utilityText("Copy the request and send it to your connected device.", "Скопируйте запрос и отправьте его на подключённое устройство."))
+                     TextButton(onClick = { copy(utilityText("Chur pairing request", "Запрос Чура на сопряжение"), code) }) { Text(utilityText("Copy request", "Скопировать запрос")) }
                  }
-                 Text("Open the encrypted approval file from your connected device then connect directly to finish pairing.")
-@@ -108,7 +108,7 @@ internal fun DevicePairingCard(
+                 Text(utilityText(
+@@ -119,7 +119,7 @@
                  OutlinedTextField(
                      colors = churOutlinedTextFieldColors(),
                      value = request,
 -                    onValueChange = { request = it.take(PAIRING_CODE_MAX_CHARS) },
 +                    onValueChange = { if (it.length <= PAIRING_CODE_MAX_CHARS) request = it },
-                     label = { Text("New device pairing request") },
+                     label = { Text(utilityText("New device pairing request", "Запрос на сопряжение нового устройства")) },
                      keyboardOptions = privateKeyboardOptions(),
                      modifier = Modifier.fillMaxWidth(),
-@@ -139,6 +139,3 @@ internal fun DevicePairingCard(
+@@ -156,6 +156,3 @@
          }
      }
  }
@@ -495,8 +495,8 @@ index cfb4ae1f..77903e6e 100644
          val port = response.number(2)
          val secret = response.take(32)
          response.end()
--        try { publishCurrent { it.copy(invitation = "$address:$port#${secret.hex()}", message = "Waiting for the other device. Keep both apps open.") } }
-+        try { publishCurrent { it.copy(invitation = "${INVITATION_PREFIX}$address:$port#${secret.hex()}", message = "Waiting for the other device. Keep both apps open.") } }
+-        try { publishCurrent { it.copy(invitation = "$address:$port#${secret.hex()}", phase = PeerSyncPhase.WAITING) } }
++        try { publishCurrent { it.copy(invitation = "${INVITATION_PREFIX}$address:$port#${secret.hex()}", phase = PeerSyncPhase.WAITING) } }
          finally { secret.fill(0); encoded.fill(0) }
          awaitReady()
          hello()

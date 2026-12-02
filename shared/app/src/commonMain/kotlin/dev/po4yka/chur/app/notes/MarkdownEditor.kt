@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app.notes
 
-import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +61,7 @@ import com.mikepenz.markdown.compose.MarkdownSuccess
 import com.mikepenz.markdown.model.ReferenceLinkHandler
 import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.privateNoteTextFieldPolicy
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.utf8Size
 import dev.po4yka.chur.app.vault.PrivateAlertDialog
 import dev.po4yka.chur.app.vault.PrivateDropdownMenu
@@ -107,8 +107,8 @@ internal fun MarkdownEditor(
     DisposableEffect(history) { onDispose { history.clear() } }
     fun publish(next: TextFieldValue, record: Boolean = true) {
         if (!enabled || readOnly) return
-        if (private && utf8Size(next.text) > 262_144) { message = "The note exceeds 256 KiB."; return }
-        if ('\u0000' in next.text) { message = "Notes cannot contain NUL characters."; return }
+        if (private && utf8Size(next.text) > 262_144) { message = utilityText("The note exceeds 256 KiB.", "Размер заметки превышает 256 КиБ."); return }
+        if ('\u0000' in next.text) { message = utilityText("Notes cannot contain NUL characters.", "Текст заметки не может содержать нулевой символ."); return }
         val changed = next.text != value.text
         if (record) history.record(next)
         value = next
@@ -127,9 +127,9 @@ internal fun MarkdownEditor(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 TextButton(enabled = enabled && !readOnly, onClick = { onMarkdownChange(!markdown); preview = false }) {
-                    Text(if (markdown) "Markdown" else "Plain text")
+                    Text(if (markdown) "Markdown" else utilityText("Plain text", "Обычный текст"))
                 }
-                if (markdown) TextButton(onClick = { preview = !preview }, enabled = enabled) { Text(if (preview) "Edit source" else "Preview") }
+                if (markdown) TextButton(onClick = { preview = !preview }, enabled = enabled) { Text(if (preview) utilityText("Edit source", "Редактировать текст") else utilityText("Preview", "Просмотр")) }
                 if (!readOnly) {
                     TextButton(enabled = enabled && history.canUndo, onClick = { history.undo()?.let { publish(it, false) } }) { Text(utilityText("Undo", "Отменить")) }
                     TextButton(enabled = enabled && history.canRedo, onClick = { history.redo()?.let { publish(it, false) } }) { Text(utilityText("Redo", "Повторить")) }
@@ -158,7 +158,7 @@ internal fun MarkdownEditor(
                         val source = value.text
                         val from = value.selection.max.coerceAtMost(source.length)
                         val found = source.indexOf(query, from, ignoreCase = true).let { if (it < 0) source.indexOf(query, ignoreCase = true) else it }
-                        if (found < 0) message = "No matches." else value = value.copy(selection = TextRange(found, found + query.length), composition = null)
+                        if (found < 0) message = utilityText("No matches.", "Совпадений нет.") else value = value.copy(selection = TextRange(found, found + query.length), composition = null)
                     }) { Text(utilityText("Next match", "Следующее")) }
                     TextButton(enabled = enabled && query.isNotEmpty(), onClick = {
                         if (value.text.substring(value.selection.min, value.selection.max).equals(query, ignoreCase = true)) {
@@ -180,7 +180,7 @@ internal fun MarkdownEditor(
                 OutlinedTextField(value = value, onValueChange = { next ->
                     publish(if (markdown) continueMarkdownList(value, next) else next)
                 }, enabled = enabled, readOnly = readOnly,
-                    label = { Text(if (markdown) "Markdown source" else "Note") },
+                    label = { Text(if (markdown) utilityText("Markdown source", "Исходный текст Markdown") else utilityText("Note", "Заметка")) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (markdown) FontFamily.Monospace else FontFamily.Default),
                     keyboardOptions = if (private) privateKeyboardOptions() else androidx.compose.foundation.text.KeyboardOptions.Default,
                     modifier = Modifier.height(documentHeight).fillMaxWidth()
@@ -256,24 +256,24 @@ internal fun MarkdownPreview(body: String, modifier: Modifier = Modifier, onTogg
                     val id = model.node.resolveImageLink(model.content, LocalReferenceLinkHandler.current)?.let(::noteAttachmentId)
                     val name = model.node.resolveImageAlt(model.content).orEmpty()
                     if (id != null && readAttachment != null && id in attachmentIds) NoteAttachmentImage(id, name, { readAttachment(id) }, images)
-                    else if (id != null) Text("Image unavailable: $name")
-                    else Text("Image: $name (only managed attachments are loaded)")
+                    else if (id != null) Text(utilityText("Image unavailable: $name", "Изображение недоступно: $name"))
+                    else Text(utilityText("Image: $name (only managed attachments are loaded)", "Изображение: $name (показываются только вложения заметки)"))
                 },
                 inlineImage = { model ->
                     // Renderer 0.46 passes a resolved URL here, unlike the block image component.
                     val id = noteAttachmentId(model.content)
                     val name = markdownInlineImageAlt(LocalRenderedMarkdownSource.current, model.node,
-                        model.content, LocalReferenceLinkHandler.current) ?: "Image"
+                        model.content, LocalReferenceLinkHandler.current) ?: utilityText("Image", "Изображение")
                     if (id != null && readAttachment != null && id in attachmentIds) NoteAttachmentImage(id, name, { readAttachment(id) }, images)
-                    else if (id != null) Text("Image unavailable: $name")
-                    else Text("Image: $name (only managed attachments are loaded)")
+                    else if (id != null) Text(utilityText("Image unavailable: $name", "Изображение недоступно: $name"))
+                    else Text(utilityText("Image: $name (only managed attachments are loaded)", "Изображение: $name (показываются только вложения заметки)"))
                 },
                 checkbox = { model ->
                     val start = model.node.startOffset
                     val end = model.node.endOffset
                     val checked = model.content.substring(start, end).contains("x", true)
                     Checkbox(checked, onCheckedChange = if (onToggleTask == null) null else ({ onToggleTask(start, end) }),
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Checklist item" })
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = utilityText("Checklist item", "Пункт списка задач") })
                 },
             ),
             success = { state, components, renderedModifier ->
@@ -282,10 +282,16 @@ internal fun MarkdownPreview(body: String, modifier: Modifier = Modifier, onTogg
                 }
             },
             loading = { Text(utilityText("Preparing preview…", "Подготовка просмотра…")) },
-            error = { Text(utilityText("Preview could not be rendered. The original source is available in Edit source.", "Не удалось показать заметку. Исходный текст доступен в редакторе.")) })
+            error = { Text(utilityText(
+                "Preview could not be rendered. The original source is available in Edit source.",
+                "Не удалось показать заметку. Исходный текст доступен в редакторе.",
+            )) })
     }
     link?.let { uri -> PrivateAlertDialog(onDismissRequest = { link = null }, title = { Text(utilityText("Open external link?", "Открыть внешнюю ссылку?")) },
-        text = { Text(if (openFailed) "The link could not be opened. Try again or cancel." else "The destination will receive this address.\n$uri") },
+        text = { Text(if (openFailed) utilityText(
+            "The link could not be opened. Try again or cancel.",
+            "Не удалось открыть ссылку. Попробуйте ещё раз или отмените действие.",
+        ) else utilityText("The destination will receive this address.\n$uri", "Этот адрес будет передан получателю.\n$uri")) },
         confirmButton = { TextButton(onClick = { try { host.openUri(uri); link = null } catch (_: Exception) { openFailed = true } }) { Text(utilityText("Open", "Открыть")) } },
         dismissButton = { TextButton(onClick = { link = null }) { Text(utilityText("Cancel", "Отмена")) } }) }
 }

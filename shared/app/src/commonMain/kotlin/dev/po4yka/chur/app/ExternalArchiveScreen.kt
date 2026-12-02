@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,12 +67,12 @@ class ExternalArchiveOwner(private val controller: ChurController) {
                 releaseActivity()
                 if (!current() || result == null || result.count !in 1..32) {
                     result?.close()
-                    if (current() && result != null) controller.report("Choose between 1 and 32 files.")
+                    if (current() && result != null) controller.report(utilityText("Choose between 1 and 32 files.", "Выберите от 1 до 32 файлов."))
                 } else selection = result
             }
         } catch (_: Exception) {
             releaseActivity()
-            controller.report("The file picker could not be opened.")
+            controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
         }
     }
 
@@ -88,7 +89,7 @@ class ExternalArchiveOwner(private val controller: ChurController) {
         pickerPending = true
         credential = secret
         try { chooseDestination(::exportedFile) }
-        catch (_: Exception) { exportedFile(null); controller.report("The file picker could not be opened.") }
+        catch (_: Exception) { exportedFile(null); controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла.")) }
     }
 
     fun exportedFile(uri: String?) {
@@ -128,28 +129,36 @@ fun ExternalArchiveScreen(
     var passwordDialog by remember { mutableStateOf(false) }
     val enabled = operation == null && !owner.pickerPending
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Encrypt external files") }, navigationIcon = {
-            IconButton(onClick = controller::closeExternalArchive) { Icon(BackGlyph, contentDescription = "Back") }
+        TopAppBar(title = { Text(utilityText("Encrypt external files", "Зашифровать внешние файлы")) }, navigationIcon = {
+            IconButton(onClick = controller::closeExternalArchive) { Icon(BackGlyph, contentDescription = utilityText("Back", "Назад")) }
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.three)) {
-            Text("Create a password-protected CHURBAK1 archive without adding files to the library. Original files are kept.")
-            Text("Choose up to 32 files, with up to 4 GiB of source data. The destination may have a smaller limit. " +
-                "The archive has independent keys and its own password; keep it because it cannot be recovered.")
-            Text("Open the result with Restore a backup or archive, or Import encrypted archive. " +
-                "File names and types are stored inside the encrypted archive. Providers still control their original files.")
-            owner.selection?.let { Text("${it.count} files selected") }
-            Button(enabled = enabled, onClick = { owner.choose(selectFiles) }) { Text("Choose files") }
+            Text(utilityText("Create a password-protected CHURBAK1 archive without adding files to the library. Original files are kept.", "Создайте архив CHURBAK1 с паролем. Исходные файлы останутся на месте и не будут добавлены в библиотеку."))
+            Text(utilityText(
+                "Choose up to 32 files, with up to 4 GiB of source data. The destination may have a smaller limit. " +
+                "The archive has independent keys and its own password; keep it because it cannot be recovered.",
+                "Выберите до 32 файлов общим размером до 4 ГиБ. В месте сохранения может действовать меньший лимит. " +
+                "У архива собственные ключи и пароль. Сохраните пароль: восстановить его нельзя.",
+            ))
+            Text(utilityText(
+                "Open the result with Restore a backup or archive, or Import encrypted archive. " +
+                "File names and types are stored inside the encrypted archive. Providers still control their original files.",
+                "Чтобы открыть результат, выберите восстановление из резервной копии или импорт зашифрованного архива. " +
+                "Имена и типы файлов хранятся внутри зашифрованного архива. Исходные файлы остаются у их поставщиков.",
+            ))
+            owner.selection?.let { Text(utilityText("${it.count} files selected", "Выбрано файлов: ${it.count}")) }
+            Button(enabled = enabled, onClick = { owner.choose(selectFiles) }) { Text(utilityText("Choose files", "Выбрать файлы")) }
             Button(enabled = enabled && owner.selection != null, onClick = { passwordDialog = true }) {
-                Text("Create encrypted archive")
+                Text(utilityText("Create encrypted archive", "Создать зашифрованный архив"))
             }
             operation?.let { OperationProgressCard(it, controller::cancelActiveOperation) }
             notice?.let { Text(it.text) }
         }
     }
     if (passwordDialog) SelectiveExportDialog(
-        summary = "${owner.selection?.count ?: 0} external files",
+        summary = utilityText("${owner.selection?.count ?: 0} external files", "Внешних файлов: ${owner.selection?.count ?: 0}"),
         enabled = enabled,
         externalFiles = true,
         onChoose = { password, target ->

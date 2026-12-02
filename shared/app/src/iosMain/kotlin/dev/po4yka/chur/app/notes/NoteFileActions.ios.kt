@@ -2,6 +2,7 @@
 
 package dev.po4yka.chur.app.notes
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,7 +93,7 @@ actual fun NoteImportAction(
             pickerLease.begin { pickerActive(it) }
             presentation.show(presenter, picker, delegate)
         } catch (_: Exception) { presentation.clear(); pending = false; pickerLease.finish(); failure() }
-    }) { Text("Import .md") }
+    }) { Text(utilityText("Import .md", "Импорт .md")) }
 }
 
 @Composable
@@ -147,7 +148,7 @@ actual fun PublicNoteExportAction(
                 if (active && currentEnabled) failure()
             } finally { bytes.fill(0) }
         }
-    }) { Text(if (markdown) "Export .md" else "Export .txt") }
+    }) { Text(if (markdown) utilityText("Export .md", "Экспорт .md") else utilityText("Export .txt", "Экспорт .txt")) }
 }
 
 internal class NotePickerDelegate(private val completion: (NSURL?) -> Unit) : NSObject(), UIDocumentPickerDelegateProtocol {

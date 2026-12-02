@@ -45,6 +45,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.privateKeyboardOptions
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.DestructiveButton
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -52,12 +53,15 @@ import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.toHex
 
-enum class AlbumOrder(val label: String) {
-    MANUAL("Manual order"),
-    NAME_ASC("Name A–Z"),
-    NAME_DESC("Name Z–A"),
-    COUNT_DESC("Most items"),
-    COUNT_ASC("Fewest items"),
+enum class AlbumOrder(private val englishLabel: String, private val russianLabel: String) {
+    MANUAL("Manual order", "Вручную"),
+    NAME_ASC("Name A–Z", "Название А–Я"),
+    NAME_DESC("Name Z–A", "Название Я–А"),
+    COUNT_DESC("Most items", "Больше объектов"),
+    COUNT_ASC("Fewest items", "Меньше объектов"),
+    ;
+
+    val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
 /** Keep the catalog hierarchy while ordering siblings for presentation. */
@@ -206,44 +210,44 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
                     Text(album.name, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (grid && parent != null) {
-                        Text("In ${parent.name}", style = MaterialTheme.typography.bodySmall,
+                        Text(utilityText("In ${parent.name}", "В альбоме «${parent.name}»"), style = MaterialTheme.typography.bodySmall,
                             color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(
-                        "${album.memberCount} item${if (album.memberCount == 1L) "" else "s"}" +
-                            if (canReorder) " · Hold to drag" else "",
+                        utilityText("${album.memberCount} item${if (album.memberCount == 1L) "" else "s"}", "Объектов: ${album.memberCount}") +
+                            if (canReorder) utilityText(" · Hold to drag", " · Удерживайте для переноса") else "",
                         style = MaterialTheme.typography.bodySmall, color = colors.inkMuted,
                     )
                     if (hovered?.id == album.id && hoverMove != null) {
                         Text(when (hoverPlacement) {
-                            AlbumPlacement.BEFORE -> "Place before"
-                            AlbumPlacement.AFTER -> "Place after"
-                            else -> "Move inside"
+                            AlbumPlacement.BEFORE -> utilityText("Place before", "Поместить перед")
+                            AlbumPlacement.AFTER -> utilityText("Place after", "Поместить после")
+                            else -> utilityText("Move inside", "Переместить внутрь")
                         }, color = colors.accent, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 Box {
-                    TextButton(onClick = { menuId = album.id }) { Text("More") }
+                    TextButton(onClick = { menuId = album.id }) { Text(utilityText("More", "Ещё")) }
                     PrivateDropdownMenu(expanded = menuId == album.id, onDismissRequest = { menuId = null }) {
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = {
+                        DropdownMenuItem(text = { Text(utilityText("Rename", "Переименовать")) }, onClick = {
                             menuId = null; renameText = album.name; renaming = album
                         })
-                        DropdownMenuItem(text = { Text("Move to…") }, onClick = {
+                        DropdownMenuItem(text = { Text(utilityText("Move to…", "Переместить в…")) }, onClick = {
                             menuId = null; moving = album
                         })
                         if (canReorder && index > 0) {
-                            DropdownMenuItem(text = { Text("Move up") }, onClick = {
+                            DropdownMenuItem(text = { Text(utilityText("Move up", "Выше")) }, onClick = {
                                 menuId = null
                                 actions.onMoveAlbum(album, parent, siblings[index - 1])
                             })
                         }
                         if (canReorder && index in 0 until siblings.lastIndex) {
-                            DropdownMenuItem(text = { Text("Move down") }, onClick = {
+                            DropdownMenuItem(text = { Text(utilityText("Move down", "Ниже")) }, onClick = {
                                 menuId = null
                                 actions.onMoveAlbum(album, parent, siblings.getOrNull(index + 2))
                             })
                         }
-                        DropdownMenuItem(text = { Text("Delete album") }, onClick = {
+                        DropdownMenuItem(text = { Text(utilityText("Delete album", "Удалить альбом")) }, onClick = {
                             menuId = null; deleting = album
                         })
                     }
@@ -257,7 +261,7 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) {
             Box {
                 TextButton(onClick = { sortExpanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Sort: ${order.label} ▾")
+                    Text(utilityText("Sort: ${order.label} ▾", "Сортировка: ${order.label} ▾"))
                 }
                 PrivateDropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
                     AlbumOrder.entries.forEach { choice ->
@@ -269,10 +273,10 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         }
         OutlinedTextField(
             value = filter, onValueChange = onFilterChange,
-            label = { Text("Find album") }, singleLine = true,
+            label = { Text(utilityText("Find album", "Найти альбом")) }, singleLine = true,
             keyboardOptions = privateKeyboardOptions(),
             trailingIcon = if (filter.isNotEmpty()) {
-                { TextButton(onClick = { onFilterChange("") }) { Text("Clear") } }
+                { TextButton(onClick = { onFilterChange("") }) { Text(utilityText("Clear", "Очистить")) } }
             } else null,
             modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
             colors = churOutlinedTextFieldColors(),
@@ -280,13 +284,13 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         if (albums.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No albums yet", style = MaterialTheme.typography.titleMedium)
-                    Text("Group objects you want to find together.", color = colors.inkMuted)
+                    Text(utilityText("No albums yet", "Альбомов пока нет"), style = MaterialTheme.typography.titleMedium)
+                    Text(utilityText("Group objects you want to find together.", "Объединяйте в альбомы материалы, которые хотите находить вместе."), color = colors.inkMuted)
                 }
             }
         } else if (rows.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
-                Text("No matching albums", color = colors.inkMuted)
+                Text(utilityText("No matching albums", "Подходящих альбомов нет"), color = colors.inkMuted)
             }
         } else {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()
@@ -331,7 +335,7 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
                         .heightIn(min = 64.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Drop: top level", color = colors.accent)
+                    Text(utilityText("Drop: top level", "Перенести на верхний уровень"), color = colors.accent)
                 }
             }
             }
@@ -341,12 +345,12 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
     renaming?.let { album ->
         PrivateAlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename album") },
+            title = { Text(utilityText("Rename album", "Переименовать альбом")) },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    label = { Text("Album name") },
+                    label = { Text(utilityText("Album name", "Название альбома")) },
                     keyboardOptions = privateKeyboardOptions(),
                     colors = churOutlinedTextFieldColors(),
                 )
@@ -355,9 +359,9 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
                 TextButton(onClick = {
                     actions.onRenameAlbum(album, renameText.trim())
                     renaming = null
-                }, enabled = renameText.isNotBlank()) { Text("Save") }
+                }, enabled = renameText.isNotBlank()) { Text(utilityText("Save", "Сохранить")) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
     moving?.let { album ->
@@ -373,17 +377,21 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         val descendants = albums.count { descendantOf(it, album, albums) }
         PrivateAlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete album?") },
+            title = { Text(utilityText("Delete album?", "Удалить альбом?")) },
             text = {
                 Text(
-                    "Delete ${album.name} and $descendants nested album${if (descendants == 1) "" else "s"}? " +
-                        "Their media will remain in the library.",
+                    utilityText(
+                        "Delete ${album.name} and $descendants nested album${if (descendants == 1) "" else "s"}? " +
+                            "Their media will remain in the library.",
+                        "Удалить альбом «${album.name}» вместе с вложенными альбомами ($descendants)? " +
+                            "Материалы останутся в библиотеке.",
+                    ),
                 )
             },
             confirmButton = {
-                DestructiveButton(onClick = { actions.onDeleteAlbum(album); deleting = null }) { Text("Delete albums") }
+                DestructiveButton(onClick = { actions.onDeleteAlbum(album); deleting = null }) { Text(utilityText("Delete albums", "Удалить альбомы")) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.notes.NoteAttachments
 import kotlinx.coroutines.*
 
@@ -69,7 +70,7 @@ internal fun NoteAttachmentImage(id: String, name: String, read: suspend () -> B
         } finally { finished = true }
     }
     image?.let { Image(it, name, Modifier.fillMaxWidth().heightIn(max = 256.dp), contentScale = ContentScale.Fit) }
-        ?: Text(if (finished) "Image preview unavailable: $name" else "Loading image…")
+        ?: Text(if (finished) utilityText("Image preview unavailable: $name", "Предпросмотр изображения недоступен: $name") else utilityText("Loading image…", "Загрузка изображения…"))
 }
 
 /** At most 384 pixels per edge; animated/active content is never executed. */

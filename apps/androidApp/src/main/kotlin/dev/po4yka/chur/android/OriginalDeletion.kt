@@ -20,13 +20,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.po4yka.chur.app.ChurController
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.SourceDeletionCopy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where the user deletes an original that the system was not asked to. */
-private const val PLACE = "your Photos or Files app"
+private val originalLocation: String get() = utilityText("your Photos or Files app", "приложение «Фото» или «Файлы»")
 
 /**
  * Deletes the originals of an import when the user asks to, `DESIGN.md`
@@ -63,7 +64,7 @@ internal fun rememberOriginalDeletion(controller: ChurController): (List<Uri>) -
         current
     }
     val finish = { deleted: Int ->
-        controller.report(SourceDeletionCopy.outcome(picked.size, found.size, deleted, PLACE))
+        controller.report(SourceDeletionCopy.outcome(picked.size, found.size, deleted, originalLocation))
         picked = emptyList()
         found = emptyList()
     }

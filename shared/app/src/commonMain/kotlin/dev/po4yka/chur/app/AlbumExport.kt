@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.ChurFailure
@@ -36,13 +37,16 @@ internal data class AlbumExportOutcome(
     val remaining: Int get() = (total - exported - failed).coerceAtLeast(0)
     fun summary(): String {
         val counts = buildList {
-            add("$exported exported")
-            if (failed > 0) add("$failed failed")
-            if (remaining > 0) add("$remaining ${if (status == ChurStatus.CANCELLED) "cancelled" else "skipped"}")
+            add(utilityText("$exported exported", "экспортировано: $exported"))
+            if (failed > 0) add(utilityText("$failed failed", "не удалось экспортировать: $failed"))
+            if (remaining > 0) add(if (status == ChurStatus.CANCELLED)
+                utilityText("$remaining cancelled", "отменено: $remaining")
+            else utilityText("$remaining skipped", "пропущено: $remaining"))
         }.joinToString(", ")
         val reason = status?.let { " " + userCopy(it) }.orEmpty()
-        return "$counts. Exported copies remain unencrypted outside the vault.$reason" +
-            if (cleanupFailed) " Export cleanup could not finish." else ""
+        return counts + utilityText(". Exported copies remain unencrypted outside the vault.",
+            ". За пределами хранилища остались незашифрованные копии.") + reason +
+            if (cleanupFailed) utilityText(" Export cleanup could not finish.", " Не удалось завершить очистку после экспорта.") else ""
     }
 }
 

@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,9 +70,9 @@ expect fun VaultDocument(
 fun DocumentHeader(projection: ObjectProjection, detail: ObjectDetail?, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
         Icon(FileGlyph, contentDescription = null, tint = ViewerColors.content)
-        Text(detail?.filename?.ifBlank { "File" } ?: "File", color = ViewerColors.content,
+        Text(detail?.filename?.ifBlank { utilityText("File", "Файл") } ?: utilityText("File", "Файл"), color = ViewerColors.content,
             style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Text("${detail?.contentType ?: "File"} · ${humanSize(detail?.plaintextSize ?: projection.plaintextSize)}",
+        Text("${detail?.contentType ?: utilityText("File", "Файл")} · ${humanSize(detail?.plaintextSize ?: projection.plaintextSize)}",
             color = ViewerColors.content, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -89,7 +90,7 @@ fun DocumentFallback(
         contentPadding = PaddingValues(ChurSpacing.gutter), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
         item { DocumentHeader(projection, detail) }
         item { Text(message, color = ViewerColors.content, style = MaterialTheme.typography.bodyMedium) }
-        item { Text("Use Export below to save an unencrypted copy. The original stays in the vault.",
+        item { Text(utilityText("Use Export below to save an unencrypted copy. The original stays in the vault.", "Нажмите «Экспорт» внизу, чтобы сохранить незашифрованную копию. Оригинал останется в хранилище."),
             color = ViewerColors.content, style = MaterialTheme.typography.bodySmall) }
     }
 }

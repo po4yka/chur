@@ -177,28 +177,7 @@ class LauncherActionsTest {
 
     @Test
     fun real_vault_routes_import_empty_focused_search_and_unsaved_note_without_interrupting_drafts() {
-        val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val root = File(activity.noBackupFilesDir, "launcher-actions-${System.nanoTime()}").apply { mkdirs() }
-        val controller = ChurController(root.absolutePath, NoPrivacyCover, UnusedExports, clock = { System.currentTimeMillis() })
-        var view: ComposeView? = null
-        try {
-            runBlocking {
-                controller.start()
-                controller.create("Launcher public test password", offerRecovery = false)
-                withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
-            }
-            instrumentation.runOnMainSync {
-                val compose = ComposeView(activity).apply {
-                    setContent {
-                        val route by controller.route.collectAsState()
-                        val state by controller.vaultState.collectAsState()
-                        ChurTheme { ChurRoutes(controller, route, state) }
-                    }
-                }
-                view = compose
-                activity.setContentView(FrameLayout(activity).apply { addView(compose) })
-            }
+        withLauncherVault { activity, controller ->
             assertTrue(await { has("Library") })
             request(controller, LauncherAction.IMPORT)
             assertTrue(await { has("Photos and videos") && controller.launcherRequest.value == null })
@@ -258,7 +237,60 @@ class LauncherActionsTest {
             val reopened = (controller.vaultState.value as VaultState.Unlocked).generation
             assertEquals(1, runBlocking { controller.vault.privateNotes(reopened).notes.size })
             assertEquals("Public unsaved draft", runBlocking { controller.vault.privateNote(reopened, saved.noteId).body })
+        }
+    }
+
+    @Test
+    fun russian_vault_routes_show_translated_library_notes_and_unlock_error() {
+        withLauncherVault(Locale.forLanguageTag("ru-RU")) { _, controller ->
+            assertTrue(await { has("Библиотека") && has("Поиск по библиотеке") && has("Альбомы") && has("Настройки") })
+            request(controller, LauncherAction.IMPORT)
+            assertTrue(await { has("Медиафайлы") && has("Документы и файлы") })
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            assertTrue(await { !has("Медиафайлы") })
+            request(controller, LauncherAction.NEW_PRIVATE_NOTE)
+            assertTrue(await { has("Название") && has("Исходный текст Markdown") && has("Сохранить") })
+            request(controller, LauncherAction.LOCK_AND_HIDE)
+            assertTrue(await { controller.vaultState.value is VaultState.Locked && controller.route.value == AppRoute.PublicShell })
+            instrumentation.runOnMainSync { controller.openVaultEntry() }
+            assertTrue(await { has("Пароль") && has("Разблокировать") })
+            instrumentation.runOnMainSync { controller.unlock("Wrong synthetic password") }
+            assertTrue(await { has("Не удалось открыть хранилище. Попробуйте ещё раз или используйте фразу восстановления.") })
+        }
+    }
+
+    private fun withLauncherVault(locale: Locale? = null, test: (MainActivity, ChurController) -> Unit) {
+        val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val root = File(activity.noBackupFilesDir, "launcher-actions-${System.nanoTime()}").apply { mkdirs() }
+        val controller = ChurController(root.absolutePath, NoPrivacyCover, UnusedExports, clock = { System.currentTimeMillis() })
+        val originalLocales = LocaleList.getDefault()
+        val originalLocale = Locale.getDefault()
+        var view: ComposeView? = null
+        try {
+            if (locale != null) LocaleList.setDefault(LocaleList(locale))
+            runBlocking {
+                controller.start()
+                controller.create("Launcher public test password", offerRecovery = false)
+                withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
+            }
+            instrumentation.runOnMainSync {
+                val compose = ComposeView(activity).apply {
+                    setContent {
+                        val route by controller.route.collectAsState()
+                        val state by controller.vaultState.collectAsState()
+                        ChurTheme { ChurRoutes(controller, route, state) }
+                    }
+                }
+                view = compose
+                activity.setContentView(FrameLayout(activity).apply { addView(compose) })
+            }
+            test(activity, controller)
         } finally {
+            if (locale != null) {
+                LocaleList.setDefault(originalLocales)
+                Locale.setDefault(originalLocale)
+            }
             instrumentation.runOnMainSync { view?.disposeComposition(); activity.finish() }
             runBlocking { controller.shutdown() }
             root.deleteRecursively()

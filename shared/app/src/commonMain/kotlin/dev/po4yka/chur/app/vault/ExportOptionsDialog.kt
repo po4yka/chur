@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,28 +30,28 @@ fun ExportOptionsDialog(
         presentation = presentation,
         anchor = PrivateModalAnchor.Export,
         onDismissRequest = onDismiss,
-        title = { Text("Export original") },
+        title = { Text(utilityText("Export original", "Экспорт оригинала")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("The destination or recipient may keep an unencrypted copy.")
+                Text(utilityText("The destination or recipient may keep an unencrypted copy.", "В месте сохранения или у получателя может остаться незашифрованная копия."))
                 if (onRestoreLivePhoto != null) TextButton(onClick = privateModalAction(onRestoreLivePhoto)) {
-                    Text("Restore Live Photo resources")
+                    Text(utilityText("Restore Live Photo resources", "Восстановить компоненты Live Photo"))
                 }
                 if (media) TextButton(onClick = privateModalAction { onChoose(ExportTarget.MEDIA_LIBRARY) }) {
-                    Text("Save to Photos")
+                    Text(utilityText("Save to Photos", "Сохранить в «Фото»"))
                 }
                 if (downloads) TextButton(onClick = privateModalAction { onChoose(ExportTarget.DEFAULT) }) {
-                    Text("Save to Downloads")
+                    Text(utilityText("Save to Downloads", "Сохранить в загрузки"))
                 }
                 if (files) TextButton(onClick = privateModalAction { onChoose(ExportTarget.FILES) }) {
-                    Text("Save to Files")
+                    Text(utilityText("Save to Files", "Сохранить в файлы"))
                 }
                 if (share) TextButton(onClick = privateModalAction { onChoose(ExportTarget.SHARE) }) {
-                    Text("Share")
+                    Text(utilityText("Share", "Поделиться"))
                 }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = privateModalAction(onDismiss)) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = privateModalAction(onDismiss)) { Text(utilityText("Cancel", "Отмена")) } },
     )
 }

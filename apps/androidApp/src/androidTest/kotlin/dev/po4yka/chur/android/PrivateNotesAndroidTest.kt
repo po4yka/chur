@@ -216,7 +216,9 @@ class PrivateNotesAndroidTest {
         assertTrue(fixture.await { fixture.hasText("Saved in this vault.") })
         fixture.clickDescription("Back")
         fixture.clickText("Rapid typing")
-        assertTrue(fixture.await { fixture.fieldText("private-note-body") == expected })
+        assertTrue("the reopened editor must show the exact saved body", fixture.await {
+            fixture.fieldText("private-note-body") == expected
+        })
     }
 
     @Test
@@ -251,7 +253,7 @@ class PrivateNotesAndroidTest {
         fixture.fieldAction("private-note-body") { node ->
             assertTrue(node.config.getOrNull(SemanticsActions.PasteText)?.action?.invoke() == true)
         }
-        assertTrue(fixture.await { fixture.fieldText("private-note-body").contains("PUBLIC_PASTE_FIXTURE") })
+        assertTrue(fixture.await { fixture.fieldText("private-note-body")?.contains("PUBLIC_PASTE_FIXTURE") == true })
         fixture.assertNoLearningInput()
     }
 
@@ -380,7 +382,8 @@ class PrivateNotesAndroidTest {
             fieldAction(tag) { assertTrue(it.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true) }
         }
         fun fieldAction(tag: String, action: (SemanticsNode) -> Unit) { assertTrue(await { nodes().any { it.config.getOrNull(SemanticsProperties.TestTag) == tag } }); main { action(nodes().first { it.config.getOrNull(SemanticsProperties.TestTag) == tag }) } }
-        fun fieldText(tag: String) = nodes().first { it.config.getOrNull(SemanticsProperties.TestTag) == tag }.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+        fun fieldText(tag: String): String? = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+            ?.config?.getOrNull(SemanticsProperties.EditableText)?.text
         fun create(title: String, body: String) {
             clickDescription("New private note")
             fieldAction("private-note-title") { assertTrue(it.config.getOrNull(SemanticsActions.SetText)?.action?.invoke(androidx.compose.ui.text.AnnotatedString(title)) == true) }

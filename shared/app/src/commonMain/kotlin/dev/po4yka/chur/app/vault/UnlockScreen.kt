@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.secretKeyboardOptions
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -110,15 +111,15 @@ fun UnlockScreen(
                 // Cancellation stays available during key derivation and a device prompt.
                 // The whole-app gate has no public bypass.
                 if (!appGate && onReturnToPublic != null) {
-                    TextButton(onClick = onReturnToPublic) { Text("Return to public screen") }
+                    TextButton(onClick = onReturnToPublic) { Text(utilityText("Return to public screen", "Вернуться на публичный экран")) }
                 }
                 PrivateBoundaryMark(size = 56.dp)
-                Text("Chur", style = MaterialTheme.typography.headlineMedium)
+                Text(utilityText("Chur", "Чур"), style = MaterialTheme.typography.headlineMedium)
                 Text(
                     if (appGate) {
-                        "Enter your password or PIN to open Chur."
+                        utilityText("Enter your password or PIN to open Chur.", "Введите пароль или ПИН-код для входа в Чур.")
                     } else {
-                        "Enter your password or PIN to open the vault."
+                        utilityText("Enter your password or PIN to open the vault.", "Введите пароль или ПИН-код хранилища.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
@@ -130,7 +131,7 @@ fun UnlockScreen(
                     },
                     enabled = !busy,
                 ) {
-                    Text(if (usePin) "Use a password instead" else "Use a PIN instead")
+                    Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
                 }
                 OutlinedTextField(
                     colors = churOutlinedTextFieldColors(),
@@ -142,7 +143,7 @@ fun UnlockScreen(
                     },
                     singleLine = true,
                     enabled = !busy,
-                    label = { Text(if (usePin) "PIN" else "Password") },
+                    label = { Text(if (usePin) utilityText("PIN", "ПИН-код") else utilityText("Password", "Пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (canUnlock) submit() }),
@@ -155,17 +156,17 @@ fun UnlockScreen(
                     enabled = canUnlock,
                     modifier = Modifier.fillMaxWidth().guideTarget("restore-unlock", canUnlock),
                 ) {
-                    Text(if (busy) "Opening" else "Unlock")
+                    Text(if (busy) utilityText("Opening", "Открытие…") else utilityText("Unlock", "Разблокировать"))
                 }
                 // §14.2: the platform draws its own prompt. This button says
                 // what it will ask for and nothing about what the vault holds.
                 if (deviceUnlockOffered) {
                     TextButton(onClick = onUseDevice, enabled = !busy) {
-                        Text("Use device authentication")
+                        Text(utilityText("Use device authentication", "Использовать защиту устройства"))
                     }
                 }
                 TextButton(onClick = onUseRecovery, enabled = !busy) {
-                    Text("Use recovery phrase")
+                    Text(utilityText("Use recovery phrase", "Ввести фразу восстановления"))
                 }
             }
         }
@@ -219,12 +220,16 @@ fun RecoveryScreen(
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
             ) {
                 onReturnToPublic?.let { leave ->
-                    TextButton(onClick = leave) { Text("Return to public screen") }
+                    TextButton(onClick = leave) { Text(utilityText("Return to public screen", "Вернуться на публичный экран")) }
                 }
-                Text("Recovery phrase", style = MaterialTheme.typography.headlineSmall)
+                Text(utilityText("Recovery phrase", "Фраза восстановления"), style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Enter the 24 words in order. Chur has no copy of them and no " +
-                        "support path can recover a vault without them.",
+                    utilityText(
+                        "Enter the 24 words in order. Chur has no copy of them and no " +
+                            "support path can recover a vault without them.",
+                        "Введите 24 слова по порядку. У Чура нет копии фразы. " +
+                            "Без этих слов служба поддержки не сможет восстановить хранилище.",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
@@ -233,7 +238,7 @@ fun RecoveryScreen(
                     value = phrase,
                     onValueChange = { phrase = it },
                     enabled = !busy,
-                    label = { Text("Recovery phrase") },
+                    label = { Text(utilityText("Recovery phrase", "Фраза восстановления")) },
                     // PASSWORD_PROFILE.md §2: the phrase opens the vault as a password does.
                     keyboardOptions = secretKeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (canRecover) submit() }),
@@ -246,9 +251,9 @@ fun RecoveryScreen(
                     enabled = canRecover,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (busy) "Opening" else "Recover")
+                    Text(if (busy) utilityText("Opening", "Открытие…") else utilityText("Recover", "Восстановить"))
                 }
-                TextButton(onClick = onBack, enabled = !busy || onReturnToPublic == null) { Text("Back") }
+                TextButton(onClick = onBack, enabled = !busy || onReturnToPublic == null) { Text(utilityText("Back", "Назад")) }
             }
         }
     }

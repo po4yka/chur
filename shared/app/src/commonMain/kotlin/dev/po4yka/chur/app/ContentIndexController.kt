@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.ContentTextExtractor
 import dev.po4yka.chur.app.vault.ContentTextSource
 import dev.po4yka.chur.ffi.ContentIndexCandidate
@@ -144,12 +145,18 @@ internal class ContentIndexController(
             } catch (failure: CancellationException) {
                 cancelled = true
                 if (failure.hasDecoderCleanupFailure()) {
-                    publish(token) { it.copy(message = "Content indexing could not stop safely. Restart Chur before indexing more files.") }
+                    publish(token) { it.copy(message = utilityText(
+                        "Content indexing could not stop safely. Restart Chur before indexing more files.",
+                        "Не удалось безопасно остановить индексацию. Перезапустите Чур, прежде чем индексировать другие файлы.",
+                    )) }
                 }
             } catch (_: DecoderCleanupException) {
-                publish(token) { it.copy(message = "Content indexing could not stop safely. Restart Chur before indexing more files.") }
+                publish(token) { it.copy(message = utilityText(
+                    "Content indexing could not stop safely. Restart Chur before indexing more files.",
+                    "Не удалось безопасно остановить индексацию. Перезапустите Чур, прежде чем индексировать другие файлы.",
+                )) }
             } catch (_: Exception) {
-                publish(token) { it.copy(message = "Content indexing could not finish. Try again.") }
+                publish(token) { it.copy(message = utilityText("Content indexing could not finish. Try again.", "Не удалось завершить индексацию. Попробуйте ещё раз.")) }
             } finally {
                 withContext(NonCancellable) {
                     if (token == visit.value) {
@@ -158,10 +165,16 @@ internal class ContentIndexController(
                             publish(token) { it.copy(running = false, stopping = false, page = 0, pages = 0,
                                 message = it.message ?: when {
                                     rebuild && it.failed > 0 ->
-                                        (if (cancelled) "Indexing stopped." else "Content indexing finished.") +
-                                            " Use Rebuild all supported items to retry failed rebuilds. Saved results remain searchable."
-                                    cancelled -> "Indexing stopped. Saved results remain searchable."
-                                    else -> "Content indexing finished."
+                                        (if (cancelled) utilityText("Indexing stopped.", "Индексация остановлена.") else utilityText("Content indexing finished.", "Индексация завершена.")) +
+                                            utilityText(
+                                                " Use Rebuild all supported items to retry failed rebuilds. Saved results remain searchable.",
+                                                " Чтобы повторить неудачные попытки, выберите «Заново обработать все поддерживаемые файлы». Сохранённые результаты доступны для поиска.",
+                                            )
+                                    cancelled -> utilityText(
+                                        "Indexing stopped. Saved results remain searchable.",
+                                        "Индексация остановлена. Сохранённые результаты доступны для поиска.",
+                                    )
+                                    else -> utilityText("Content indexing finished.", "Индексация завершена.")
                                 }) }
                             changed()
                         } else reset()
@@ -183,18 +196,18 @@ internal class ContentIndexController(
         if (job != null || extractor == null) return
         val token = visit.value + 1
         visit.value = token
-        _state.value = ContentIndexState(running = true, clearing = true, message = "Clearing content index…", runEpoch = token)
+        _state.value = ContentIndexState(running = true, clearing = true, message = utilityText("Clearing content index…", "Очистка поискового индекса…"), runEpoch = token)
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 withContext(dispatcher) { access.clear(generation) }
                 if (token == visit.value && (vaultState.value as? VaultState.Unlocked)?.generation == generation) {
-                    publish(token) { ContentIndexState(message = "Content index cleared. Files are unchanged.") }
+                    publish(token) { ContentIndexState(message = utilityText("Content index cleared. Files are unchanged.", "Поисковый индекс очищен. Файлы сохранены.")) }
                     changed()
                 }
             } catch (_: CancellationException) {
                 // A lock clears the projection below.
             } catch (_: Exception) {
-                publish(token) { ContentIndexState(message = "The content index could not be cleared. Try again.") }
+                publish(token) { ContentIndexState(message = utilityText("The content index could not be cleared. Try again.", "Не удалось очистить поисковый индекс. Попробуйте ещё раз.")) }
             } finally {
                 if (token == visit.value) job = null
             }

@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -62,35 +63,43 @@ fun SelectiveExportDialog(
     ArchiveSecretInput {
         PrivateAlertDialog(
             onDismissRequest = dismiss,
-            title = { Text("Create encrypted archive") },
+            title = { Text(utilityText("Create encrypted archive", "Создать зашифрованный архив")) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     Text(summary)
-                    Text(if (externalFiles) "Only the chosen external files are included. They are not added to the library. " +
-                        "This archive has its own password. Keep the password: it cannot be recovered."
-                    else "Only the selected items are included. Selected albums include their subalbums. " +
-                        "This archive has its own password. Keep the password: it cannot be recovered.")
+                    Text(if (externalFiles) utilityText(
+                        "Only the chosen external files are included. They are not added to the library. " +
+                        "This archive has its own password. Keep the password: it cannot be recovered.",
+                        "В архив попадут только выбранные внешние файлы. Они не будут добавлены в библиотеку. " +
+                        "У архива собственный пароль. Сохраните его: восстановить пароль нельзя.",
+                    )
+                    else utilityText(
+                        "Only the selected items are included. Selected albums include their subalbums. " +
+                        "This archive has its own password. Keep the password: it cannot be recovered.",
+                        "В архив попадут только выбранные объекты. Вложенные альбомы войдут в архив вместе с выбранными альбомами. " +
+                        "У архива собственный пароль. Сохраните его: восстановить пароль нельзя.",
+                    ))
                     ArchivePasswordField(password, { value ->
                         tooLong = utf8Size(value) > 1_024
                         if (!tooLong) password = value
-                    }, "New archive password", "archive-password", enabled, next = true)
+                    }, utilityText("New archive password", "Новый пароль архива"), "archive-password", enabled, next = true)
                     ArchivePasswordField(confirmation, { value ->
                         tooLong = utf8Size(value) > 1_024
                         if (!tooLong) confirmation = value
-                    }, "Repeat archive password", "archive-password-repeat", enabled,
+                    }, utilityText("Repeat archive password", "Повторите пароль архива"), "archive-password-repeat", enabled,
                         error = confirmation.isNotEmpty() && !matching)
-                    if (tooLong) Text("Use at most 1024 UTF-8 bytes for the password.")
-                    else if (confirmation.isNotEmpty() && !matching) Text("The passwords do not match.")
+                    if (tooLong) Text(utilityText("Use at most 1024 UTF-8 bytes for the password.", "Пароль должен занимать не более 1024 байт в кодировке UTF-8."))
+                    else if (confirmation.isNotEmpty() && !matching) Text(utilityText("The passwords do not match.", "Пароли не совпадают."))
                 }
             },
             confirmButton = {
                 FlowRow {
-                    if (files) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.FILES) }) { Text("Save to Files") }
-                    if (share) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.SHARE) }) { Text("Share") }
+                    if (files) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.FILES) }) { Text(utilityText("Save to Files", "Сохранить в файлы")) }
+                    if (share) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.SHARE) }) { Text(utilityText("Share", "Поделиться")) }
                 }
             },
-            dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
 }

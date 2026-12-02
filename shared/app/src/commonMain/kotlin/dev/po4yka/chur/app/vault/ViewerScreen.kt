@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -243,7 +244,7 @@ fun ViewerScreen(
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mediaOpacity.value }
                 .then(if (documentMode) Modifier else Modifier.semantics {
                 contentDescription = tileLabel(projection)
-                onClick(label = if (chromeVisible) "Hide controls" else "Show controls") {
+                onClick(label = if (chromeVisible) utilityText("Hide controls", "Скрыть элементы управления") else utilityText("Show controls", "Показать элементы управления")) {
                     toggleChrome()
                     true
                 }
@@ -264,7 +265,7 @@ fun ViewerScreen(
                 // nothing is being decrypted for it.
                 if (settled && documentMode) {
                     if (document != null) document(Modifier.fillMaxSize(), controlsPadding)
-                    else DocumentFallback(page, detail, "This file has no internal preview.", Modifier.fillMaxSize(), controlsPadding)
+                    else DocumentFallback(page, detail, utilityText("This file has no internal preview.", "Предпросмотр этого файла недоступен."), Modifier.fillMaxSize(), controlsPadding)
                 } else if (settled) {
                     ViewerMedia(preview ?: thumbnails[page.id], player, controlsPadding, waveform, zoom.takeIf { photo },
                         audio = page.mediaKind == MEDIA_CLASS_AUDIO, stillState = stillState, onVerifyStill = onVerifyStill,
@@ -296,12 +297,12 @@ fun ViewerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(BackGlyph, contentDescription = "Back", tint = ViewerColors.content)
+                    Icon(BackGlyph, contentDescription = utilityText("Back", "Назад"), tint = ViewerColors.content)
                 }
                 Box(modifier = Modifier.weight(1f))
                 TextButton(onClick = onToggleDetail, modifier = Modifier.padding(end = 48.dp)) {
                     Text(
-                        if (showDetail) "Hide info" else "Info",
+                        if (showDetail) utilityText("Hide info", "Скрыть сведения") else utilityText("Info", "Сведения"),
                         color = ViewerColors.content,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -335,22 +336,22 @@ fun ViewerScreen(
                 if (!trashOpen) IconButton(onClick = onToggleFavorite) {
                     Icon(
                         if (projection.favorite) FavoriteFilledGlyph else FavoriteGlyph,
-                        contentDescription = if (projection.favorite) "Remove favourite" else "Favourite",
+                        contentDescription = if (projection.favorite) utilityText("Remove favourite", "Убрать из избранного") else utilityText("Favourite", "Добавить в избранное"),
                         tint = ViewerColors.content,
                     )
                 }
                 if (!trashOpen) TextButton(onClick = onEditTags) {
-                    Text("Tags", color = ViewerColors.content,
+                    Text(utilityText("Tags", "Метки"), color = ViewerColors.content,
                         style = MaterialTheme.typography.labelLarge)
                 }
                 if (!trashOpen) IconButton(onClick = onExport, enabled = operation == null) {
-                    Icon(ExportGlyph, contentDescription = "Export", tint = ViewerColors.content)
+                    Icon(ExportGlyph, contentDescription = utilityText("Export", "Экспорт"), tint = ViewerColors.content)
                 }
                 if (trashOpen) TextButton(onClick = onRestore) {
-                    Text("Restore", color = ViewerColors.content)
+                    Text(utilityText("Restore", "Восстановить"), color = ViewerColors.content)
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(DeleteGlyph, contentDescription = if (trashOpen) "Delete permanently" else "Move to Trash",
+                    Icon(DeleteGlyph, contentDescription = if (trashOpen) utilityText("Delete permanently", "Удалить навсегда") else utilityText("Move to Trash", "Переместить в корзину"),
                         tint = ViewerColors.content)
                 }
             }
@@ -432,13 +433,13 @@ private fun ViewerMedia(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (stillState == ViewerStillState.Loading) "Decrypting" else "Preview unavailable",
+                        if (stillState == ViewerStillState.Loading) utilityText("Decrypting", "Расшифровка…") else utilityText("Preview unavailable", "Предпросмотр недоступен"),
                         color = ViewerColors.content,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (stillState == ViewerStillState.Unavailable && onVerifyStill != null) {
                         TextButton(onClick = onVerifyStill) {
-                            Text("Verify files", color = ViewerColors.content)
+                            Text(utilityText("Verify files", "Проверить файлы"), color = ViewerColors.content)
                         }
                     }
                 }
@@ -498,19 +499,20 @@ private fun ZoomableStill(
             }
             .focusable()
             .semantics {
-                contentDescription = "Photo"
-                stateDescription = "Zoom ${(zoom.value.scale * 100).toInt()}%"
+                contentDescription = utilityText("Photo", "Фото")
+                val percentage = (zoom.value.scale * 100).toInt()
+                stateDescription = utilityText("Zoom $percentage%", "Масштаб $percentage%")
                 progressBarRangeInfo = ProgressBarRangeInfo(zoom.value.scale, 1f..MAX_ZOOM)
                 setProgress { scaleTo(it) }
                 customActions = buildList {
-                    if (zoom.value.scale < MAX_ZOOM) add(CustomAccessibilityAction("Zoom in") { scaleTo(zoom.value.scale + 0.5f) })
+                    if (zoom.value.scale < MAX_ZOOM) add(CustomAccessibilityAction(utilityText("Zoom in", "Увеличить")) { scaleTo(zoom.value.scale + 0.5f) })
                     if (zoom.value.zoomed) {
-                        add(CustomAccessibilityAction("Zoom out") { scaleTo(zoom.value.scale - 0.5f) })
-                        add(CustomAccessibilityAction("Reset zoom") { update(ViewerZoom()) })
-                        add(CustomAccessibilityAction("Pan left") { pan(Offset(1f, 0f)) })
-                        add(CustomAccessibilityAction("Pan right") { pan(Offset(-1f, 0f)) })
-                        add(CustomAccessibilityAction("Pan up") { pan(Offset(0f, 1f)) })
-                        add(CustomAccessibilityAction("Pan down") { pan(Offset(0f, -1f)) })
+                        add(CustomAccessibilityAction(utilityText("Zoom out", "Уменьшить")) { scaleTo(zoom.value.scale - 0.5f) })
+                        add(CustomAccessibilityAction(utilityText("Reset zoom", "Сбросить масштаб")) { update(ViewerZoom()) })
+                        add(CustomAccessibilityAction(utilityText("Pan left", "Сдвинуть влево")) { pan(Offset(1f, 0f)) })
+                        add(CustomAccessibilityAction(utilityText("Pan right", "Сдвинуть вправо")) { pan(Offset(-1f, 0f)) })
+                        add(CustomAccessibilityAction(utilityText("Pan up", "Сдвинуть вверх")) { pan(Offset(0f, 1f)) })
+                        add(CustomAccessibilityAction(utilityText("Pan down", "Сдвинуть вниз")) { pan(Offset(0f, -1f)) })
                     }
                 }
             }
@@ -644,7 +646,7 @@ fun ViewerDetailContent(
         verticalArrangement = Arrangement.spacedBy(ChurSpacing.one),
     ) {
         Text(
-            text = detail.filename.ifBlank { "No filename" },
+            text = detail.filename.ifBlank { utilityText("No filename", "Имя файла не указано") },
             color = contentColor,
             style = MaterialTheme.typography.titleMedium,
         )
@@ -699,7 +701,10 @@ internal fun detailFacts(detail: ObjectDetail): String = buildList {
  * surfaces is shown here.
  */
 internal fun captureLine(detail: ObjectDetail, format: (Long) -> String = ::formatCaptureDate): String =
-    if (detail.captureTimeSubstituted) "No capture date recorded" else "Captured ${format(detail.captureTimeMs)}"
+    if (detail.captureTimeSubstituted) utilityText("No capture date recorded", "Дата съёмки не указана") else {
+        val date = format(detail.captureTimeMs)
+        utilityText("Captured $date", "Дата съёмки: $date")
+    }
 
 /** A date and time in milliseconds since the epoch, in the device's zone and locale. */
 internal expect fun formatCaptureDate(epochMs: Long): String
@@ -712,7 +717,8 @@ internal expect fun formatCaptureDate(epochMs: Long): String
  * reader does not need it.
  */
 fun humanSize(bytes: Long): String {
-    val units = listOf("B", "kB", "MB", "GB", "TB")
+    val units = listOf(utilityText("B", "Б"), utilityText("kB", "кБ"), utilityText("MB", "МБ"),
+        utilityText("GB", "ГБ"), utilityText("TB", "ТБ"))
     var value = bytes.toDouble()
     var unit = 0
     while (value >= 1000 && unit < units.lastIndex) {
@@ -723,6 +729,7 @@ fun humanSize(bytes: Long): String {
         "${bytes} ${units[0]}"
     } else {
         val rounded = ((value * 10).toLong()) / 10.0
-        "$rounded ${units[unit]}"
+        val number = rounded.toString()
+        "${utilityText(number, number.replace('.', ','))} ${units[unit]}"
     }
 }

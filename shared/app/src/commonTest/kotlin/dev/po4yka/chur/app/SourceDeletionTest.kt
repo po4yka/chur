@@ -35,8 +35,8 @@ class SourceDeletionTest {
 
     @Test
     fun the_step_uses_the_labels_of_the_design() {
-        assertEquals("Keep original", SourceDeletionCopy.KEEP)
-        assertEquals("Review source deletion", SourceDeletionCopy.REVIEW)
+        assertEquals("Keep original", SourceDeletionCopy.keep(1))
+        assertEquals("Review source deletion", SourceDeletionCopy.review)
     }
 
     @Test

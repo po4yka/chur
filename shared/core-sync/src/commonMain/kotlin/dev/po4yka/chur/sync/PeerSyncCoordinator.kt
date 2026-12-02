@@ -18,12 +18,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlin.concurrent.Volatile
 
+public enum class PeerSyncPhase { APPROVAL_VERIFIED, PREPARING, WAITING, SYNCING, SYNCED, STOPPED }
+
 /** Only the current foreground session is visible; no network configuration is saved. */
 public data class PeerSyncStatus(
     val busy: Boolean = false,
     val canApprove: Boolean = false,
     val invitation: String? = null,
-    val message: String? = null,
+    val phase: PeerSyncPhase? = null,
     val failure: ChurStatus? = null,
     internal val generation: Int = 0,
 ) {
@@ -73,7 +75,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         val credentials = boundary?.startDevicePairing(approval) ?: locked()
         if (generation != epoch) throw CancellationException("pairing session ended")
         pairing = PendingPairing(generation, credentials)
-        publish(generation) { it.copy(message = "Approval verified. Connect directly to the approving device to finish pairing.") }
+        publish(generation) { it.copy(phase = PeerSyncPhase.APPROVAL_VERIFIED) }
     }
     public suspend fun pairedDevices(): List<PairedDevice> = boundary?.pairedDevices() ?: locked()
     public suspend fun revokePairedDevice(device: ByteArray, fingerprint: String) {
@@ -94,11 +96,11 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         val port = response.number(2)
         val secret = response.take(32)
         response.end()
-        try { publishCurrent { it.copy(invitation = "$address:$port#${secret.hex()}", message = "Waiting for the other device. Keep both apps open.") } }
+        try { publishCurrent { it.copy(invitation = "$address:$port#${secret.hex()}", phase = PeerSyncPhase.WAITING) } }
         finally { secret.fill(0); encoded.fill(0) }
         awaitReady()
         hello()
-        publishCurrent { it.copy(invitation = null, message = "Synchronizing directly…") }
+        publishCurrent { it.copy(invitation = null, phase = PeerSyncPhase.SYNCING) }
         serve("turn")
         pull()
         send(PeerMessage("complete"))
@@ -118,7 +120,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         try { io(request) } finally { secret.fill(0); request.fill(0) }
         awaitReady()
         hello()
-        publishCurrent { it.copy(message = "Synchronizing directly…") }
+        publishCurrent { it.copy(phase = PeerSyncPhase.SYNCING) }
         pull()
         prepareMedia()
         send(PeerMessage("turn"))
@@ -128,23 +130,23 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     private suspend fun runPeer(block: suspend () -> Unit) {
         if (!runMutex.tryLock()) throw ChurFailure(ChurStatus.CONFLICT, "a peer connection is already active")
         val generation = epoch
-        publish(generation) { it.copy(busy = true, failure = null, invitation = null, message = "Preparing direct connection…") }
+        publish(generation) { it.copy(busy = true, failure = null, invitation = null, phase = PeerSyncPhase.PREPARING) }
         try {
             withContext(PeerRun(generation)) { block() }
             val forks = boundary?.forkState()
             publish(generation) {
-                if (forks != null && forks.detected > 0) it.copy(message = null, failure = ChurStatus.SYNC_CHAIN_FORK)
-                else it.copy(message = "Synced directly with the other device.")
+                if (forks != null && forks.detected > 0) it.copy(phase = null, failure = ChurStatus.SYNC_CHAIN_FORK)
+                else it.copy(phase = PeerSyncPhase.SYNCED)
             }
         } catch (cancelled: CancellationException) {
-            publish(generation) { it.copy(message = "Connection stopped.") }
+            publish(generation) { it.copy(phase = PeerSyncPhase.STOPPED) }
             throw cancelled
         }
         catch (failure: ChurFailure) {
-            publish(generation) { it.copy(failure = failure.status, message = null) }
+            publish(generation) { it.copy(failure = failure.status, phase = null) }
             throw failure
         } catch (invalid: IllegalArgumentException) {
-            publish(generation) { it.copy(failure = ChurStatus.INVALID_INPUT, message = null) }
+            publish(generation) { it.copy(failure = ChurStatus.INVALID_INPUT, phase = null) }
             throw ChurFailure(ChurStatus.INVALID_INPUT, "invalid peer invitation or peer record")
         } finally {
             // Lock closes the native socket independently, including a cancelled connection.

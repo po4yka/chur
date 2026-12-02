@@ -138,7 +138,7 @@ enum class PresentedState(val label: String) {
         /** The table of §5.1, applied to one projection. */
         fun of(projection: ObjectProjection): PresentedState = when (projection.state) {
             STATE_CORRUPT -> CORRUPT
-            STATE_ACTIVE -> when (projection.integritySummary) {
+            STATE_ACTIVE, STATE_TRASHED -> when (projection.integritySummary) {
                 INTEGRITY_UNVERIFIED, INTEGRITY_RANGE_VERIFIED -> VERIFICATION_RECOMMENDED
                 INTEGRITY_VERIFYING -> VERIFYING
                 INTEGRITY_COMPLETE_VERIFIED -> ORDINARY
@@ -156,6 +156,7 @@ enum class PresentedState(val label: String) {
 
         private const val STATE_ACTIVE = 1
         private const val STATE_CORRUPT = 4
+        private const val STATE_TRASHED = 6
         private const val INTEGRITY_UNVERIFIED = 1
         private const val INTEGRITY_VERIFYING = 2
         private const val INTEGRITY_RANGE_VERIFIED = 3

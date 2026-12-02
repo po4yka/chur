@@ -97,6 +97,8 @@ class DesignRulesTest {
         assertEquals(PresentedState.QUARANTINED, PresentedState.of(row(1, 6)))
         assertEquals(PresentedState.UNSUPPORTED, PresentedState.of(row(1, 7)))
         assertEquals(PresentedState.MIGRATION_REQUIRED, PresentedState.of(row(1, 8)))
+        assertEquals(PresentedState.ORDINARY, PresentedState.of(row(6, 4)))
+        assertEquals(PresentedState.QUARANTINED, PresentedState.of(row(6, 6)))
         // §5.1: proven corruption is a lifecycle change, so it wins whatever
         // the verification verdict says.
         assertEquals(PresentedState.CORRUPT, PresentedState.of(row(4, 4)))

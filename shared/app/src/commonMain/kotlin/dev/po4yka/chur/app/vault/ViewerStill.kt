@@ -30,10 +30,7 @@ enum class ViewerStillState { Loading, Ready, Unavailable }
  * no size for, tries the derivatives first. An explicit viewer can then probe
  * a bounded original with unknown dimensions. A quarantined image uses only
  * derivatives: `CATALOG_SCHEMA_V1.md` §5.1
- * says its container must not be presented or silently retried, as the
- * routes already do for playback. The test is for that value alone, because
- * [PresentedState.of] maps a trashed row to `CORRUPT` and the trash viewer
- * still shows the original.
+ * says its container must not be presented or silently retried, including when viewed from Trash.
  */
 internal fun stillSources(projection: ObjectProjection, highResolution: Boolean = false): List<StreamKind> = when (projection.mediaKind) {
     MEDIA_CLASS_VIDEO -> listOf(StreamKind.VIDEO_POSTER, StreamKind.THUMBNAIL)

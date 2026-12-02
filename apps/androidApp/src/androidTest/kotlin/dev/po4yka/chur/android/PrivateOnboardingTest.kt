@@ -142,21 +142,22 @@ class PrivateOnboardingTest {
             assertTrue("Use a fresh disposable installation", await { has("Meet Chur") })
             click("Chur the pet")
             click("Set up vault", guide = true)
-            click("Restore from a backup")
+            click("Restore a backup or archive")
             lesson("Enter the archive password")
             click("Back")
             lesson("Choose a strong password")
-            click("Restore from a backup")
-            field("Backup password or recovery phrase", password)
-            click("Choose backup file")
+            click("Restore a backup or archive")
+            assertTrue(has("For a backup, you can also enter its recovery phrase."))
+            field("Archive or backup password", password)
+            click("Choose backup or archive")
             awaitPackage("com.google.android.documentsui")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             awaitPackage("dev.po4yka.chur")
             lesson("Enter the archive password")
             assertRestoreCredentialCleared()
             fun chooseArchive(credential: String, name: String) {
-                field("Backup password or recovery phrase", credential)
-                click("Choose backup file")
+                field("Archive or backup password", credential)
+                click("Choose backup or archive")
                 awaitPackage("com.google.android.documentsui")
                 systemClick("Show roots")
                 systemClick("Downloads")
@@ -226,15 +227,15 @@ class PrivateOnboardingTest {
             assertTrue("Use a fresh disposable installation", await { has("Meet Chur") })
             click("Chur the pet")
             click("Set up vault", guide = true)
-            click("Restore from a backup")
-            field("Backup password or recovery phrase", password)
-            click("Choose backup file")
+            click("Restore a backup or archive")
+            field("Archive or backup password", password)
+            click("Choose backup or archive")
             assertTrue("Provider bytes reached staging", await { staged() != before })
             click("Cancel")
             assertTrue(await { has("Cancelled.") && staged() == before })
             assertRestoreCredentialCleared()
-            field("Backup password or recovery phrase", password)
-            main { assertTrue(SemanticsProperties.Disabled !in find("Choose backup file")!!.config) }
+            field("Archive or backup password", password)
+            main { assertTrue(SemanticsProperties.Disabled !in find("Choose backup or archive")!!.config) }
         } finally {
             instrumentation.removeMonitor(monitor)
             main { activity.finish() }
@@ -243,9 +244,9 @@ class PrivateOnboardingTest {
 
     private fun assertRestoreCredentialCleared() {
         main {
-            val field = nodes().first { "Backup password or recovery phrase" in it.labels && SemanticsActions.SetText in it.config }
+            val field = nodes().first { "Archive or backup password" in it.labels && SemanticsActions.SetText in it.config }
             assertEquals("", field.config[SemanticsProperties.EditableText].text)
-            assertTrue(SemanticsProperties.Disabled in find("Choose backup file")!!.config)
+            assertTrue(SemanticsProperties.Disabled in find("Choose backup or archive")!!.config)
         }
     }
 
@@ -342,23 +343,28 @@ class PrivateOnboardingTest {
         instrumentation.uiAutomation.waitForIdle(500, 5_000)
     }
     private fun systemClick(label: String) {
-        fun descend(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (node.isVisibleToUser && (node.text?.toString()?.equals(label, ignoreCase = true) == true || node.contentDescription?.toString()?.equals(label, ignoreCase = true) == true)) return node
-            for (i in 0 until node.childCount) node.getChild(i)?.let { descend(it)?.let { match -> return match } }
+        fun descend(node: AccessibilityNodeInfo, matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+            if (node.isVisibleToUser && matches(node)) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { descend(it, matches)?.let { match -> return match } }
             return null
         }
-        instrumentation.uiAutomation.waitForIdle(500, 5_000)
+        val automation = instrumentation.uiAutomation
+        automation.waitForIdle(500, 5_000)
         val clicked = await {
-            var found = instrumentation.uiAutomation.rootInActiveWindow?.let(::descend) ?: return@await false
+            val root = automation.rootInActiveWindow ?: return@await false
+            val match = descend(root) {
+                it.text?.toString().equals(label, ignoreCase = true) || it.contentDescription?.toString().equals(label, ignoreCase = true)
+            }
+            if (match == null) {
+                if (label.endsWith(".png") || label.endsWith(".churbak")) {
+                    val files = descend(root) { it.isScrollable && it.className?.toString()?.endsWith("RecyclerView") == true }
+                    if (files?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true) automation.waitForIdle(200, 2_000)
+                }
+                return@await false
+            }
+            var found: AccessibilityNodeInfo = match
             while (!found.isClickable) found = found.parent ?: return@await false
             found.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
-        if (!clicked) {
-            fun describe(node: AccessibilityNodeInfo) {
-                android.util.Log.i("OnboardingPicker", "text=${node.text} description=${node.contentDescription} visible=${node.isVisibleToUser} clickable=${node.isClickable}")
-                for (i in 0 until node.childCount) node.getChild(i)?.let(::describe)
-            }
-            instrumentation.uiAutomation.rootInActiveWindow?.let(::describe)
         }
         assertTrue("Missing system picker control: $label", clicked)
         instrumentation.uiAutomation.waitForIdle(500, 5_000)

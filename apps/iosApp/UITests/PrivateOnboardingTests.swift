@@ -138,31 +138,31 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Meet Chur"].waitForExistence(timeout: 15), "Use a fresh disposable installation")
         tap("Chur the pet")
         tap("Set up vault", guide: true)
-        tap("Restore from a backup")
+        tap("Restore a backup or archive")
         lesson("Enter the archive password")
         tap("Back")
         lesson("Choose a strong password")
-        tap("Restore from a backup")
-        field("Backup password or recovery phrase", password)
+        tap("Restore a backup or archive")
+        field("Archive or backup password", password)
         dismissKeyboard()
-        tap("Choose backup file")
-        // Files moves Cancel into More when it reopens a folder on iOS 27.
-        let cancel = app.buttons["Cancel"].firstMatch
-        if !cancel.waitForExistence(timeout: 3) { tap("More") }
+        tap("Choose backup or archive")
+        // The system Files toolbar can expose Cancel as a group or put it in More.
+        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Cancel'")).firstMatch
+        if !cancel.waitForExistence(timeout: 10) { tap("More") }
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
         cancel.tap()
-        XCTAssertTrue(app.buttons["Choose backup file"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Choose backup or archive"].waitForExistence(timeout: 15))
         lesson("Enter the archive password")
-        XCTAssertFalse(app.buttons["Choose backup file"].isEnabled)
+        XCTAssertFalse(app.buttons["Choose backup or archive"].isEnabled)
         chooseArchive("restore-onboarding", credential: "Wrong-public-fixture-password")
         restoreMessage("Unable to unlock. Try again or use recovery.")
         lesson("Enter the archive password")
-        XCTAssertFalse(app.buttons["Choose backup file"].isEnabled)
+        XCTAssertFalse(app.buttons["Choose backup or archive"].isEnabled)
         XCTAssertFalse(app.tabBars.buttons["Library"].exists)
         chooseArchive("truncated", credential: password)
         restoreMessage("The vault could not be verified. Restore it from a backup.")
         lesson("Enter the archive password")
-        XCTAssertFalse(app.buttons["Choose backup file"].isEnabled)
+        XCTAssertFalse(app.buttons["Choose backup or archive"].isEnabled)
         chooseArchive("restore-onboarding", credential: password)
         lesson("The archive is restored")
         XCTAssertTrue(app.buttons["Unlock"].exists)
@@ -197,9 +197,9 @@ final class PrivateOnboardingTests: XCTestCase {
     }
 
     private func chooseArchive(_ name: String, credential: String) {
-        field("Backup password or recovery phrase", credential)
+        field("Archive or backup password", credential)
         dismissKeyboard()
-        tap("Choose backup file")
+        tap("Choose backup or archive")
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         if !file.waitForExistence(timeout: 3) {
             if app.tabBars.buttons["Browse"].exists { app.tabBars.buttons["Browse"].tap() }

@@ -250,7 +250,7 @@ fun CreateVaultScreen(
                 }
                 if (onRestore != null) {
                     TextButton(onClick = onRestore, enabled = !busy) {
-                        Text(utilityText("Restore from a backup", "Восстановить из резервной копии"))
+                        Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"))
                     }
                 }
                 TextButton(onClick = onCancel, enabled = !busy) { Text(utilityText("Not now", "Не сейчас")) }
@@ -539,12 +539,10 @@ private fun RestoreArchiveContent(
                 Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     utilityText(
-                        "Enter the password of the archive, or the password or recovery phrase of the backup. " +
-                            "Then choose the file. Restore creates a separate vault and does not replace existing data. " +
+                        "Restore creates a separate vault and keeps existing data. " +
                             "If this device cannot add another vault, use an empty installation. " +
                             "To add items to your current vault instead, use Import encrypted archive.",
-                        "Введите пароль архива либо пароль или фразу восстановления резервной копии. " +
-                            "Затем выберите файл. Восстановление создаёт отдельное хранилище и сохраняет существующие данные. " +
+                        "Восстановление создаёт отдельное хранилище и сохраняет существующие данные. " +
                             "Если на устройстве нельзя добавить хранилище, используйте чистую установку. " +
                             "Чтобы добавить объекты в текущее хранилище, выберите импорт зашифрованного архива.",
                     ),
@@ -557,7 +555,11 @@ private fun RestoreArchiveContent(
                     onValueChange = { password = it },
                     singleLine = true,
                     enabled = !busy,
-                    label = { Text(utilityText("Backup password or recovery phrase", "Пароль или фраза восстановления")) },
+                    label = { Text(utilityText("Archive or backup password", "Пароль архива или резервной копии")) },
+                    supportingText = { Text(utilityText(
+                        "For a backup, you can also enter its recovery phrase.",
+                        "Для резервной копии также подойдёт её фраза восстановления.",
+                    )) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = secretKeyboardOptions(),
                     modifier = Modifier.fillMaxWidth(),
@@ -568,7 +570,7 @@ private fun RestoreArchiveContent(
                     enabled = !busy && password.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().guideTarget("restore", !busy && password.isNotEmpty()),
                 ) {
-                    Text(if (preparing) utilityText("Opening backup file", "Открытие резервной копии") else if (busy) utilityText("Restoring", "Восстановление…") else utilityText("Choose backup file", "Выбрать файл резервной копии"))
+                    Text(if (preparing) utilityText("Opening file", "Открытие файла") else if (busy) utilityText("Restoring", "Восстановление…") else utilityText("Choose backup or archive", "Выбрать копию или архив"))
                 }
                 if (operation != null) {
                     OperationProgressCard(operation, onCancel)

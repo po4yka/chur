@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -295,7 +296,30 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
 
 @Composable
 private fun PublicShellRoute(controller: ChurController, route: AppRoute) {
-    dev.po4yka.chur.app.publicshell.PublicUtilityTheme(controller.publicUtilities) { PublicShellContent(controller, route) }
+    dev.po4yka.chur.app.publicshell.PublicUtilityTheme(controller.publicUtilities) {
+        SystemBarIcons(darkIcons = MaterialTheme.colorScheme.background.luminance() > 0.5f)
+        PublicShellContent(controller, route)
+    }
+}
+
+/** Restore the current system theme when the surface that owns the bars leaves. */
+@Composable
+private fun SystemBarIcons(darkIcons: Boolean) {
+    val window = LocalActivity.current?.window
+    val configuration = LocalConfiguration.current
+    DisposableEffect(window, configuration, darkIcons) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.isAppearanceLightStatusBars = darkIcons
+        bars?.isAppearanceLightNavigationBars = darkIcons
+        onDispose {
+            // What `enableEdgeToEdge`'s automatic style picks: dark icons on
+            // the light theme, light icons on the dark one.
+            val night = window?.context?.resources?.configuration?.uiMode
+                ?.and(Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            bars?.isAppearanceLightStatusBars = !night
+            bars?.isAppearanceLightNavigationBars = !night
+        }
+    }
 }
 
 @Composable
@@ -1680,28 +1704,8 @@ private fun ViewerRoute(
     // the Info overlay before it closes the viewer. The overlay is drawn only
     // once the detail has loaded.
     BackHandler(enabled = showDetail && detail != null) { showDetail = false }
-    // §6.2: the viewer's canvas is black in both themes, so the system bars
-    // draw light icons over it while it is shown and get the theme's choice
-    // back when it goes, whether Back, a delete, or a lock ends it. The
-    // activity handles rotation and theme changes itself, and edge-to-edge
-    // then reapplies the theme's icons, so the effect runs again on every
-    // configuration and restores from the theme now in force rather than
-    // from a value saved under the old one.
     val window = LocalActivity.current?.window
-    val configuration = LocalConfiguration.current
-    DisposableEffect(window, configuration) {
-        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        bars?.isAppearanceLightStatusBars = false
-        bars?.isAppearanceLightNavigationBars = false
-        onDispose {
-            // What `enableEdgeToEdge`'s automatic style picks: dark icons on
-            // the light theme, light icons on the dark one.
-            val night = window?.context?.resources?.configuration?.uiMode
-                ?.and(Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            bars?.isAppearanceLightStatusBars = !night
-            bars?.isAppearanceLightNavigationBars = !night
-        }
-    }
+    SystemBarIcons(darkIcons = false)
     val chrome = remember { ViewerChrome() }
     val chromePinned = projection.mediaKind == 4 || showDetail || choosingTags || choosingExport || confirmingDelete || operation != null
     val chromeVisible = chrome.visible(chromePinned)

@@ -77,7 +77,7 @@ class CalculatorStateTest {
     @Test
     fun divide_by_zero_is_explicit_and_digit_decimal_clear_or_delete_recovers() {
         val failure = calculate("1", CalculatorKey.DIVIDE, "0")
-        assertEquals("Cannot divide by zero", failure.error)
+        assertEquals(CalculatorError.DIVIDE_BY_ZERO, failure.error)
         assertEquals(failure, failure.press(CalculatorKey.EQUALS))
         assertEquals("2", type("2", failure).display)
         assertNull(type("2", failure).error)
@@ -92,7 +92,7 @@ class CalculatorStateTest {
         assertEquals("8.99999999999e12", large.display)
         var result = calculate("999999999999", CalculatorKey.MULTIPLY, "999999999999")
         repeat(12) { result = result.press(CalculatorKey.EQUALS) }
-        assertEquals("Result out of range", result.error)
+        assertEquals(CalculatorError.OUT_OF_RANGE, result.error)
         assertEquals("7", type("7", result).display)
         assertEquals("1e-11", calculate("1", CalculatorKey.DIVIDE, "100000000000").display)
     }

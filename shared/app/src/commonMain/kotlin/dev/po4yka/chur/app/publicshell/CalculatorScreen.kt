@@ -37,6 +37,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     LaunchedEffect(scientific) { if (!scientific) keyboardFocus.requestFocus() }
     var expression by remember { mutableStateOf("") }
     var scientificResult by remember { mutableStateOf("0") }
+    var scientificError by remember { mutableStateOf<CalculatorError?>(null) }
     var degrees by remember { mutableStateOf(true) }
     val historyResult = remember { runCatching { store.history() } }
     var history by remember { mutableStateOf(historyResult.getOrDefault(emptyList())) }
@@ -58,13 +59,18 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
             basic.pendingExpression.isEmpty() && basic.error == null && basic.display == it.trimStart('0').ifEmpty { "0" }
         }.orEmpty()
         if (onSubmitCode(candidate)) {
-            directEntry = ""; expression = ""; scientificResult = "0"; basic = CalculatorState(); showingHistory = false
+            directEntry = ""; expression = ""; scientificResult = "0"; scientificError = null; basic = CalculatorState(); showingHistory = false
             return
         }
         directEntry = ""
         if (scientific) {
-            try { scientificResult = ScientificCalculator.evaluate(expression, degrees); record(Calculation(expression, scientificResult)) }
-            catch (error: IllegalArgumentException) { message = error.message }
+            try {
+                scientificResult = ScientificCalculator.evaluate(expression, degrees)
+                scientificError = null
+                record(Calculation(expression, scientificResult))
+            } catch (error: CalculationException) {
+                scientificError = error.reason
+            }
         } else {
             val original = basic
             basic = basic.press(CalculatorKey.EQUALS)
@@ -78,6 +84,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
             expression = when (key) {
                 CalculatorKey.CLEAR -> {
                     scientificResult = "0"
+                    scientificError = null
                     ""
                 }
                 CalculatorKey.BACKSPACE -> expression.dropLast(1)
@@ -151,13 +158,22 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                     label = { Text(utilityText("Expression", "Выражение")) }, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }))
                 else Text(basic.pendingExpression.ifEmpty { " " }, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
-                val result = if (scientific) scientificResult else basic.error ?: basic.display
-                Text(result.replace('.', decimal.first()), textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.displayLarge, maxLines = 1,
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).semantics {
-                        contentDescription = utilityText("Calculator result: $result", "Результат: $result"); liveRegion = LiveRegionMode.Polite
-                    })
+                val error = if (scientific) scientificError else basic.error
+                val result = if (scientific) scientificResult else basic.display
+                val readout = error?.localized() ?: result.replace('.', decimal.first())
+                val readoutModifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().semantics {
+                    contentDescription = if (error == null) utilityText("Calculator result: $readout", "Результат: $readout") else readout
+                    liveRegion = LiveRegionMode.Polite
+                }
+                if (error != null) {
+                    Text(readout, modifier = readoutModifier, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.error)
+                } else {
+                    Text(readout, modifier = readoutModifier.horizontalScroll(rememberScrollState()),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.displayLarge, maxLines = 1)
+                }
                 Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(result)) }) { Text(utilityText("Copy", "Копировать")) }
+                    TextButton(enabled = error == null, onClick = { clipboard.setText(AnnotatedString(result)) }) { Text(utilityText("Copy", "Копировать")) }
                     TextButton(onClick = {
                         val text = clipboard.getText()?.text.orEmpty().trim()
                         val parsed = basic.replaceOperand(text)

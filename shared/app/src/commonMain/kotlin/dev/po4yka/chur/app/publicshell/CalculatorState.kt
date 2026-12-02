@@ -9,7 +9,7 @@ import kotlin.math.round
 /** A finite, immediate-execution calculator. It does not parse or evaluate text. */
 data class CalculatorState private constructor(
     val display: String,
-    val error: String?,
+    val error: CalculatorError?,
     private val stored: String?,
     private val operation: CalculatorKey?,
     private val waiting: Boolean,
@@ -98,11 +98,11 @@ data class CalculatorState private constructor(
     }
 
     private fun failure(selected: CalculatorKey?, operand: String): CalculatorState = CalculatorState().copy(
-        error = if (selected == CalculatorKey.DIVIDE && operand.toDouble() == 0.0) "Cannot divide by zero" else "Result out of range",
+        error = if (selected == CalculatorKey.DIVIDE && operand.toDouble() == 0.0) CalculatorError.DIVIDE_BY_ZERO else CalculatorError.OUT_OF_RANGE,
     )
 
     /** Only public calculator values enter platform saved state. No vault state is read. */
-    internal fun save(): List<String> = listOf(display, error ?: "", stored ?: "", operation?.name ?: "",
+    internal fun save(): List<String> = listOf(display, error?.name ?: "", stored ?: "", operation?.name ?: "",
         waiting.toString(), freshInput.toString(), repeatOperation?.name ?: "", repeatOperand ?: "")
 
     companion object {
@@ -122,8 +122,7 @@ data class CalculatorState private constructor(
             if (listOfNotNull(stored, operand).any { it.toDoubleOrNull()?.isFinite() != true }) return null
             if ((stored == null) != (operation == null) || (repeat == null) != (operand == null)) return null
             if (values[4] !in listOf("true", "false") || values[5] !in listOf("true", "false")) return null
-            val error = values[1].takeIf { it.isNotEmpty() }
-            if (error != null && error !in listOf("Cannot divide by zero", "Result out of range")) return null
+            val error = if (values[1].isEmpty()) null else CalculatorError.entries.find { it.name == values[1] } ?: return null
             return CalculatorState(display, error, stored, operation, values[4].toBoolean(), values[5].toBoolean(), repeat, operand)
         }
 
@@ -166,6 +165,24 @@ data class CalculatorState private constructor(
         }
     }
 }
+
+enum class CalculatorError(private val english: String, private val russian: String) {
+    DIVIDE_BY_ZERO("Cannot divide by zero", "Делить на ноль нельзя"),
+    OUT_OF_RANGE("Result out of range", "Результат вне допустимого диапазона"),
+    EMPTY_EXPRESSION("Enter an expression", "Введите выражение"),
+    INVALID_EXPRESSION("Check the expression", "Проверьте выражение"),
+    OUTSIDE_DOMAIN("Result outside the function domain", "Аргумент вне области определения функции"),
+    TOO_DEEP("Expression is too deeply nested", "Слишком много вложенных скобок или операций"),
+    UNCLOSED_PARENTHESIS("Close the parenthesis", "Закройте скобку"),
+    MISSING_PARENTHESES("A function needs parentheses", "Аргумент функции нужно заключить в скобки"),
+    UNDEFINED_TANGENT("Tangent is undefined", "Тангенс не определён"),
+    UNKNOWN_FUNCTION("Unknown function", "Неизвестная функция"),
+    MISSING_NUMBER("Enter a number", "Введите число");
+
+    fun localized(): String = utilityText(english, russian)
+}
+
+internal class CalculationException(val reason: CalculatorError) : IllegalArgumentException(reason.name)
 
 enum class CalculatorKey(val symbol: String, val label: String, val digit: Int? = null) {
     ZERO("0", "0", 0), ONE("1", "1", 1), TWO("2", "2", 2), THREE("3", "3", 3),

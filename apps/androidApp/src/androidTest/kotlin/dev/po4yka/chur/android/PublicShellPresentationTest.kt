@@ -305,6 +305,9 @@ class PublicShellPresentationTest {
         present(scale = 1f, content = { CalculatorScreen(onOpenSettings = {}) }) { f ->
             for (key in listOf("Scientific", "2", "Add", "3", "Equals")) f.click(key)
             assertTrue(f.has("Calculator result: 5"))
+            for (key in listOf("Divide", "0", "Equals")) f.click(key)
+            assertTrue(f.has("Cannot divide by zero"))
+            assertFalse(f.has("Calculator result: 5"))
             f.click("Clear all")
             assertTrue(f.has("Calculator result: 0"))
             f.click("Copy")

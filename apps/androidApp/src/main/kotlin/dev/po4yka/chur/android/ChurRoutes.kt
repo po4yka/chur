@@ -417,6 +417,7 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
         notes = notes,
         trashedNotes = trashedNotes,
         onRefreshTrash = controller::refreshPublicTrash,
+        systemBack = { onBack -> BackHandler(onBack = onBack) },
         onRestore = controller::restorePublicNote,
         onPurge = controller::purgePublicNote,
         onImport = { title, body ->

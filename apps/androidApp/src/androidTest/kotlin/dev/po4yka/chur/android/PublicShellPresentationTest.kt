@@ -274,12 +274,19 @@ class PublicShellPresentationTest {
     @Test
     fun notes_keep_search_and_settings_without_brand_controls() {
         val query = mutableStateOf("")
-        present(content = { NotesScreen(notes = emptyList(), query = query.value, onQueryChange = { query.value = it }, onOpen = {}, onCreate = {}, onOpenSettings = {}, showFirstWriteDisclosure = false) }) { f ->
+        var trashRefreshes = 0
+        present(content = { NotesScreen(notes = emptyList(), query = query.value, onQueryChange = { query.value = it }, onOpen = {}, onCreate = {}, onOpenSettings = {}, onRefreshTrash = { trashRefreshes++ }) }) { f ->
             assertTrue(f.await { f.has("Search notes") })
             assertFalse(f.has("Show Chur"))
             assertFalse(f.has("Chur companion. Drag to move, activate to greet."))
+            assertFalse(f.has("Trash"))
             f.click("More")
             f.capture("public-notes-320-font2.png")
+            f.click("Trash")
+            assertTrue(f.await { f.has("Trash is empty or no notes match these filters.") })
+            assertEquals(1, trashRefreshes)
+            f.click("Back")
+            assertTrue(f.await { f.has("Notes") && !f.has("Trash") })
             f.assertLabelFits("Notes")
         }
     }

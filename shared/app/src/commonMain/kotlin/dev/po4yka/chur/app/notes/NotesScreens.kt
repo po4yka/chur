@@ -111,6 +111,7 @@ fun NotesScreen(
     onRefreshTrash: () -> Unit = {},
     onRestore: suspend (String) -> Unit = { error("restore unavailable") },
     onPurge: suspend (String) -> Unit = { error("purge unavailable") },
+    systemBack: @Composable (onBack: () -> Unit) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var tools by remember { mutableStateOf(false) }
@@ -124,6 +125,7 @@ fun NotesScreen(
     var folder by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf("") }
     var pendingPurge by remember { mutableStateOf<Note?>(null) }
+    if (trash) systemBack { trash = false }
     if (filters) AlertDialog(onDismissRequest = { filters = false },
         title = { ExcludeWindowFromCapture(); Text(utilityText("Folders and tags", "Папки и теги")) },
         text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
@@ -150,33 +152,49 @@ fun NotesScreen(
             },
         )
     }
-                if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
-                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
-                    TextButton(onClick = { selecting = !selecting; selection = emptySet(); tools = false }) { Text(utilityText("Select notes", "Выбрать заметки")) }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
-                        onImported = { _, bytes ->
-                            packageBusy = true
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                try {
-                                    onImportPackage(bytes)
-                                    packageFailed = false
-                                } catch (cancelled: CancellationException) { throw cancelled
-                                } catch (_: Exception) { packageFailed = true
-                                } finally { bytes.fill(0); packageBusy = false }
-                            }
-                        }, onFailure = { packageFailed = true })
-                    if (packageBusy) Text(utilityText("Importing…", "Импорт…"))
+    if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
+        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
+            if (!trash) {
+                TextButton(onClick = { selecting = !selecting; selection = emptySet(); tools = false }) {
+                    Text(utilityText("Select notes", "Выбрать заметки"))
                 }
-                }
-                }
+                TextButton(enabled = !packageBusy, onClick = {
+                    selecting = false
+                    selection = emptySet()
+                    tools = false
+                    trash = true
+                    onRefreshTrash()
+                }) { Text(utilityText("Trash", "Корзина")) }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
+                    onImported = { _, bytes ->
+                        packageBusy = true
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                onImportPackage(bytes)
+                                packageFailed = false
+                            } catch (cancelled: CancellationException) { throw cancelled
+                            } catch (_: Exception) { packageFailed = true
+                            } finally { bytes.fill(0); packageBusy = false }
+                        }
+                    }, onFailure = { packageFailed = true })
+                if (packageBusy) Text(utilityText("Importing…", "Импорт…"))
+            }
+        }
+    }
     val colors = LocalChurColors.current
     Scaffold(
         containerColor = colors.canvas,
         topBar = {
             TopAppBar(
-                title = { Text(utilityText("Notes", "Заметки")) },
+                title = { Text(if (trash) utilityText("Trash", "Корзина") else utilityText("Notes", "Заметки")) },
+                navigationIcon = {
+                    if (trash) IconButton(onClick = { trash = false }) {
+                        Icon(BackGlyph, contentDescription = utilityText("Back", "Назад"))
+                    }
+                },
                 actions = {
                     TextButton(onClick = { tools = !tools }) { Text(utilityText("More", "Ещё")) }
                     IconButton(onClick = onOpenSettings) {
@@ -195,13 +213,6 @@ fun NotesScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             Column(modifier = Modifier.fillMaxSize()) {
-                FlowRow {
-                    TextButton(enabled = !packageBusy, onClick = { trash = !trash; if (trash) onRefreshTrash() }) {
-                        Text(if (trash) utilityText("Active notes", "Заметки") else utilityText("Trash", "Корзина"))
-                    }
-                    TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
-                }
-                NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
                 if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
                 if (packageFailed) Text(utilityText("The action could not be completed. Check your notes and try again.", "Не удалось завершить действие. Проверьте заметки и повторите попытку."), color = colors.error)
                 if (showFirstWriteDisclosure) {
@@ -213,6 +224,8 @@ fun NotesScreen(
                     keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
                     colors = churOutlinedTextFieldColors())
+                TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
+                NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
                 val source = if (trash) trashedNotes else notes
                 val visible = NoteOrganization.filter(Notes.search(source, query), folder.takeIf { it.isNotEmpty() }, tag.takeIf { it.isNotEmpty() })
                 if (selecting && !trash) {

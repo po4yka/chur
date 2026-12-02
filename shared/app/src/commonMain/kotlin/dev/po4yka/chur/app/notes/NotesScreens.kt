@@ -649,11 +649,18 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 modifier = Modifier.fillMaxWidth(),
                 colors = churOutlinedTextFieldColors(),
             )
+            val clean = samePublicNoteContent(current, savedNote)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (details) Checkbox(pinned, onCheckedChange = { pinned = it }, enabled = !exit.requested && !attachmentBusy)
                 if (details) Text(utilityText("Pinned", "Закреплено"))
-                val saved = samePublicNoteContent(current, savedNote)
-                Text(if (writeFailed) utilityText("Save failed", "Ошибка сохранения") else if (saved) utilityText("Saved", "Сохранено") else utilityText("Saving…", "Сохранение…"), modifier = Modifier.weight(1f))
+                val status = when {
+                    writeFailed -> utilityText("Save failed", "Ошибка сохранения")
+                    clean -> utilityText("Saved", "Сохранено")
+                    open.isNew && savedNote == null && title.isBlank() && body.isBlank() && attachments.isEmpty() ->
+                        utilityText("Draft", "Черновик")
+                    else -> utilityText("Saving…", "Сохранение…")
+                }
+                Text(status, modifier = Modifier.weight(1f))
                 if (writeFailed) TextButton(onClick = { currentDraftNote()?.let(onSave) }) { Text(utilityText("Retry", "Повторить")) }
             }
             if (exportFailed) Text(utilityText("The file could not be exported. Try again.", "Не удалось экспортировать файл. Повторите попытку."), color = colors.error)
@@ -664,7 +671,6 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                     require(attachments.any { it.id == id }) { "attachment not found" }
                     onReadAttachment(id)
                 })
-            val clean = samePublicNoteContent(current, savedNote)
             if (details) {
             PublicNoteExportAction(title, body, format == NoteFormat.MARKDOWN, enabled = !exit.requested && !attachmentBusy, onFailure = { exportFailed = true })
             TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { confirmingDelete = true }) { Text(utilityText("Trash", "Корзина")) }

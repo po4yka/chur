@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -224,6 +225,25 @@ class PublicShellPresentationTest {
             f.click("Select all")
             f.click("Pin")
             assertEquals(listOf("a"), affected)
+        }
+    }
+
+    @Test
+    fun empty_note_is_a_draft_until_edited_and_saved() {
+        val note = dev.po4yka.chur.notes.Note("draft", "", "", 1)
+        val saved = mutableStateOf<dev.po4yka.chur.notes.Note?>(null)
+        var pending: dev.po4yka.chur.notes.Note? = null
+        present(scale = 1f, content = {
+            NoteEditorScreen(OpenNote(note, isNew = true), onSave = { pending = it }, onRemove = {}, onBack = {},
+                onOpenSettings = {}, savedNote = saved.value)
+        }) { f ->
+            assertTrue(f.await { f.has("Draft") })
+            assertFalse(f.has("Saving…"))
+            f.enterNoteText("New text")
+            assertTrue(f.await { f.has("Saving…") })
+            assertTrue(f.await { pending?.let { it.title == "New text" || it.body == "New text" } == true })
+            f.main { saved.value = pending }
+            assertTrue(f.await { f.has("Saved") })
         }
     }
 
@@ -611,6 +631,10 @@ class PublicShellPresentationTest {
                 assertTrue(node.config[SemanticsActions.OnClick].action?.invoke() == true)
             }
             frames()
+        }
+        fun enterNoteText(text: String) = main {
+            val field = nodes().first { SemanticsActions.SetText in it.config }
+            assertTrue(field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text)) == true)
         }
         fun customAction(label: String, action: String): Boolean {
             var result = false

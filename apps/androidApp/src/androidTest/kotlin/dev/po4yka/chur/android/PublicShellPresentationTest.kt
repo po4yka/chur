@@ -332,7 +332,11 @@ class PublicShellPresentationTest {
     fun discreet_settings_offer_storage_and_accessible_recovery_only() {
         var opens = 0
         var backs = 0
-        present(content = { PublicSettingsScreen(onBack = { backs++ }, onOpenVault = { opens++ }, discreet = true) }) { f ->
+        present(content = {
+            PublicSettingsScreen(onBack = { backs++ }, onOpenVault = { opens++ },
+                onEncryptExternalFiles = { error("Archive action is hidden in discreet mode") }, discreet = true)
+        }) { f ->
+            assertFalse(f.has("Encrypt external files"))
             assertFalse(f.has(Disclosure.VAULT_ENTRY))
             f.click("About")
             val version = "Version " + dev.po4yka.chur.app.publicshell.PublicPresentation.version

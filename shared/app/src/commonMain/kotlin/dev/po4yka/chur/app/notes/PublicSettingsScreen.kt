@@ -52,6 +52,9 @@ fun PublicSettingsScreen(
             Text(utilityText(Disclosure.SETTINGS, "Заметки, история вычислений, фото и видео не зашифрованы приложением. Их может просматривать любой, у кого есть доступ к разблокированному устройству. Эти данные входят в системную резервную копию."))
             if (!discreet) {
                 // Existing installations keep their entry until the user tests and enables discreet mode.
+                onEncryptExternalFiles?.let { encrypt ->
+                    TextButton(onClick = encrypt) { Text(utilityText("Encrypt external files", "Зашифровать внешние файлы")) }
+                }
                 TextButton(onClick = onOpenVault) { Text(utilityText(Disclosure.VAULT_ENTRY, "Приватное хранилище")) }
             }
             ListItem(headlineContent = { Text(utilityText("About", "О приложении")) },

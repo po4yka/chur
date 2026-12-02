@@ -66,6 +66,10 @@ class AlbumNavigationPresentationTest {
         assertTrue(f.await { f.currentId() == f.child.id && f.tag(f.childTag(f.leaf)) != null })
         f.clickTag(f.childTag(f.leaf))
         assertTrue(f.await { f.tag(f.currentTag(f.leaf)) != null })
+        assertTrue(f.nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any {
+            it.text == "No items in “${f.leaf.name}”"
+        } == true })
+        assertTrue(f.button("Import") != null)
         f.revealAncestor(f.root)
         f.clickTag(f.ancestorTag(f.root))
         assertTrue(f.await { f.currentId() == f.root.id })

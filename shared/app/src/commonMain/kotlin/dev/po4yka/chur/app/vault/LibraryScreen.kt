@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import dev.po4yka.chur.app.onboarding.guideTarget
+import dev.po4yka.chur.app.publicshell.utilityText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -771,7 +772,7 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
  * floating action is.
  */
 @Composable
-fun EmptyLibrary(onImport: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier = Modifier) {
     val colors = LocalChurColors.current
     Box(modifier = modifier.fillMaxSize().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
         Column(
@@ -781,17 +782,21 @@ fun EmptyLibrary(onImport: (() -> Unit)?, modifier: Modifier = Modifier) {
         ) {
             PrivateBoundaryMark(size = 72.dp, media = true)
             Text(
-                "Your private library is empty",
+                if (albumName == null) utilityText("Your private library is empty", "Ваша библиотека пуста")
+                else utilityText("No items in “$albumName”", "В альбоме «$albumName» нет объектов"),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
             Text(
-                "Import photos, videos, or audio stored on this device.",
+                if (albumName == null) utilityText("Import photos, videos, or audio stored on this device.",
+                    "Импортируйте фотографии, видео или аудио с этого устройства.")
+                else utilityText("Select items in Library and choose Add to album, or import files here.",
+                    "Выберите объекты в библиотеке и нажмите «Добавить в альбом» или импортируйте файлы сюда."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkMuted,
                 textAlign = TextAlign.Center,
             )
-            if (onImport != null) Button(onClick = onImport, modifier = Modifier.guideTarget("import")) { Text("Import") }
+            if (onImport != null) Button(onClick = onImport, modifier = Modifier.guideTarget("import")) { Text(utilityText("Import", "Импорт")) }
         }
     }
 }

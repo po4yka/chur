@@ -926,6 +926,7 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
             if (state.tiles.isEmpty()) {
                 if (state.searchTerms.isBlank() && state.libraryScopeTitle == null && state.kinds == 0) EmptyLibrary(
                     onImport = actions.onImport.takeIf { state.operation == null },
+                    albumName = album?.name,
                     modifier = Modifier.weight(1f),
                 )
                 else EmptyBrowseResult(

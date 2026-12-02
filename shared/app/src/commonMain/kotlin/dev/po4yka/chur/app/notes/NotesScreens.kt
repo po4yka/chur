@@ -495,7 +495,7 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
         return
     }
     var exportFailed by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
+    var panel by rememberSaveable(open.note.id) { mutableStateOf<NoteEditorPanel?>(null) }
     val exit = remember(open.note.id) { PublicNoteExitGuard() }
     fun currentDraftNote(): Note? = draft?.let { (currentTitle, currentBody) ->
         open.note.copy(title = currentTitle, body = currentBody, pinned = pinned,
@@ -630,7 +630,9 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 },
                 actions = {
                     IconButton(enabled = !exit.requested && !attachmentBusy, onClick = { requestLeave(true) }) { Icon(SettingsGlyph, contentDescription = utilityText("Settings", "Настройки")) }
-                    TextButton(onClick = { details = !details }) { Text(utilityText("More", "Ещё")) }
+                    TextButton(onClick = { panel = if (panel == NoteEditorPanel.MORE) null else NoteEditorPanel.MORE }) {
+                        Text(utilityText("More", "Ещё"))
+                    }
                 },
             )
         },
@@ -651,8 +653,8 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
             )
             val clean = samePublicNoteContent(current, savedNote)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (details) Checkbox(pinned, onCheckedChange = { pinned = it }, enabled = !exit.requested && !attachmentBusy)
-                if (details) Text(utilityText("Pinned", "Закреплено"))
+                if (panel == NoteEditorPanel.MORE) Checkbox(pinned, onCheckedChange = { pinned = it }, enabled = !exit.requested && !attachmentBusy)
+                if (panel == NoteEditorPanel.MORE) Text(utilityText("Pinned", "Закреплено"))
                 val status = when {
                     writeFailed -> utilityText("Save failed", "Ошибка сохранения")
                     clean -> utilityText("Saved", "Сохранено")
@@ -671,32 +673,35 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                     require(attachments.any { it.id == id }) { "attachment not found" }
                     onReadAttachment(id)
                 })
-            if (details) {
-            PublicNoteExportAction(title, body, format == NoteFormat.MARKDOWN, enabled = !exit.requested && !attachmentBusy, onFailure = { exportFailed = true })
-            TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { confirmingDelete = true }) { Text(utilityText("Trash", "Корзина")) }
-            NoteOrganizationFields(savedNote?.folder.orEmpty(), savedNote?.tags.orEmpty(), clean && !attachmentBusy && !exit.requested,
-                onApply = { folder, tags ->
+            TextButton(onClick = {
+                panel = if (panel == NoteEditorPanel.ATTACHMENTS) null else NoteEditorPanel.ATTACHMENTS
+            }) { Text(utilityText("Images and attachments", "Изображения и файлы")) }
+            if (panel == NoteEditorPanel.MORE) {
+                PublicNoteExportAction(title, body, format == NoteFormat.MARKDOWN, enabled = !exit.requested && !attachmentBusy, onFailure = { exportFailed = true })
+                PublicNoteBinaryExportAction(notePackageExportFilename(title),
+                    "application/vnd.chur.note+json", enabled = !exit.requested && !attachmentBusy,
+                    label = utilityText("Export note package", "Экспортировать пакет заметки"), load = { onExportPackage(requireNotNull(currentDraftNote())) },
+                    onFailure = { attachmentFailed = true })
+                TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { confirmingDelete = true }) { Text(utilityText("Trash", "Корзина")) }
+                NoteOrganizationFields(savedNote?.folder.orEmpty(), savedNote?.tags.orEmpty(), clean && !attachmentBusy && !exit.requested,
+                    onApply = { folder, tags ->
+                        attachmentBusy = true
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            try { onOrganize(folder.takeIf { it.isNotEmpty() }, tags); attachmentFailed = false
+                            } catch (cancelled: CancellationException) { throw cancelled
+                            } catch (_: Exception) { attachmentFailed = true
+                            } finally { attachmentBusy = false }
+                        }
+                    })
+                TextButton(enabled = clean && !attachmentBusy && !exit.requested, onClick = {
                     attachmentBusy = true
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        try { onOrganize(folder.takeIf { it.isNotEmpty() }, tags); attachmentFailed = false
-                        } catch (cancelled: CancellationException) { throw cancelled
-                        } catch (_: Exception) { attachmentFailed = true
-                        } finally { attachmentBusy = false }
-                    }
-                })
-            TextButton(enabled = clean && !attachmentBusy && !exit.requested, onClick = {
-                attachmentBusy = true
-                scope.launch { try { history = onHistory(); selectedVersion = null; attachmentFailed = false
-                } catch (cancelled: CancellationException) { throw cancelled
-                } catch (_: Exception) { attachmentFailed = true
-                } finally { attachmentBusy = false } }
-            }) { Text(utilityText("Version history", "История версий")) }
+                    scope.launch { try { history = onHistory(); selectedVersion = null; attachmentFailed = false
+                    } catch (cancelled: CancellationException) { throw cancelled
+                    } catch (_: Exception) { attachmentFailed = true
+                    } finally { attachmentBusy = false } }
+                }) { Text(utilityText("Version history", "История версий")) }
             }
-            TextButton(onClick = { details = !details }) { Text(utilityText("Images and attachments", "Изображения и файлы")) }
-            if (details) {
-            Text(utilityText("Images and attachments", "Изображения и файлы"), style = MaterialTheme.typography.titleMedium)
-
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            if (panel == NoteEditorPanel.ATTACHMENTS) {
                 NoteBinaryImportAction(utilityText("Add image or file", "Добавить изображение или файл"), NoteAttachments.MAX_FILE_BYTES,
                     enabled = !exit.requested && !attachmentBusy && attachments.size < NoteAttachments.MAX_ATTACHMENTS,
                     onImported = { name, bytes ->
@@ -714,15 +719,10 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                             } finally { bytes.fill(0); attachmentBusy = false }
                         }
                     }, onFailure = { attachmentFailed = true })
-                PublicNoteBinaryExportAction(notePackageExportFilename(title),
-                    "application/vnd.chur.note+json", enabled = !exit.requested && !attachmentBusy,
-                    label = utilityText("Export note package", "Экспортировать пакет заметки"), load = { onExportPackage(requireNotNull(currentDraftNote())) },
-                    onFailure = { attachmentFailed = true })
-            }
             }
             if (attachmentBusy) Text(utilityText("Updating attachments…", "Обновление вложений…"))
             if (attachmentFailed) Text(utilityText("The attachment operation failed. Your note is still here. Try again.", "Не удалось обновить вложения. Заметка сохранена. Повторите попытку."), color = colors.error)
-            attachments.forEach { attachment ->
+            if (panel == NoteEditorPanel.ATTACHMENTS) attachments.forEach { attachment ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(ChurSpacing.two)) {
                         Text(attachment.name, style = MaterialTheme.typography.titleSmall)
@@ -743,6 +743,8 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
         }
     }
 }
+
+private enum class NoteEditorPanel { MORE, ATTACHMENTS }
 
 /** A close request is completed only by the store's acknowledgement of every edited field. */
 internal class PublicNoteExitGuard {

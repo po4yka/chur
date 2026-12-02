@@ -205,6 +205,22 @@ impl MembershipState {
         })
     }
 
+    /// Revoked chains with signed nonzero cutoffs, in identifier order after the cursor.
+    pub fn retired_prefixes_after(
+        &self,
+        after: Option<Id>,
+    ) -> impl Iterator<Item = (&Id, u64, Commitment)> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        self.devices
+            .range((after.map_or(Unbounded, Excluded), Unbounded))
+            .filter_map(|(id, device)| match device.status {
+                DeviceStatus::Revoked { sequence, digest } if sequence > 0 => {
+                    Some((id, sequence, digest))
+                }
+                _ => None,
+            })
+    }
+
     /// Known device identity and status.
     #[must_use]
     pub fn device(&self, device_id: &Id) -> Option<&DeviceMembership> {

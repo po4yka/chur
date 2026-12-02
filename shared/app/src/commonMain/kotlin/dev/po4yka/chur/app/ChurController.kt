@@ -56,6 +56,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -135,6 +136,11 @@ class ChurController(
      * not wait behind it or see what it showed, `DECOY_VAULT.md` §6.
      */
     private val sessionSync = SupervisorJob(scope.coroutineContext[Job])
+    private val peerTransport = SupervisorJob(scope.coroutineContext[Job])
+    private val peerDraft = PeerInvitationDraft(scope)
+    val peerInvitation = peerDraft.value
+    private var peerPermissionVisit: PeerPermissionVisit? = null
+    private var peerInBackground = false
     private val _autoLock = MutableStateFlow(
         runCatching { autoLockSetting.read() }.getOrDefault(AutoLock.DEFAULT),
     )
@@ -245,7 +251,12 @@ class ChurController(
     private var hostBackground = false
     private val _guideObscured = MutableStateFlow(false)
     val guideObscured = _guideObscured.asStateFlow()
-    fun foreground() { hostBackground = false; _guideObscured.value = guideNavigationBusy }
+    fun foreground() {
+        peerInBackground = false
+        hostBackground = false
+        _guideObscured.value = guideNavigationBusy
+        peerPermissionVisit?.let { if (it.inactive.isCompleted) it.active.complete(Unit) }
+    }
     private val _publicInputEpoch = MutableStateFlow(0L)
     val publicInputEpoch = _publicInputEpoch.asStateFlow()
 
@@ -1341,6 +1352,9 @@ class ChurController(
      * Foreground peer connections end with the unlocked session, `IOS.md` §27.
      */
     fun enteredBackground() {
+        peerInBackground = true
+        // A document picker may retain the vault. Its lease never keeps a network transport open.
+        stopPeerSync()
         if (prompts == 0 && !promptHeldLock) return
         repeat(prompts) { endHostActivity() }
         prompts = 0
@@ -1355,6 +1369,7 @@ class ChurController(
 
     private fun prepareBackgroundLock(): Boolean {
         hostBackground = true
+        peerPermissionVisit?.inactive?.complete(Unit)
         _guideObscured.value = true
         _publicInputEpoch.value += 1
         contentIndexer.cancel()
@@ -1774,15 +1789,63 @@ class ChurController(
 
     // Foreground-only peer synchronization. Network state never enters durable storage.
     fun listenForPeer(address: String) = peerAction { it.listen(address) }
-    fun connectToPeer(invitation: String) = peerAction { it.connect(invitation) }
-    fun stopPeerSync() { sessionSync.cancelChildren() }
 
-    private fun peerAction(action: suspend (PeerSyncCoordinator) -> Unit) = guarded(copy = ::peerCopy, context = sessionSync) {
+    fun editPeerInvitation(input: String) {
+        if (!peerInBackground && repository.state.value is VaultState.Unlocked) peerDraft.edit(input)
+    }
+
+    fun connectToPeer() {
+        val invitation = peerDraft.current() ?: return
+        peerAction { engine ->
+            engine.connect(invitation) { open ->
+                val current = withContext(Dispatchers.Main) { peerDraft.current() == invitation }
+                if (!current) throw CancellationException("peer invitation expired")
+                if (localNetworkAlert) openIosPeerConnection(invitation, open) else open()
+            }
+            withContext(Dispatchers.Main) { if (peerInvitation.value.text == invitation) peerDraft.clear() }
+        }
+    }
+
+    fun stopPeerSync() {
+        peerDraft.clear()
+        peerTransport.cancelChildren()
+    }
+
+    private class PeerPermissionVisit {
+        val inactive = CompletableDeferred<Unit>()
+        val active = CompletableDeferred<Unit>()
+    }
+
+    /** BSD can refuse the first connect before iOS delivers its privacy alert. Retry only an
+     * unopened socket, once, after the corresponding inactive scene becomes active again. */
+    private suspend fun openIosPeerConnection(invitation: String, open: suspend () -> Unit) = withContext(Dispatchers.Main) {
+        val visit = PeerPermissionVisit()
+        val prompt = beginPrompt()
+        peerPermissionVisit = visit
+        try {
+            try {
+                withContext(Dispatchers.Default) { open() }
+            } catch (failure: ChurFailure) {
+                if (failure.status != ChurStatus.NETWORK_FAILURE) throw failure
+                // Allow the scene notification queued by this connect to arrive. An ordinary
+                // network failure with no alert returns to the card for an explicit retry.
+                if (withTimeoutOrNull(1_000L) { visit.inactive.await() } == null) throw failure
+                val remaining = peerDraft.remainingMillis()
+                if (remaining <= 0L || withTimeoutOrNull(remaining) { visit.active.await() } == null ||
+                    peerDraft.current() != invitation) throw failure
+                withContext(Dispatchers.Default) { open() }
+            }
+        } finally {
+            if (peerPermissionVisit === visit) peerPermissionVisit = null
+            endPrompt(prompt)
+        }
+    }
+
+    private fun peerAction(action: suspend (PeerSyncCoordinator) -> Unit) = guarded(copy = ::peerCopy, context = peerTransport) {
+        if (peerInBackground) return@guarded
         val engine = sync ?: return@guarded
         val generation = (repository.state.value as? VaultState.Unlocked)?.generation ?: return@guarded
-        val prompt = if (localNetworkAlert) beginPrompt() else null
-        try { withSyncCatalogRefresh(generation) { withContext(Dispatchers.Default) { action(engine) } } }
-        finally { prompt?.let(::endPrompt) }
+        withSyncCatalogRefresh(generation) { withContext(Dispatchers.Default) { action(engine) } }
     }
 
     internal suspend fun <T> withSyncCatalogRefresh(generation: Long, operation: suspend () -> T): T =
@@ -3308,6 +3371,7 @@ class ChurController(
 
     /** Clears the session's sync projection before any locked/public route can be observed. */
     private fun endSessionSync() {
+        stopPeerSync()
         sync?.endSession()
         sessionSync.cancelChildren()
     }

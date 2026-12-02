@@ -523,46 +523,55 @@ impl DurableOperationLog {
                 Ok(outcome)
             }
             Err(error) if error.status() == ChurStatus::SyncChainFork => {
-                let encoded = checkpoint.encode();
-                let device_id = checkpoint
-                    .heads()
-                    .iter()
-                    .map(|head| head.device_id())
-                    .find(|device_id| {
-                        // Earlier forks of other devices stay in the log, so only evidence that holds this checkpoint names the device that just conflicted.
-                        self.log
-                            .fork(device_id)
-                            .is_some_and(|evidence| evidence.conflicting_record() == encoded)
-                    })
-                    .ok_or_else(|| {
-                        Error::new(
-                            ChurStatus::InternalFailure,
-                            "the protocol reported a checkpoint fork without evidence",
-                        )
-                    })?;
-                let evidence = self.log.fork(device_id).ok_or_else(|| {
-                    Error::new(
-                        ChurStatus::InternalFailure,
-                        "the protocol reported a checkpoint fork without evidence",
-                    )
-                })?;
-                let fallback = if evidence.accepted_record().is_empty() {
-                    let floor = self.log.floor(device_id).ok_or_else(|| {
-                        Error::new(
-                            ChurStatus::InternalFailure,
-                            "checkpoint fork has no accepted floor",
-                        )
-                    })?;
-                    Some(checkpoint_for_floor(db, device_id, floor)?)
-                } else {
-                    None
-                };
-                persist_fork(db, device_id, evidence, fallback.as_deref())?;
-                self.forked_devices.insert(*device_id);
+                self.persist_checkpoint_conflict(db, checkpoint)?;
                 Err(error)
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn persist_checkpoint_conflict(
+        &mut self,
+        db: &mut CatalogDb,
+        checkpoint: &Checkpoint,
+    ) -> Result<()> {
+        let encoded = checkpoint.encode();
+        let device_id = checkpoint
+            .heads()
+            .iter()
+            .map(|head| head.device_id())
+            .find(|device_id| {
+                // Earlier forks of other devices stay in the log, so only evidence that holds this checkpoint names the device that just conflicted.
+                self.log
+                    .fork(device_id)
+                    .is_some_and(|evidence| evidence.conflicting_record() == encoded)
+            })
+            .ok_or_else(|| {
+                Error::new(
+                    ChurStatus::InternalFailure,
+                    "the protocol reported a checkpoint fork without evidence",
+                )
+            })?;
+        let evidence = self.log.fork(device_id).ok_or_else(|| {
+            Error::new(
+                ChurStatus::InternalFailure,
+                "the protocol reported a checkpoint fork without evidence",
+            )
+        })?;
+        let fallback = if evidence.accepted_record().is_empty() {
+            let floor = self.log.floor(device_id).ok_or_else(|| {
+                Error::new(
+                    ChurStatus::InternalFailure,
+                    "checkpoint fork has no accepted floor",
+                )
+            })?;
+            Some(checkpoint_for_floor(db, device_id, floor)?)
+        } else {
+            None
+        };
+        persist_fork(db, device_id, evidence, fallback.as_deref())?;
+        self.forked_devices.insert(*device_id);
+        Ok(())
     }
 
     /// Marks durable fork evidence as seen without unfreezing the chain.
@@ -626,6 +635,23 @@ pub struct ForkCounts {
     pub detected: u64,
     /// Chains in the `acknowledged` state: seen, and still frozen.
     pub acknowledged: u64,
+}
+
+/// Check an undelivered checkpoint for signed fork evidence. Trial floors
+/// stay in memory; only a conflict confirmed by the protocol is persisted.
+pub(crate) fn check_undelivered_checkpoint(
+    db: &mut CatalogDb,
+    membership: &MembershipState,
+    checkpoint: &Checkpoint,
+) -> Result<()> {
+    let mut trial = load(db, membership)?;
+    match trial.log.accept_checkpoint(checkpoint, membership) {
+        Err(error) if error.status() == ChurStatus::SyncChainFork => {
+            trial.persist_checkpoint_conflict(db, checkpoint)?;
+            Err(error)
+        }
+        result => result.map(|_| ()),
+    }
 }
 
 /// Counts the fork state `ROLLBACK_PROTECTION.md` §4 persists per device.

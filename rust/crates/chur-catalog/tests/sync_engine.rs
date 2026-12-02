@@ -12,6 +12,7 @@ use chur_catalog::{
 use chur_core::Id;
 use chur_crypto::{Key, Nonce, random};
 use chur_sync_protocol::KeyDomain;
+use chur_sync_protocol::checkpoint::{Checkpoint, CheckpointHead};
 use chur_sync_protocol::membership::{EnrollmentRecord, RevocationRecord};
 use chur_sync_protocol::operation::{DeviceSigningKey, Operation};
 use chur_sync_protocol::payload::{OperationPayload, PayloadBody};
@@ -79,6 +80,48 @@ fn unlocked_processing_removes_validated_records_and_reports_rejections() {
         Some(chur_core::ChurStatus::UnsupportedVersion)
     );
     assert_eq!(staging.len(10).expect("remaining"), 0);
+    sync_engine::confirm_peer_history(&mut db, &id(4), &checkpoint.encode())
+        .expect("delivered prefix");
+    assert_eq!(
+        sync_engine::confirm_peer_history(&mut db, &id(9), &checkpoint.encode())
+            .expect_err("checkpoint of another device")
+            .status(),
+        chur_core::ChurStatus::AuthenticationFailed
+    );
+    for (sequence, status) in [
+        (2, chur_core::ChurStatus::RecoveryRequired),
+        (1, chur_core::ChurStatus::SyncChainFork),
+    ] {
+        let unseen = Checkpoint::new(
+            vault_id,
+            id(4),
+            sequence,
+            membership.generation(),
+            *membership.commitment(),
+            vec![CheckpointHead::new(id(4), sequence, [0x55; 32])],
+            *checkpoint.collection_epoch_commitment(),
+            *checkpoint.catalog_state_commitment(),
+        )
+        .expect("checkpoint")
+        .sign(&signing_key);
+        assert_eq!(
+            sync_engine::confirm_peer_history(&mut db, &id(4), &unseen.encode())
+                .expect_err("missing signed prefix")
+                .status(),
+            status
+        );
+        assert_eq!(
+            sync_log::fork_counts(&db).expect("fork evidence").detected,
+            u64::from(status == chur_core::ChurStatus::SyncChainFork)
+        );
+        assert_eq!(
+            sync_log::load(&db, &membership)
+                .expect("durable log")
+                .floor(&id(4)),
+            log.floor(&id(4)),
+            "an unconfirmed peer checkpoint must not change the floor"
+        );
+    }
     std::fs::remove_dir_all(path).expect("cleanup");
 }
 

@@ -855,6 +855,18 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
         "committed ciphertext without a row activates on retry"
     );
     assert_eq!(
+        unsafe {
+            chur_sharing_download_offset(
+                recipient_session,
+                collection_id.as_bytes().as_ptr(),
+                shared_object_id.as_bytes().as_ptr(),
+                &mut offset,
+            )
+        },
+        chur_core::ChurStatus::NotFound.as_i32(),
+        "activation invalidates the cached range target"
+    );
+    assert_eq!(
         unsafe { chur_sharing_accept(recipient_session, bundle.as_ptr(), bundle.len() as u32,) },
         0
     );

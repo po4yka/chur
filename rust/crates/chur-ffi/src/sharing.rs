@@ -764,20 +764,13 @@ pub unsafe extern "C" fn chur_sharing_download_offset(
             ));
         };
         let mut session = registry::lock(session);
-        let vault_id = session.vault_id();
-        let root = session.root_secret()?.duplicate();
-        let object = chur_catalog::sharing_receive::pending_object_for_collection(
-            session.catalog()?,
-            &root,
-            vault_id,
-            collection_id,
-            object_id,
-        )?;
+        let target =
+            chur_catalog::sharing_receive::download_target(&mut session, collection_id, object_id)?;
         let expected = chur_media::sync_download::Expectation::new(
-            object.object_id,
-            object.stream_id,
-            object.container_length,
-            object.container_commitment,
+            object_id,
+            target.stream_id,
+            target.container_length,
+            target.container_commitment,
         )?;
         let offset = chur_media::sync_download::staged_offset(
             session.root_dir(),
@@ -826,20 +819,13 @@ pub unsafe extern "C" fn chur_sharing_download_append(
             ));
         };
         let mut session = registry::lock(session);
-        let vault_id = session.vault_id();
-        let root = session.root_secret()?.duplicate();
-        let object = chur_catalog::sharing_receive::pending_object_for_collection(
-            session.catalog()?,
-            &root,
-            vault_id,
-            collection_id,
-            object_id,
-        )?;
+        let target =
+            chur_catalog::sharing_receive::download_target(&mut session, collection_id, object_id)?;
         let expected = chur_media::sync_download::Expectation::new(
-            object.object_id,
-            object.stream_id,
-            object.container_length,
-            object.container_commitment,
+            object_id,
+            target.stream_id,
+            target.container_length,
+            target.container_commitment,
         )?;
         chur_media::sync_download::append_range(
             session.root_dir(),

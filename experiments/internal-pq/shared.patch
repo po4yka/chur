@@ -253,7 +253,7 @@ index 6fd954fe..1197474d 100644
              val written = IntArray(1)
              ChurFailure.check(call(session, input, bytes.size, output, written), "object key delivery")
              output.copyOut(written[0])
-@@ -455,16 +455,16 @@ object ChurVault {
+@@ -455,18 +455,18 @@ object ChurVault {
          pairingCall(session, input, ChurNative::peerCall, when (input.firstOrNull()?.toInt()) {
              1 -> 34
              5 -> 4 * 1024 * 1024 + 1
@@ -265,6 +265,8 @@ index 6fd954fe..1197474d 100644
 +            10 -> PAIRING_CREDENTIALS_CAPACITY
 +            11 -> OBJECT_GRANT_LENGTH
              12 -> 1024 * 1024
+             15 -> 1 + 32 * 24
+             16 -> 2
              else -> 1
          })
  
@@ -488,10 +490,9 @@ index 2ac65c13..7bf8de7b 100644
              val first = import(source.session, directory, original)
              val album = ChurVault.createAlbum(source.session, "From first device")
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
-index cfb4ae1f..77903e6e 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
-@@ -94,7 +94,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+@@ -98,7 +98,7 @@
          val port = response.number(2)
          val secret = response.take(32)
          response.end()
@@ -500,10 +501,10 @@ index cfb4ae1f..77903e6e 100644
          finally { secret.fill(0); encoded.fill(0) }
          awaitReady()
          hello()
-@@ -106,13 +106,17 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
-     }
-     /** Connects to a device invitation; both directions finish before success is reported. */
-     public suspend fun connect(invitation: String) = runPeer {
+@@ -113,13 +113,17 @@
+         invitation: String,
+         openConnection: suspend (suspend () -> Unit) -> Unit = { it() },
+     ) = runPeer {
 -        refresh()
 -        val parts = invitation.trim().split('#')
 +        val value = invitation.trim()
@@ -519,8 +520,8 @@ index cfb4ae1f..77903e6e 100644
 +        refresh()
          val secret = parts[1].unhex()
          val request = byteArrayOf(2) + record(endpoint[0].encodeToByteArray()) + number(port.toULong(), 2) + secret
-         try { io(request) } finally { secret.fill(0); request.fill(0) }
-@@ -230,12 +234,8 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+         try { openConnection { io(request) } } finally { secret.fill(0); request.fill(0) }
+@@ -254,12 +258,8 @@
                      }
                      "history" -> {
                          require(request.id.size == 16)
@@ -535,7 +536,7 @@ index cfb4ae1f..77903e6e 100644
                      }
                      "checkpoint" -> PeerMessage("checkpoint", bytes = checkpoint ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "request peer heads first"))
                      // Native issues the grant only to the authenticated peer device and serves
-@@ -268,22 +268,11 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+@@ -337,18 +337,9 @@
              val target = head.sequence.toULong()
              while (after < target) {
                  val response = request(PeerMessage("history", bytes = number(target, 8), id = head.device, offset = after.toString()))
@@ -549,38 +550,24 @@ index cfb4ae1f..77903e6e 100644
 -                    operation.copyInto(encoded, offset)
 -                    offset += operation.size
 -                }
--                vault.stage(vaultId, SyncRecordKind.OPERATION_PAGE, clock(), encoded)
-+                val page = decodeHistoryPage(response.history, after, target)
-+                vault.stage(vaultId, SyncRecordKind.OPERATION_PAGE, clock(), page.stagedBytes)
-                 checkReport(vault.process() ?: locked())
--                // This is only a bounded fetch position. Durable heads advance exclusively in Rust.
 -                val next = response.offset.toULong()
--                require(next > after && next <= target) { "peer history page did not advance" }
--                after = next
-+                // The fetch position is public metadata. Rust advances durable heads after signature verification.
-+                after = page.lastSequence
-             }
-         }
-         checkReport(vault.process() ?: locked())
-@@ -294,6 +283,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
-         val checkpointReport = vault.process() ?: locked()
-         checkReport(checkpointReport)
-         require(checkpointReport.pending == 0L) { "peer checkpoint has missing history" }
-+        io(byteArrayOf(13) + record(checkpoint))
-         if (pendingPairing != null) {
-             vault.finishDevicePairing(clock()) ?: locked()
-             pairing = null
-@@ -327,3 +317,5 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+-                require(next > after && next <= target && next - after == page.size.toULong())
++                val page = decodeHistoryPage(response.history, after, target)
++                val encoded = page.stagedBytes
++                val next = page.lastSequence
+                 val now = clock()
+                 require(now >= 0)
+                 val result = PeerBytes(io(byteArrayOf(16) + head.device + number(after, 8) + number(now.toULong(), 8) + record(encoded)))
+@@ -447,3 +438,5 @@
          if (report.rejected > 0) throw ChurFailure(ChurStatus.fromValue(report.firstRejection), "signed peer history was rejected")
      }
  }
 +
 +private const val INVITATION_PREFIX = "chur-p2p3/"
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
-index 006b97c7..449c4c03 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
-@@ -2,6 +2,7 @@ package dev.po4yka.chur.sync
+@@ -2,6 +2,7 @@
  
  import dev.po4yka.chur.ffi.ChurFailure
  import dev.po4yka.chur.core.model.ChurStatus
@@ -588,7 +575,7 @@ index 006b97c7..449c4c03 100644
  import kotlinx.serialization.Serializable
  
  @Serializable
-@@ -13,7 +14,7 @@ internal data class PeerMessage(
+@@ -13,7 +14,7 @@
      val bytes: ByteArray = byteArrayOf(),
      val id: ByteArray = byteArrayOf(),
      val offset: String = "0",
@@ -596,8 +583,8 @@ index 006b97c7..449c4c03 100644
 +    val history: String = "",
      val heads: List<PeerHead> = emptyList(),
      val failure: Int? = null,
- )
-@@ -40,3 +41,38 @@ internal fun String.unhex(): ByteArray {
+     val pendingChanges: Long = 0,
+@@ -42,3 +43,38 @@
      return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
  }
  internal fun locked(): Nothing = throw ChurFailure(ChurStatus.VAULT_LOCKED, "the peer vault locked")

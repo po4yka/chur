@@ -52,6 +52,44 @@ class PeerSyncHostTest {
             connect(left, right)
             assertEquals(2, ChurVault.query(source.session, ObjectQuery()).objects.size)
             assertEquals(2, ChurVault.query(target.session, ObjectQuery()).objects.size)
+            // The sender authenticates both sources before issuing its invitation. Move only
+            // the test containers offline until the next visit, like an unavailable local store.
+            val absent = (1..2).associate { index ->
+                val bytes = ByteArray(1200 + index) { index.toByte() }
+                import(source.session, directory, bytes).hex() to bytes
+            }
+            val files = ChurVault.sharedSourcePage(source.session, ChurVault.ownSyncCollections(source.session).single(), ByteArray(16))
+                .filter { it.objectId.hex() in absent }
+                .map { entry ->
+                    val name = entry.storeId.hex()
+                    source.root.walkTopDown().single { it.isFile && it.name == name.drop(2) && it.parentFile?.name == name.take(2) }
+                }
+            assertEquals(2, files.size)
+            val reverseBytes = "still reaches the other device".encodeToByteArray()
+            val reverse = import(target.session, directory, reverseBytes)
+            coroutineScope {
+                val listening = async(Dispatchers.IO) { left.listen("127.0.0.1") }
+                val invitation = withTimeout(10_000) { left.status.first { it.invitation != null }.invitation!! }
+                val held = files.mapIndexed { index, file ->
+                    File(directory, "offline-$index").also { Files.move(file.toPath(), it.toPath()) }
+                }
+                try {
+                    withTimeout(60_000) {
+                        withContext(Dispatchers.IO) { right.connect(invitation) }
+                        listening.await()
+                    }
+                    for (peer in listOf(left, right)) {
+                        assertEquals(PeerSyncPhase.PARTIAL, peer.status.value.phase)
+                        assertEquals(2L, peer.status.value.missingOriginals)
+                        assertEquals(0L, peer.status.value.pendingChanges)
+                    }
+                    assertContentEquals(reverseBytes, export(source.session, directory, reverse))
+                } finally {
+                    for ((stored, original) in held.zip(files)) Files.move(stored.toPath(), original.toPath())
+                }
+            }
+            connect(left, right)
+            for ((id, bytes) in absent) assertContentEquals(bytes, export(target.session, directory, id.unhex()))
             val revoked = left.pairedDevices().single { !it.current }
             left.revokePairedDevice(revoked.deviceId, revoked.fingerprint)
             supervisorScope {
@@ -87,6 +125,67 @@ class PeerSyncHostTest {
         } finally { source.close(); directory.deleteRecursively() }
     }
 
+    @Test
+    fun offline_device_receives_the_accepted_history_of_a_revoked_author_from_an_active_peer() = runBlocking {
+        val directory = Files.createTempDirectory("chur-peer-cutoff-").toFile()
+        val relay = NativeBoundary(File(directory, "relay"))
+        val author = NativeBoundary(File(directory, "author"))
+        val offline = NativeBoundary(File(directory, "offline"))
+        try {
+            relay.session = ChurVault.activateCreation(ChurVault.beginCreation(relay.runtime, PASSWORD.encodeToByteArray()))
+            ChurVault.sharingIdentity(relay.session)
+            val left = PeerSyncCoordinator { NOW }.apply { bind(relay) }
+            suspend fun exchange(peer: PeerSyncCoordinator, step: String) {
+                try {
+                    connect(left, peer)
+                } catch (failure: Exception) {
+                    throw AssertionError(step, failure)
+                }
+            }
+            suspend fun enroll(device: NativeBoundary): PeerSyncCoordinator {
+                val backup = File(directory, "pair.backup")
+                RandomAccessFile(backup, "rw").use {
+                    it.setLength(0)
+                    terminal(ChurVault.beginBackup(relay.session, descriptor(it)))
+                }
+                RandomAccessFile(backup, "r").use {
+                    terminal(ChurVault.beginRestore(device.runtime, descriptor(it), PASSWORD.encodeToByteArray()))
+                }
+                device.session = ChurVault.unlockWithPassword(device.runtime, PASSWORD.encodeToByteArray())
+                val peer = PeerSyncCoordinator { NOW }.apply { bind(device) }
+                val request = peer.prepareDevicePairing().request
+                peer.acceptPairingApproval(left.approveDevicePairing(request, left.inspectDevicePairing(request).fingerprint))
+                exchange(peer, "initial pairing of ${device.root.name}")
+                return peer
+            }
+            val writer = enroll(author)
+            val reader = enroll(offline)
+            // The writer knows the relay's key, but has not seen the offline device enroll.
+            // The relay's next operation genuinely observes that device's signed first operation.
+            val relayAlbum = ChurVault.createAlbum(relay.session, "After enrollment")
+            val album = ChurVault.createAlbum(author.session, "Before revocation")
+            exchange(writer, "accept the author’s history on the relay")
+            assertTrue(author.deferredPeerPage, "leave the signed suffix at the source until its observed device enrolls")
+            assertEquals("After enrollment", ChurVault.albums(author.session).single { it.albumId.contentEquals(relayAlbum) }.name)
+            assertEquals("Before revocation", ChurVault.albums(relay.session).single { it.albumId.contentEquals(album) }.name)
+            assertTrue(ChurVault.albums(offline.session).isEmpty())
+            val authorId = ChurVault.sharingIdentity(author.session).deviceId
+            val member = left.pairedDevices().single { it.deviceId.contentEquals(authorId) }
+            left.revokePairedDevice(member.deviceId, member.fingerprint)
+            exchange(reader, "fetch the retired author’s history while reconnecting")
+            val received = ChurVault.albums(offline.session).single { it.albumId.contentEquals(album) }
+            assertContentEquals(album, received.albumId)
+            assertEquals("Before revocation", received.name)
+            exchange(reader, "reconnect after the retired prefix was accepted")
+            assertEquals(2, ChurVault.albums(offline.session).size)
+        } finally {
+            offline.close()
+            author.close()
+            relay.close()
+            directory.deleteRecursively()
+        }
+    }
+
     private suspend fun connect(left: PeerSyncCoordinator, right: PeerSyncCoordinator) = coroutineScope {
         withTimeout(60_000) {
             val listening = async(Dispatchers.IO) { left.listen("127.0.0.1") }
@@ -115,7 +214,21 @@ class PeerSyncHostTest {
     private class NativeBoundary(val root: File) : SyncVaultBoundary, AutoCloseable {
         var runtime = ChurVault.openRuntime(root.apply { mkdirs() }.absolutePath)
         var session = 0L
-        override suspend fun peerCall(input: ByteArray) = ChurVault.peerCall(session, input)
+        var deferredPeerPage = false
+        override suspend fun peerCall(input: ByteArray): ByteArray {
+            val output = ChurVault.peerCall(session, input)
+            if (input[0] == 16.toByte()) {
+                // Command, issuer, preceding sequence, timestamp, and page byte length.
+                val records = java.nio.ByteBuffer.wrap(input).apply { position(1 + 16 + 8 + 8 + 4) }
+                val staged = java.nio.ByteBuffer.wrap(output).short.toInt()
+                repeat(staged) {
+                    val length = records.int
+                    records.position(records.position() + length)
+                }
+                if (records.hasRemaining()) deferredPeerPage = true
+            }
+            return output
+        }
         override suspend fun identity(): SharingIdentity? = try { ChurVault.sharingIdentity(session) } catch (failure: ChurFailure) {
             if (failure.status == ChurStatus.RECOVERY_REQUIRED) null else throw failure
         }

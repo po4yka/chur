@@ -16,6 +16,8 @@ internal data class PeerMessage(
     val records: List<ByteArray> = emptyList(),
     val heads: List<PeerHead> = emptyList(),
     val failure: Int? = null,
+    val pendingChanges: Long = 0,
+    val missingOriginals: Long = 0,
 )
 
 internal class PeerBytes(private val bytes: ByteArray) {

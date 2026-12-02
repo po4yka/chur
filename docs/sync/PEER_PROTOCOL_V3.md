@@ -60,10 +60,15 @@ a full page.
 A receiver stages a history page only after it checks the count, byte bound,
 contiguous sequence numbers, and canonical record versions. While unlocked,
 it verifies operation signatures and replays dependencies before accepting
-the advertised heads. It processes the signed peer checkpoint for rollback
-evidence and checks its issuer against the authenticated device. Each signed
+the advertised heads. It requests retired author history in bounded pages and
+checks each nonzero signed revocation cutoff against the local operation digest.
+Before applying the signed peer checkpoint as rollback evidence, it checks the
+issuer against the authenticated device. Each signed
 head at or below its revocation cutoff must match a locally accepted operation
-digest before the device reports that the transfer is complete.
+digest before the device reports that the transfer is complete. The devices
+complete the reverse exchange when an original is unavailable or a private
+change awaits a dependency. They report the outstanding work as a partial
+result.
 
 ## Independent vector
 

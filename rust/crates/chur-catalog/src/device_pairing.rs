@@ -765,27 +765,7 @@ pub fn finalize(db: &mut CatalogDb, root: &Key, vault: Id, now_ms: u64) -> Resul
         AuthenticationFailed,
         "downloaded pairing enrollment differs"
     );
-    for head in checkpoint.heads() {
-        // Delivery never returns an operation above a revocation cutoff, and its head creates no floor.
-        if sync_log::above_revocation_cutoff(&membership, head.device_id(), head.device_sequence())
-        {
-            continue;
-        }
-        let record = sync_log::record_at(db, head.device_id(), head.device_sequence())?
-            .ok_or_else(|| {
-                Error::new(
-                    ChurStatus::RecoveryRequired,
-                    "pairing checkpoint prefix is incomplete",
-                )
-            })?;
-        ensure!(
-            Operation::decode(&record)?.digest() == *head.operation_digest(),
-            SyncHeadRollback,
-            "pairing checkpoint prefix differs"
-        );
-    }
-    // The downloaded log has validated every stored checkpoint. Keep a newer
-    // source checkpoint instead of replacing its floor evidence with approval.
+    crate::sync_engine::require_checkpoint_prefixes(db, &membership, &checkpoint)?;
     let existing: Option<Vec<u8>> = db
         .connection()
         .query_row(

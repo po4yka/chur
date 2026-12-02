@@ -253,6 +253,53 @@ fn recipient_context(
     Ok((state, keys, selector))
 }
 
+/// Signed ciphertext bounds for one object in the unlocked catalog. The cache
+/// holds no plaintext metadata, key material, or authority beyond its generation.
+#[derive(Clone, Copy)]
+pub struct DownloadTarget {
+    generation: u64,
+    collection_id: Id,
+    object_id: Id,
+    /// Original stream identifier from the signed commit.
+    pub stream_id: Id,
+    /// Exact encoded container length.
+    pub container_length: u64,
+    /// Signed final chunk commitment.
+    pub container_commitment: [u8; 32],
+}
+
+/// Reuses the verified target for successive ranges until the catalog changes.
+/// Activation separately resolves the full object and verifies the staged bytes.
+pub fn download_target(
+    session: &mut crate::vault::Session,
+    collection_id: Id,
+    object_id: Id,
+) -> Result<DownloadTarget> {
+    let db = session.catalog_ref()?;
+    let generation = crate::schema::generation(db)?;
+    if let Some(target) = db.download_target
+        && target.generation == generation
+        && target.collection_id == collection_id
+        && target.object_id == object_id
+    {
+        return Ok(target);
+    }
+    let vault = session.vault_id();
+    let root = session.root_secret()?.duplicate();
+    let db = session.catalog()?;
+    let object = pending_object_for_collection(db, &root, vault, collection_id, object_id)?;
+    let target = DownloadTarget {
+        generation,
+        collection_id,
+        object_id,
+        stream_id: object.stream_id,
+        container_length: object.container_length,
+        container_commitment: object.container_commitment,
+    };
+    db.download_target = Some(target);
+    Ok(target)
+}
+
 /// Resolves one authenticated object without requiring a transport page cursor.
 pub fn pending_object_for_collection(
     db: &mut CatalogDb,

@@ -10,7 +10,8 @@ use chur_media::peer_transport::{FRAME_MAX, Peer};
 /// Operates one ephemeral connection owned by an unlocked vault session.
 /// Commands: listen=1, connect=2, poll=3, send=4, receive=5, close=6, flush=7,
 /// signed device history=8, authenticated device=9, pairing evidence=10,
-/// object key for the peer=11, and object ciphertext range=12.
+/// object key for the peer=11, object ciphertext range=12, confirm delivered history=13,
+/// complete frame ready=14, paged historical cursors=15, and stage an enrolled prefix=16.
 /// Frames, history, keys, and ciphertext move only after the peer proved its
 /// enrolled device key, and each such command checks the current membership again.
 /// Nothing is persisted by the transport.
@@ -38,7 +39,9 @@ pub unsafe extern "C" fn chur_peer_call(
             capacity
                 >= match input.first() {
                     Some(1) => 34,
-                    Some(3 | 7) => 1,
+                    Some(3 | 7 | 14) => 1,
+                    Some(15) => 1 + 32 * 24,
+                    Some(16) => 2,
                     Some(5) => FRAME_MAX + 1,
                     Some(8) => FRAME_MAX / 8,
                     Some(9) if input.len() == 1 => 16,
@@ -95,6 +98,15 @@ fn dispatch(
 ) -> Result<Vec<u8>> {
     let mut reader = Reader::new(input, ChurStatus::InvalidInput);
     let command = reader.u8()?;
+    // poll, receive, flush and frame-ready can all write the queued frame.
+    // Empty polling does not need to reload the membership.
+    if matches!(command, 3 | 5 | 7 | 14)
+        && state
+            .as_ref()
+            .is_some_and(|peer| peer.remote_device().is_some() && peer.has_pending_output())
+    {
+        authenticated(session, state)?;
+    }
     let mut writer = Writer::new();
     match command {
         1 => {
@@ -177,6 +189,85 @@ fn dispatch(
             reader.finish()?;
             *state = None;
         }
+        14 => {
+            reader.finish()?;
+            let peer = state
+                .as_mut()
+                .ok_or_else(|| Error::new(ChurStatus::NotFound, "no peer connection"))?;
+            writer.u8(u8::from(peer.frame_ready()?));
+        }
+        16 => {
+            authenticated(session, state)?;
+            let device = reader.id()?;
+            let after = reader.u64()?;
+            let now = reader.u64()?;
+            let data = reader.variable(FRAME_MAX as u32)?;
+            reader.finish()?;
+            writer.u16(stage_enrolled_prefix(session, device, after, now, data)?);
+        }
+        15 => {
+            authenticated(session, state)?;
+            let db = session.catalog_ref()?;
+            let membership = chur_catalog::sync_membership::load(db)?.ok_or_else(|| {
+                Error::new(ChurStatus::RecoveryRequired, "peer membership is absent")
+            })?;
+            let mode = reader.u8()?;
+            match mode {
+                0 | 2 => {
+                    let after = if input.len() == 2 {
+                        None
+                    } else {
+                        Some(reader.id()?)
+                    };
+                    reader.finish()?;
+                    let page: Vec<_> = membership.retired_prefixes_after(after).take(32).collect();
+                    writer.u8(page.len() as u8);
+                    for (device, cutoff, digest) in page {
+                        if mode == 2 {
+                            let record = chur_catalog::sync_log::record_at(db, device, cutoff)?
+                                .ok_or_else(|| {
+                                    Error::new(
+                                        ChurStatus::RecoveryRequired,
+                                        "retired peer prefix is incomplete",
+                                    )
+                                })?;
+                            let operation =
+                                chur_sync_protocol::operation::Operation::decode(&record)?;
+                            ensure!(
+                                operation.device_id() == device
+                                    && operation.device_sequence() == cutoff
+                                    && operation.digest() == digest,
+                                AuthenticationFailed,
+                                "retired peer prefix differs from its signed cutoff"
+                            );
+                        }
+                        writer.id(device).u64(cutoff);
+                    }
+                }
+                1 => {
+                    let log = chur_catalog::sync_log::load(db, &membership)?;
+                    let count = reader.u8()?;
+                    ensure!(
+                        count <= 32,
+                        ResourceLimitExceeded,
+                        "too many requested peer heads"
+                    );
+                    for _ in 0..count {
+                        let device = reader.id()?;
+                        writer
+                            .u8(u8::from(membership.device(&device).is_some()))
+                            .u64(log.head(&device).map_or(0, |h| h.0));
+                    }
+                    reader.finish()?;
+                }
+                _ => {
+                    return Err(Error::new(
+                        ChurStatus::InvalidInput,
+                        "unknown peer head query",
+                    ));
+                }
+            }
+        }
         8 => {
             let device = reader.id()?;
             let after = reader.u64()?;
@@ -189,8 +280,20 @@ fn dispatch(
                 InvalidInput,
                 "peer history range is invalid"
             );
-            let records =
-                chur_catalog::sync_log::records_after(session.catalog_ref()?, &device, after)?;
+            let db = session.catalog_ref()?;
+            let membership = chur_catalog::sync_membership::load(db)?.ok_or_else(|| {
+                Error::new(ChurStatus::RecoveryRequired, "peer membership is absent")
+            })?;
+            let member = membership
+                .device(&device)
+                .ok_or_else(|| Error::new(ChurStatus::NotFound, "peer history device is absent"))?;
+            let until = match member.status() {
+                chur_sync_protocol::state::DeviceStatus::Revoked { sequence, .. } => {
+                    until.min(sequence)
+                }
+                chur_sync_protocol::state::DeviceStatus::Active => until,
+            };
+            let records = chur_catalog::sync_log::records_after(db, &device, after)?;
             let mut size = 4;
             let mut page = Vec::new();
             for record in records {
@@ -290,9 +393,73 @@ fn dispatch(
                 session, &object, offset, max_bytes,
             )?);
         }
+        13 => {
+            let bytes = reader.variable(FRAME_MAX as u32)?;
+            reader.finish()?;
+            let device = authenticated(session, state)?;
+            chur_catalog::sync_engine::confirm_peer_history(session.catalog()?, &device, bytes)?;
+        }
         _ => return Err(Error::new(ChurStatus::InvalidInput, "unknown peer command")),
     }
     Ok(writer.finish())
+}
+
+/// Leave a still-unenrolled observation at the source. Its issuer may be authenticated,
+/// but the observation cannot enter this peer's durable pending queue before enrollment.
+fn stage_enrolled_prefix(
+    session: &chur_catalog::vault::Session,
+    device: chur_core::Id,
+    after: u64,
+    now_ms: u64,
+    data: &[u8],
+) -> Result<u16> {
+    use chur_catalog::sync_engine::{StagedKind, stage_inbound_records};
+    use chur_sync_protocol::operation::Operation;
+    let membership = chur_catalog::sync_membership::load(session.catalog_ref()?)?
+        .ok_or_else(|| Error::new(ChurStatus::RecoveryRequired, "peer membership is absent"))?;
+    let issuer = membership.device(&device).ok_or_else(|| {
+        Error::new(
+            ChurStatus::AuthenticationFailed,
+            "peer history author is not enrolled",
+        )
+    })?;
+    let records = crate::sync::operation_page(data)?;
+    let mut count = 0u16;
+    for record in &records {
+        let op = Operation::decode(record)?;
+        ensure!(
+            op.vault_id() == &session.vault_id()
+                && op.device_id() == &device
+                && after.checked_add(u64::from(count) + 1) == Some(op.device_sequence()),
+            AuthenticationFailed,
+            "peer history does not match its requested chain"
+        );
+        if op
+            .observed_heads()
+            .iter()
+            .any(|head| membership.device(head.device_id()).is_none())
+        {
+            ensure!(
+                issuer
+                    .signing_public_keys()
+                    .any(|key| op.verify_signature(key).is_ok()),
+                AuthenticationFailed,
+                "peer history signature is invalid"
+            );
+            break;
+        }
+        count += 1;
+    }
+    if count > 0 {
+        stage_inbound_records(
+            session.root_dir(),
+            session.vault_id(),
+            StagedKind::Operation,
+            now_ms,
+            records.into_iter().take(usize::from(count)),
+        )?;
+    }
+    Ok(count)
 }
 
 fn credential(
@@ -417,7 +584,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(&*received, b"after");
-        // A device revoked during the session fails authentication and closes it.
+        // A frame queued before revocation must never reach the socket afterward.
+        let mut queued = Writer::new();
+        queued.u8(4).variable(b"queued before revoke").unwrap();
+        call(&mut source, &mut state, &queued.finish()).unwrap();
         device_pairing::prepare_revoke(
             source.catalog().unwrap(),
             &secret,
@@ -426,8 +596,14 @@ mod tests {
             NOW + 3,
         )
         .unwrap();
-        let error = call(&mut source, &mut state, &range_request(&absent)).unwrap_err();
+        let error = call(&mut source, &mut state, &[7]).unwrap_err();
         assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Ok(received) = connector.receive() {
+            assert!(received.is_none(), "revoked peer received a queued frame");
+            assert!(Instant::now() < deadline, "revoked connection stayed open");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert!(
             state.is_none(),
             "an authentication failure must close the peer"

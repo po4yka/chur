@@ -458,6 +458,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val notice by controller.notice.collectAsState()
     val operation by controller.activeOperation.collectAsState()
     val syncStatus by controller.syncStatus.collectAsState()
+    val peerInvitation by controller.peerInvitation.collectAsState()
     val focusManager = LocalFocusManager.current
     val vaultDevicePairing by controller.devicePairing.collectAsState()
     val pairingFiles = rememberPairingFiles(controller)
@@ -1167,6 +1168,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         appLockEnabled = appLockEnabled,
         autoLock = autoLock,
         sync = syncStatus,
+        peerInvitation = peerInvitation,
         devicePairing = vaultDevicePairing,
     )
     // Callbacks can outlive this rendered selection until Compose publishes
@@ -1333,6 +1335,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         onAddDeviceSlot = controller::enrollAppleDeviceSlot,
         onToggleDeviceSlotPolicy = controller::toggleDeviceSlotPolicy,
         onListenPeer = controller::listenForPeer,
+        onEditPeerInvitation = controller::editPeerInvitation,
         onConnectPeer = controller::connectToPeer,
         onStopPeer = controller::stopPeerSync,
         onPrepareDevicePairing = { controller.prepareDevicePairing() },

@@ -25,6 +25,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
@@ -93,6 +94,7 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
     private var materials: UbershaderProvider? = null
     private var asset: FilamentAsset? = null
     private var loading = false
+    private var fillLight: IndirectLight? = null
     private var light = 0
     private var eyes = intArrayOf()
     private var tails = intArrayOf()
@@ -101,15 +103,12 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
     private var state = SpiritRenderState()
     private var clipTime = 0f
     private var animationIndex = emptyMap<String, Int>()
-    private var poseInstances = intArrayOf()
+    private var poseEntities = intArrayOf()
     private var restPose = emptyArray<FloatArray>()
     private var authoredPose = emptyArray<FloatArray>()
     private var transitionPose: Array<FloatArray>? = null
     private var authoredReady = false
     private var tailPoseIndex = intArrayOf()
-    private var tailInstances = intArrayOf()
-    private var eyeInstances = intArrayOf()
-    private var rootInstance = 0
     private val leanTransform = FloatArray(16)
     private val tailScratch = FloatArray(16)
     private var transitionTime = 0f
@@ -183,11 +182,15 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         r.clearOptions = Renderer.ClearOptions().apply { clear = true; clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0) }
         val s = e.createScene().also { scene = it }
         val c = e.createCamera(EntityManager.get().create()).also { camera = it }
-        c.setExposure(16f, 1f / 125f, 100f)
+        c.setExposure(4f, 1f / 125f, 100f)
         c.lookAt(0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
         val v = e.createView().also { view = it }
         v.scene = s; v.camera = c; v.blendMode = View.BlendMode.TRANSLUCENT
-        v.isPostProcessingEnabled = false
+        // Tone mapping converts the charcoal material from linear light to display color.
+        val fill = IndirectLight.Builder().irradiance(1, floatArrayOf(1f, 1f, 1f))
+            .intensity(45_000f).build(e)
+        fillLight = fill
+        s.indirectLight = fill
         light = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.SUN).color(1f, .96f, .9f).intensity(100_000f)
             .direction(-.4f, -.6f, -1f).castShadows(false).build(e, light)
@@ -202,7 +205,7 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         loading = true
         eyes = a.entities.filter { a.getName(it) == "Spirit_Eye_L" || a.getName(it) == "Spirit_Eye_R" }.toIntArray()
         check(eyes.size == 2) { "Eye contract mismatch" }
-        eyeInstances = IntArray(2) { e.renderableManager.getInstance(eyes[it]) }
+        val eyeInstances = eyes.map { e.renderableManager.getInstance(it) }
         check(eyeInstances.all { it != 0 && e.renderableManager.getMorphTargetCount(it) == 11 }) { "Eye contract mismatch" }
         check(eyes.all { a.getMorphTargetNames(it).toList() == apertureNames }) { "Eye morph contract mismatch" }
         val animator = a.instance.animator
@@ -211,15 +214,13 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         tails = spiritTailJoints.map { joint -> a.entities.firstOrNull { a.getName(it) == joint.name } ?: 0 }.toIntArray()
         check(tails.none { it == 0 }) { "Tail contract mismatch" }
         val tm = e.transformManager
-        val poseEntities = a.entities.filter { it != a.root && tm.getInstance(it) != 0 }
-        poseInstances = IntArray(poseEntities.size) { tm.getInstance(poseEntities[it]) }
-        restPose = Array(poseEntities.size) { tm.getTransform(poseInstances[it], null) }
+        // Filament can reorder transform components between frames. Keep entity IDs for each pose.
+        poseEntities = a.entities.filter { it != a.root && tm.getInstance(it) != 0 }.toIntArray()
+        restPose = Array(poseEntities.size) { tm.getTransform(tm.getInstance(poseEntities[it]), null) }
         authoredPose = Array(poseEntities.size) { FloatArray(16) }
         authoredReady = false; transitionPose = null
         tailPoseIndex = IntArray(tails.size) { poseEntities.indexOf(tails[it]) }
         check(tailPoseIndex.none { it < 0 }) { "Tail contract mismatch" }
-        tailInstances = IntArray(tails.size) { tm.getInstance(tails[it]) }
-        rootInstance = tm.getInstance(a.root)
         // The small animated mesh must not be culled by imported bind-pose bounds.
         for (entity in a.entities) {
             val renderable = e.renderableManager.getInstance(entity)
@@ -314,7 +315,7 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         // Export optimizes constant channels out of some clips. Restore rest first,
         // otherwise an interrupted tap can leave MotionRoot rotated during a hold.
         val tm = e.transformManager
-        for (i in poseInstances.indices) tm.setTransform(poseInstances[i], restPose[i])
+        for (i in poseEntities.indices) tm.setTransform(tm.getInstance(poseEntities[i]), restPose[i])
         val sample = sampleSpiritClip(state.clip, clipTime, state.reducedMotion)
         val index = animationIndex[sample.name]
         if (index != null) animator.applyAnimation(index, sample.seconds)
@@ -322,36 +323,37 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         // This avoids a snap when a fast drag-release interrupts an earlier transition.
         val alpha = (transitionTime / .12f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         val previousPose = transitionPose
-        for (i in poseInstances.indices) {
+        for (i in poseEntities.indices) {
+            val instance = tm.getInstance(poseEntities[i])
             val buffer = authoredPose[i]
-            tm.getTransform(poseInstances[i], buffer)
+            tm.getTransform(instance, buffer)
             val previous = previousPose?.get(i)
             if (previous != null && alpha < 1f && !state.reducedMotion) {
                 val blended = blendSpiritPose(previous, buffer, alpha)
                 if (blended !== buffer) System.arraycopy(blended, 0, buffer, 0, 16)
             }
-            tm.setTransform(poseInstances[i], buffer)
+            tm.setTransform(instance, buffer)
         }
         authoredReady = true
         if (alpha >= 1f) transitionPose = null
         val motionSignal = if (state.reducedMotion || motionInputAge > .08f) 0f else state.dragX
         lean += ((-motionSignal * 12f) - lean) * (1f - exp(-dt * 12f))
         Matrix.setIdentityM(leanTransform, 0); Matrix.rotateM(leanTransform, 0, lean, 0f, 0f, 1f)
-        tm.setTransform(rootInstance, leanTransform)
+        tm.setTransform(tm.getInstance(a.root), leanTransform)
         // Eye overrides happen AFTER clip evaluation. No TRS crossfade can corrupt aperture weights.
         val targetAperture = SpiritEyes.aperture(sample, state.reducedMotion)
         displayedAperture = if (state.reducedMotion) targetAperture else
             transitionAperture * (1f - alpha) + targetAperture * alpha
         val weights = SpiritEyes.weights(displayedAperture)
-        for (instance in eyeInstances) e.renderableManager.setMorphWeights(instance, weights, 0)
+        for (eye in eyes) e.renderableManager.setMorphWeights(e.renderableManager.getInstance(eye), weights, 0)
         tailSignals = advanceSpiritTail(tailSignals, -motionSignal, dt, state.reducedMotion)
-        for (i in tailInstances.indices) {
+        for (i in tails.indices) {
             val joint = spiritTailJoints[i]
             val pose = tailScratch
             System.arraycopy(authoredPose[tailPoseIndex[i]], 0, pose, 0, 16)
             Matrix.rotateM(pose, 0, tailSignals[i] * joint.maxRadians * (180f / Math.PI.toFloat()),
                 joint.axis[0], joint.axis[1], joint.axis[2])
-            tm.setTransform(tailInstances[i], pose)
+            tm.setTransform(tm.getInstance(tails[i]), pose)
         }
         animator.updateBoneMatrices()
         val swap = swapChain
@@ -369,8 +371,8 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         helper?.detach(); helper = null
         if (loading) { resources?.asyncCancelLoad(); loading = false }
         asset?.let { scene?.removeEntities(it.entities); loader?.destroyAsset(it) }; asset = null
-        animationIndex = emptyMap(); poseInstances = intArrayOf(); restPose = emptyArray(); authoredPose = emptyArray(); transitionPose = null; authoredReady = false
-        tailPoseIndex = intArrayOf(); tailInstances = intArrayOf(); eyeInstances = intArrayOf(); rootInstance = 0
+        animationIndex = emptyMap(); poseEntities = intArrayOf(); restPose = emptyArray(); authoredPose = emptyArray(); transitionPose = null; authoredReady = false
+        tailPoseIndex = intArrayOf(); tails = intArrayOf(); eyes = intArrayOf()
         resources?.destroy(); resources = null
         loader?.destroy(); loader = null
         materials?.destroyMaterials(); materials?.destroy(); materials = null
@@ -383,6 +385,7 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         camera = null
         view?.let { e.destroyView(it) }; view = null
         scene?.let { e.destroyScene(it) }; scene = null
+        fillLight?.let { e.destroyIndirectLight(it) }; fillLight = null
         renderer?.let { e.destroyRenderer(it) }; renderer = null
         e.destroy(); engine = null
     }

@@ -71,6 +71,7 @@ class PublicShellPresentationTest {
             SystemClock.sleep(1100)
             val foregroundFrames = frames.get() - start
             assertTrue("30 fps cap: $foregroundFrames frames in 1.1 seconds", foregroundFrames in 1..34)
+            f.assertPetEyesVisible()
             val memory = mutableListOf(android.os.Debug.getPss())
             repeat(6) {
                 f.main { shown.value = false }
@@ -572,6 +573,26 @@ class PublicShellPresentationTest {
                     count.incrementAndGet()
                 }
             }
+        }
+        fun assertPetEyesVisible() {
+            assertTrue("Both open eyes must be visible on the native face", await {
+                var frame: android.graphics.Bitmap? = null
+                main { frame = textures().singleOrNull()?.getBitmap(100, 100) }
+                val bitmap = frame ?: return@await false
+                try {
+                    // The front view has two separate eye regions. The texture excludes the poster and app UI.
+                    hasIvory(bitmap, 31..38, 39..50) && hasIvory(bitmap, 40..49, 45..56)
+                } finally { bitmap.recycle() }
+            })
+        }
+        private fun hasIvory(bitmap: android.graphics.Bitmap, xRange: IntRange, yRange: IntRange): Boolean {
+            var count = 0
+            for (y in yRange) for (x in xRange) {
+                val pixel = bitmap.getPixel(x, y)
+                if (android.graphics.Color.alpha(pixel) > 200 && android.graphics.Color.red(pixel) > 180 &&
+                    android.graphics.Color.green(pixel) > 180 && android.graphics.Color.blue(pixel) > 150) count++
+            }
+            return count >= 3
         }
         fun assertPetVisible() {
             assertTrue("Pet must be visible in the composed screen, including its native surface", await {

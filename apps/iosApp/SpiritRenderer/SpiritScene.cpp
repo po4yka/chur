@@ -124,12 +124,15 @@ SpiritScene::SpiritScene(void* metalLayer, const uint8_t* glb, size_t bytes) : i
     s.cameraEntity = utils::EntityManager::get().create();
     s.camera = s.engine->createCamera(s.cameraEntity);
     s.camera->lookAt({0, 0, 4}, {0, 0, 0}, {0, 1, 0});
-    s.camera->setExposure(16.f, 1.f / 125.f, 100.f);
+    s.camera->setExposure(4.f, 1.f / 125.f, 100.f);
     s.view->setScene(s.scene);
     s.view->setCamera(s.camera);
     s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
     s.view->setShadowingEnabled(false);
-    s.view->setPostProcessingEnabled(false);
+    // Keep tone mapping enabled for the charcoal material and the transparent stage.
+    const float3 ambient{1.f, 1.f, 1.f};
+    s.indirect = IndirectLight::Builder().irradiance(1, &ambient).intensity(45000.f).build(*s.engine);
+    s.scene->setIndirectLight(s.indirect);
     Renderer::ClearOptions clear;
     clear.clear = true; clear.discard = true; clear.clearColor = {0, 0, 0, 0};
     s.renderer->setClearOptions(clear);

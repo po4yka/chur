@@ -49,12 +49,21 @@ class CalculatorStateTest {
     fun percent_is_relative_for_addition_and_subtraction_and_a_fraction_for_multiplication() {
         val plus = type("10", type("200").press(CalculatorKey.ADD)).press(CalculatorKey.PERCENT)
         assertEquals("20", plus.display)
+        assertEquals("200 + 10%", assertNotNull(CalculatorState.restore(plus.save())).calculationExpression)
+        assertEquals("220 + 20", plus.press(CalculatorKey.EQUALS).calculationExpression)
+        assertEquals("240", plus.press(CalculatorKey.EQUALS).press(CalculatorKey.EQUALS).display)
+        assertEquals("200 + 7", type("7", plus).calculationExpression)
+        assertEquals("200 + -10%", plus.press(CalculatorKey.SIGN).calculationExpression)
         assertEquals("220", plus.press(CalculatorKey.EQUALS).display)
         val minus = type("10", type("200").press(CalculatorKey.SUBTRACT)).press(CalculatorKey.PERCENT)
         assertEquals("180", minus.press(CalculatorKey.EQUALS).display)
         val product = type("10", type("200").press(CalculatorKey.MULTIPLY)).press(CalculatorKey.PERCENT)
         assertEquals("20", product.press(CalculatorKey.EQUALS).display)
-        assertEquals("0.5", type("50").press(CalculatorKey.PERCENT).display)
+        val half = type("50").press(CalculatorKey.PERCENT)
+        assertEquals("0.5", half.display)
+        assertEquals("50%", half.calculationExpression)
+        assertNull(half.press(CalculatorKey.EQUALS).calculationExpression)
+        assertEquals("50% × 2", type("2", half.press(CalculatorKey.MULTIPLY)).calculationExpression)
     }
 
     @Test

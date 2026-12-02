@@ -16,6 +16,8 @@ data class CalculatorState private constructor(
     private val freshInput: Boolean,
     private val repeatOperation: CalculatorKey?,
     private val repeatOperand: String?,
+    private val percentEntry: String? = null,
+    private val storedPercentEntry: String? = null,
 ) {
     constructor() : this("0", null, null, null, false, false, null, null)
 
@@ -23,12 +25,13 @@ data class CalculatorState private constructor(
         get() = if (stored != null && operation != null) "$stored ${operation.symbol}" else ""
 
     fun replaceOperand(text: String): CalculatorState? =
-        fromNumber(text)?.copy(stored = stored, operation = operation)
+        fromNumber(text)?.copy(stored = stored, operation = operation, storedPercentEntry = storedPercentEntry)
 
     val calculationExpression: String? get() {
-        val selected = operation ?: repeatOperation ?: return null
-        val right = if (operation != null) { if (waiting) stored!! else display } else repeatOperand!!
-        return "${if (operation != null) stored else display} ${selected.symbol} $right"
+        val selected = operation ?: repeatOperation ?: return percentEntry
+        val left = if (operation != null) storedPercentEntry ?: stored else display
+        val right = if (operation != null) { if (waiting) stored!! else percentEntry ?: display } else repeatOperand!!
+        return "$left ${selected.symbol} $right"
     }
 
     fun press(key: CalculatorKey): CalculatorState {
@@ -42,26 +45,31 @@ data class CalculatorState private constructor(
             CalculatorKey.ADD, CalculatorKey.SUBTRACT, CalculatorKey.MULTIPLY, CalculatorKey.DIVIDE -> {
                 val result = if (operation != null && !waiting) calculate(stored!!, operation, display) else display
                 if (result == null) failure(operation, display)
-                else copy(display = result, stored = result, operation = key, waiting = true,
+                else copy(display = result, stored = result, operation = key, waiting = true, percentEntry = null,
+                    storedPercentEntry = when { waiting -> storedPercentEntry; operation == null -> percentEntry; else -> null },
                     freshInput = true, repeatOperation = null, repeatOperand = null)
             }
             CalculatorKey.EQUALS -> equalsResult()
             CalculatorKey.SIGN -> {
                 val input = if (waiting) "0" else display
-                copy(display = if (input.startsWith('-')) input.drop(1) else "-$input",
+                fun changeSign(value: String) = if (value.startsWith('-')) value.drop(1) else "-$value"
+                copy(display = changeSign(input), percentEntry = percentEntry?.let(::changeSign),
                     waiting = false, freshInput = if (waiting) false else freshInput,
                     repeatOperation = null, repeatOperand = null)
             }
             CalculatorKey.PERCENT -> {
+                val entered = percentEntry ?: display
+                // Keep room for a leading sign in the bounded operand.
+                if (entered.removePrefix("-").length >= 63) return this
                 val value = display.toDouble()
                 val base = if (operation == CalculatorKey.ADD || operation == CalculatorKey.SUBTRACT) stored!!.toDouble() else 1.0
                 val result = format(base * (value / 100.0))
                 if (result == null) failure(null, display)
-                else copy(display = result, waiting = false, freshInput = true, repeatOperation = null, repeatOperand = null)
+                else copy(display = result, waiting = false, freshInput = true, percentEntry = "$entered%", repeatOperation = null, repeatOperand = null)
             }
             CalculatorKey.BACKSPACE -> if (waiting) this else copy(
                 display = if ('E' in display || 'e' in display) "0" else display.dropLast(1).takeUnless { it.isEmpty() || it == "-" } ?: "0",
-                freshInput = false, repeatOperation = null, repeatOperand = null,
+                freshInput = false, percentEntry = null, repeatOperation = null, repeatOperand = null,
             )
             else -> this
         }
@@ -82,18 +90,18 @@ data class CalculatorState private constructor(
             // Input and display work stay bounded even if a button is held down.
             if (input.length > 16 || input.filter { it.isDigit() }.trimStart('0').length > 12) return this
         }
-        return copy(display = input, waiting = false, freshInput = false,
+        return copy(display = input, waiting = false, freshInput = false, percentEntry = null,
             repeatOperation = null, repeatOperand = null)
     }
 
     private fun equalsResult(): CalculatorState {
-        val selected = operation ?: repeatOperation ?: return copy(freshInput = true)
+        val selected = operation ?: repeatOperation ?: return copy(freshInput = true, percentEntry = null)
         val operand = if (operation != null) {
             if (waiting) stored!! else display
         } else repeatOperand!!
         val left = if (operation != null) stored!! else display
         val result = calculate(left, selected, operand) ?: return failure(selected, operand)
-        return copy(display = result, stored = null, operation = null, waiting = false,
+        return copy(display = result, stored = null, operation = null, waiting = false, percentEntry = null, storedPercentEntry = null,
             freshInput = true, repeatOperation = selected, repeatOperand = operand)
     }
 
@@ -103,7 +111,7 @@ data class CalculatorState private constructor(
 
     /** Only public calculator values enter platform saved state. No vault state is read. */
     internal fun save(): List<String> = listOf(display, error?.name ?: "", stored ?: "", operation?.name ?: "",
-        waiting.toString(), freshInput.toString(), repeatOperation?.name ?: "", repeatOperand ?: "")
+        waiting.toString(), freshInput.toString(), repeatOperation?.name ?: "", repeatOperand ?: "", percentEntry ?: "", storedPercentEntry ?: "")
 
     companion object {
         fun fromNumber(text: String): CalculatorState? {
@@ -111,7 +119,7 @@ data class CalculatorState private constructor(
             return format(value)?.let { CalculatorState().copy(display = it, freshInput = true) }
         }
         internal fun restore(values: List<String>): CalculatorState? {
-            if (values.size != 8 || values.any { it.length > 64 }) return null
+            if (values.size != 10 || values.any { it.length > 64 }) return null
             val display = values[0].takeIf { it.length <= 32 && it.toDoubleOrNull()?.isFinite() == true } ?: return null
             fun number(index: Int): String? = values[index].takeIf { it.isNotEmpty() }
             fun operator(index: Int): CalculatorKey? = CalculatorKey.entries.firstOrNull { it.name == values[index] && it.isOperator }
@@ -123,7 +131,12 @@ data class CalculatorState private constructor(
             if ((stored == null) != (operation == null) || (repeat == null) != (operand == null)) return null
             if (values[4] !in listOf("true", "false") || values[5] !in listOf("true", "false")) return null
             val error = if (values[1].isEmpty()) null else CalculatorError.entries.find { it.name == values[1] } ?: return null
-            return CalculatorState(display, error, stored, operation, values[4].toBoolean(), values[5].toBoolean(), repeat, operand)
+            val percentEntry = values[8].ifEmpty { null }
+            val storedPercentEntry = values[9].ifEmpty { null }
+            if (listOfNotNull(percentEntry, storedPercentEntry).any { !it.endsWith('%') || it.trimEnd('%').toDoubleOrNull()?.isFinite() != true }) return null
+            if (storedPercentEntry != null && stored == null) return null
+            return CalculatorState(display, error, stored, operation, values[4].toBoolean(), values[5].toBoolean(), repeat, operand,
+                percentEntry, storedPercentEntry)
         }
 
         private fun calculate(left: String, operation: CalculatorKey, right: String): String? {

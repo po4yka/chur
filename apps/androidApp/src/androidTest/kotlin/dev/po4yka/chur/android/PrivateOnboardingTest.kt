@@ -218,7 +218,7 @@ class PrivateOnboardingTest {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val uri = IncomingShareFixtureProvider.uri.buildUpon().appendPath("slow-archive").build()
+        val uri = IncomingShareFixtureProvider.uriFor("slow-archive")
         val filter = android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             addDataType("*/*")

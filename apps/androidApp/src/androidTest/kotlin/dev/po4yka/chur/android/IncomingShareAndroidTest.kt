@@ -97,8 +97,11 @@ class IncomingShareAndroidTest {
 
     @Test
     fun externalNonseekableProviderImportsExactBytesAndKeepsOriginal() = runBlocking {
+        val fileUri = IncomingShareFixtureProvider.uriFor("file")
+        val provider = context.packageManager.resolveContentProvider(requireNotNull(fileUri.authority), 0)
+        assertEquals(InstrumentationRegistry.getInstrumentation().context.packageName, provider?.packageName)
         val incoming = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
-            .putExtra(Intent.EXTRA_STREAM, IncomingShareFixtureProvider.uri)
+            .putExtra(Intent.EXTRA_STREAM, fileUri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val payload = requireNotNull(incomingSharePayload(context, incoming))
         val source = AndroidIncomingShareSource(context, payload)
@@ -123,7 +126,7 @@ class IncomingShareAndroidTest {
                 } finally { vault.closeOperation(operation) }
             }
             assertArrayEquals(IncomingShareFixtureProvider.fixtureBytes(), output.readBytes())
-            context.contentResolver.openInputStream(IncomingShareFixtureProvider.uri)!!.use {
+            context.contentResolver.openInputStream(fileUri)!!.use {
                 assertArrayEquals(IncomingShareFixtureProvider.fixtureBytes(), it.readBytes())
             }
         } finally { source.close(); vault.shutdown(); root.deleteRecursively() }
@@ -137,7 +140,7 @@ class IncomingShareAndroidTest {
             vault.start()
             vault.create("incoming-media-password".encodeToByteArray(), false)
             for (path in listOf("image", "invalid-image", "jpeg-xl", "jpeg-xl-generic")) {
-                val uri = IncomingShareFixtureProvider.uri.buildUpon().path(path).build()
+                val uri = IncomingShareFixtureProvider.uriFor(path)
                 val supported = path != "invalid-image"
                 val expectedBytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                 val payload = requireNotNull(incomingSharePayload(context,
@@ -253,7 +256,7 @@ class IncomingShareAndroidTest {
 
     @Test
     fun providerEarlyEofCannotCommitATruncatedOriginal() = runBlocking {
-        val uri = IncomingShareFixtureProvider.uri.buildUpon().path("truncated").build()
+        val uri = IncomingShareFixtureProvider.uriFor("truncated")
         val payload = requireNotNull(incomingSharePayload(context,
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uri)))
         val source = AndroidIncomingShareSource(context, payload)

@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -126,6 +127,7 @@ fun ExternalArchiveScreen(
     DisposableEffect(owner) { onDispose { owner.dispose() } }
     val operation by controller.activeOperation.collectAsState()
     val notice by controller.notice.collectAsState()
+    var showDetails by remember { mutableStateOf(false) }
     var passwordDialog by remember { mutableStateOf(false) }
     val enabled = operation == null && !owner.pickerPending
     Scaffold(topBar = {
@@ -135,26 +137,33 @@ fun ExternalArchiveScreen(
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.three)) {
-            Text(utilityText("Create a password-protected CHURBAK1 archive without adding files to the library. Original files are kept.", "Создайте архив CHURBAK1 с паролем. Исходные файлы останутся на месте и не будут добавлены в библиотеку."))
             Text(utilityText(
-                "Choose up to 32 files, with up to 4 GiB of source data. The destination may have a smaller limit. " +
-                "The archive has independent keys and its own password; keep it because it cannot be recovered.",
-                "Выберите до 32 файлов общим размером до 4 ГиБ. В месте сохранения может действовать меньший лимит. " +
-                "У архива собственные ключи и пароль. Сохраните пароль: восстановить его нельзя.",
+                "Choose up to 32 files (4 GiB total). The original files stay in place.",
+                "Выберите до 32 файлов общим размером до 4 ГиБ. Оригиналы останутся на месте.",
             ))
-            Text(utilityText(
-                "Open the result with Restore a backup or archive, or Import encrypted archive. " +
-                "File names and types are stored inside the encrypted archive. Providers still control their original files.",
-                "Чтобы открыть результат, выберите восстановление из резервной копии или импорт зашифрованного архива. " +
-                "Имена и типы файлов хранятся внутри зашифрованного архива. Исходные файлы остаются у их поставщиков.",
-            ))
-            owner.selection?.let { Text(utilityText("${it.count} files selected", "Выбрано файлов: ${it.count}")) }
             Button(enabled = enabled, onClick = { owner.choose(selectFiles) }) { Text(utilityText("Choose files", "Выбрать файлы")) }
+            owner.selection?.let { Text(utilityText("${it.count} files selected", "Выбрано файлов: ${it.count}")) }
             Button(enabled = enabled && owner.selection != null, onClick = { passwordDialog = true }) {
                 Text(utilityText("Create encrypted archive", "Создать зашифрованный архив"))
             }
             operation?.let { OperationProgressCard(it, controller::cancelActiveOperation) }
             notice?.let { Text(it.text) }
+            TextButton(onClick = { showDetails = !showDetails }) {
+                Text(if (showDetails) utilityText("Hide archive details", "Скрыть сведения об архиве")
+                    else utilityText("Archive details", "Сведения об архиве"))
+            }
+            if (showDetails) {
+                Text(utilityText(
+                    "The CHURBAK1 archive has its own keys and password. It holds the file names, types and contents. " +
+                        "The files stay outside the library. Your storage provider may have a smaller size limit.",
+                    "У архива CHURBAK1 свои ключи и пароль. Внутри хранятся имена, типы и содержимое файлов. " +
+                        "Файлы остаются вне библиотеки. Место сохранения может ограничивать размер архива.",
+                ))
+                Text(utilityText(
+                    "To open the archive, choose Restore a backup or archive, or Import encrypted archive.",
+                    "Чтобы открыть архив, выберите восстановление из резервной копии или архива либо импорт зашифрованного архива.",
+                ))
+            }
         }
     }
     if (passwordDialog) SelectiveExportDialog(

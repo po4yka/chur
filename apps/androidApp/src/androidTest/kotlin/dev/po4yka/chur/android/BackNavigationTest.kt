@@ -44,6 +44,7 @@ import dev.po4yka.chur.app.AutoLock
 import dev.po4yka.chur.app.ChurController
 import dev.po4yka.chur.app.LauncherAction
 import dev.po4yka.chur.app.MediaImporter
+import dev.po4yka.chur.app.onboarding.GuideStep
 import dev.po4yka.chur.app.RepositorySyncBoundary
 import dev.po4yka.chur.app.vault.MEDIA_CLASS_AUDIO
 import dev.po4yka.chur.app.vault.MEDIA_CLASS_IMAGE
@@ -318,7 +319,7 @@ class BackNavigationTest {
         typeNote(NOTE_TEXT)
         assertTrue("the autosave writes the draft", await { madeNotes().any { it.body == NOTE_TEXT } })
 
-        tap(label("Trash"))
+        openNoteTrashConfirmation()
         tap(label("Move to Trash"))
 
         assertTrue("the note is removed", await { madeNotes().isEmpty() })
@@ -330,7 +331,7 @@ class BackNavigationTest {
         typeNote(NOTE_TEXT)
         assertTrue("the autosave writes the draft", await { madeNotes().any { it.body == NOTE_TEXT } })
 
-        tap(label("Trash"))
+        openNoteTrashConfirmation()
         assertTrue("Trash asks first", await { find(label("Move to Trash")) != null })
         assertTrue("the note is kept while it asks", madeNotes().any { it.body == NOTE_TEXT })
         tap(label("Cancel"))
@@ -2309,6 +2310,12 @@ class BackNavigationTest {
 
     private fun madeNotes() = controller.notesState.value.filter { it.id !in notesBefore }
 
+    private fun openNoteTrashConfirmation() {
+        tap(label("More"))
+        assertTrue("Trash must be reachable from More", scrollUntil(label("Trash")))
+        tap(label("Trash"))
+    }
+
     /** Runs [body] in the editor of a new note, and removes every note it made. */
     private fun inNewNote(body: () -> Unit) = inNotes {
         // The empty list offers "Create note"; a list with notes, its button.
@@ -2320,6 +2327,7 @@ class BackNavigationTest {
     private fun inNotes(body: () -> Unit) {
         lockIfOpen()
         instrumentation.runOnMainSync { controller.goTo(AppRoute.PublicShell) }
+        if (controller.guide.session.value?.step == GuideStep.CHOOSE) tap(label("Skip and use Notes"))
         notesBefore = controller.notesState.value.map { it.id }.toSet()
         try {
             body()

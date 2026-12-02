@@ -68,6 +68,16 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     fun event(step: GuideStep) { guide?.event(step, guideToken) }
     fun act(action: PetAction) { pet = pet.act(action) }
     DisposableEffect(timerOpen) { onNavigationBusy(timerOpen); onDispose { onNavigationBusy(false) } }
+    LaunchedEffect(sleeping, pet.interaction.maxX, pet.interaction.maxY, reduced) {
+        if (!sleeping || !room) return@LaunchedEffect
+        val start = Offset(pet.interaction.x, pet.interaction.y)
+        val bed = petSleepCorner(pet.interaction.maxX, pet.interaction.maxY)
+        fun settle(fraction: Float) {
+            val position = start + (bed - start) * fraction
+            pet = pet.copy(interaction = pet.interaction.copy(x = position.x, y = position.y))
+        }
+        if (reduced || start == bed) settle(1f) else animate(0f, 1f, animationSpec = tween(420)) { value, _ -> settle(value) }
+    }
     LaunchedEffect(reduced) { pet = pet.copy(interaction = pet.interaction.motion(reduced)) }
     LaunchedEffect(inputEpoch) { pet = pet.copy(interaction = pet.interaction.up(true)); if (pet.activity == PetActivity.TOY) act(PetAction.TOY) }
     LaunchedEffect(treatSerial) {
@@ -115,7 +125,9 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 toy = Offset(toy.x.coerceIn(0f, it.width.toFloat()), toy.y.coerceIn(0f, it.height.toFloat()))
                 pet = pet.copy(interaction = pet.interaction.bounds(it.width.toFloat(), it.height.toFloat(), sizePx).up(true))
                 if (!placed && room) {
-                    pet = pet.copy(interaction = pet.interaction.copy(x = pet.interaction.maxX / 2, y = pet.interaction.maxY / 2))
+                    val position = if (sleeping) petSleepCorner(pet.interaction.maxX, pet.interaction.maxY)
+                        else Offset(pet.interaction.maxX / 2, pet.interaction.maxY / 2)
+                    pet = pet.copy(interaction = pet.interaction.copy(x = position.x, y = position.y))
                     toy = Offset(it.width / 2f, it.height / 2f); placed = true
                 }
             }.pointerInput(activity, sizePx) {
@@ -133,6 +145,7 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                     }
                 }
             }) {
+                PetHabitat(sizePx, Modifier.matchParentSize())
                 if (room) Box(Modifier.absoluteOffset { IntOffset(pet.interaction.x.roundToInt(), pet.interaction.y.roundToInt()) }
                     .size(size).guideTarget("pet").onGloballyPositioned { coordinates[0] = it }
                     .semantics {

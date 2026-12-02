@@ -1296,7 +1296,7 @@ Decoy content should be credible and editable, not a static gallery of stock ima
 
 ---
 
-## 19. Public Notes, Camera, and Calculator
+## 19. Public Notes, Camera, Calculator, and Chur
 
 ### 19.1 Notes
 
@@ -1322,7 +1322,14 @@ Journal remains an unimplemented exploration, not a selectable shell.
 - no stereotypical `enter secret PIN and press equals` as the only access mechanism;
 - secret access is configured, documented to the owner, and does not compromise ordinary calculations.
 
-### 19.4 Consistency boundary
+### 19.4 Chur
+
+The pet has a quiet place to sleep and a flower where the firefly appears. Keep
+the face legible against the clearing in light and dark themes. The bed and
+flower stay inside the available scene when the viewport changes. All care
+actions remain available through labelled controls and with reduced motion.
+
+### 19.5 Consistency boundary
 
 Public utilities use Chur tokens but preserve domain conventions. The calculator may use a denser dark surface; Notes may use warm light canvas. They should not all look like the vault with labels changed.
 

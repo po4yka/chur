@@ -152,12 +152,17 @@ class PublicShellPresentationTest {
         present(scale = 1f, nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
             assertTrue(f.await { f.has("Chur companion") })
             f.assertPetVisible()
+            val center = f.bounds("Chur companion").center
             f.click("Treat")
             f.click("Toy")
             assertTrue(f.await { f.has("Put toy away") })
             f.click("Put toy away")
             f.click("Sleep")
             assertTrue(f.await { f.has("Chur is sleeping") })
+            assertTrue("Chur rests in the lower corner", f.await {
+                val resting = f.bounds("Chur is sleeping").center
+                resting.x < center.x && resting.y > center.y
+            })
             f.click("Wake")
             assertTrue(f.await { f.has("Chur companion") })
             f.capture("pet-awake.png")

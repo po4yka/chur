@@ -1,6 +1,9 @@
 package dev.po4yka.chur.app.publicshell
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,10 +30,17 @@ fun DiscreetSettings(controller: ChurController) {
             TextButton(onClick = controller::startPrivateGuide) { Text(utilityText("Learn with Chur", "Обучение с Чуром")) }
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.guideTarget("discreet")) { Text(utilityText("Public applications", "Публичные приложения")) }
             if (expanded) {
-                PublicShell.entries.forEach { option ->
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        RadioButton(selected = shell == option, onClick = { controller.setPublicShell(option) })
-                        Text(publicShellLabel(option))
+                Column(Modifier.selectableGroup()) {
+                    PublicShell.entries.forEach { option ->
+                        val selected = shell == option
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected, role = Role.RadioButton) { controller.setPublicShell(option) }
+                            .padding(horizontal = 12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RadioButton(selected = selected, onClick = null)
+                            Text(publicShellLabel(option))
+                        }
                     }
                 }
                 Text(utilityText("The transition code opens authentication. It does not replace your password. Enter it and press = in Calculator, submit it in Notes search, hold the Camera gallery button, or hold the moon in Chur. If you forget it, hold Version in Settings → About. Then authenticate normally.",

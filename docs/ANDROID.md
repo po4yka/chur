@@ -322,7 +322,9 @@ The platform wrapping key SHOULD use:
 The v1 key also MUST:
 
 - require an unlocked device (`setUnlockedDeviceRequired(true)`), so the key cannot be used while the screen is locked;
-- live in secure hardware. After generation, Chur reads `KeyInfo.getSecurityLevel()` on API 31 and later, and `KeyInfo.isInsideSecureHardware()` on earlier levels or when the level is unknown. A key that the Keystore keeps in software is deleted, and the enrollment fails with `PLATFORM_KEY_UNAVAILABLE`. If `KeyInfo` cannot be read at all, Chur also treats the key as software and refuses it. This fails closed on purpose: a slot whose hardware backing is unknown cannot claim the protection of §9.1, and the password and recovery slots still open the vault.
+- live in secure hardware. Chur checks the key after generation and before each wrap and unwrap. On API 31 and later it reads `KeyInfo.getSecurityLevel()`. On earlier versions and for an unknown level it reads `KeyInfo.isInsideSecureHardware()`. A new key that fails the check is deleted. Enrollment returns `PLATFORM_KEY_UNAVAILABLE`.
+
+Android 36.1 and later also reports the key's unlocked-device requirement through `KeyInfo.isUnlockedDeviceRequired()`. Chur accepts an existing key under its old name if it meets the requirements. On older Android versions Chur accepts only keys that it generated under the new local name with the unlocked-device requirement. This change affects only the Keystore name. An existing key that fails the check stays in the Keystore and cannot open the vault. The user can open the vault with a password or recovery phrase, enroll a replacement device slot, and then remove the old slot.
 
 Exact `KeyGenParameterSpec` settings require an ADR covering biometric-only, device-credential fallback, per-use authorization, and short validity windows.
 

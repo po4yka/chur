@@ -13,6 +13,22 @@ import kotlin.test.assertTrue
  */
 class SlotKeyHardwareTest {
     @Test
+    fun reads_existing_keys_by_their_protection_when_android_reports_it() {
+        assertTrue(permitsSlotKey(true, true, true, currentAlias = false))
+        assertFalse(permitsSlotKey(false, true, true, currentAlias = false))
+        assertFalse(permitsSlotKey(true, false, true, currentAlias = true))
+        assertFalse(permitsSlotKey(true, true, false, currentAlias = false))
+        assertFalse(permitsSlotKey(true, true, false, currentAlias = true))
+    }
+
+    @Test
+    fun on_older_android_only_keys_created_with_the_unlocked_device_policy_can_open_a_slot() {
+        assertTrue(permitsSlotKey(true, true, null, currentAlias = true))
+        assertFalse(permitsSlotKey(true, true, null, currentAlias = false))
+        assertFalse(permitsSlotKey(false, true, null, currentAlias = true))
+    }
+
+    @Test
     fun api_31_reads_the_security_level() {
         assertTrue(isHardwareBacked(31, KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, false))
         assertTrue(isHardwareBacked(33, KeyProperties.SECURITY_LEVEL_STRONGBOX, false))

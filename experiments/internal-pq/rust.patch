@@ -1,5 +1,5 @@
 diff --git a/rust/Cargo.lock b/rust/Cargo.lock
-index f2d917b6..b04a622b 100644
+index 4d3d5d22..5fbe18f4 100644
 --- a/rust/Cargo.lock
 +++ b/rust/Cargo.lock
 @@ -270,6 +270,8 @@ dependencies = [
@@ -7403,7 +7403,7 @@ index 2464edd2..f56a2f8c 100644
      .expect("operation");
  
 diff --git a/rust/fuzz/Cargo.lock b/rust/fuzz/Cargo.lock
-index 48479f6b..aeaf7ab4 100644
+index dcb2a76f..ed6c6f74 100644
 --- a/rust/fuzz/Cargo.lock
 +++ b/rust/fuzz/Cargo.lock
 @@ -200,6 +200,8 @@ dependencies = [

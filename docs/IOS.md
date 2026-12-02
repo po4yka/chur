@@ -455,7 +455,7 @@ Data Protection complements Chur encryption; it does not replace it.
 
 ### 13.1 Strict local profile
 
-Private key-slot files, private catalog, and plaintext scratch target the strongest compatible protection, with `NSFileProtectionComplete` as the strict default direction.
+The host sets Complete Protection (Class A) on the private `Documents/chur` directory before the native runtime opens it. New files and directories inherit this class, including catalog journals and temporary descriptor files. At the first launch after upgrade, the host sets Class A on each existing private file and directory. It records completion on that root only after the full pass succeeds. If a file is inaccessible or a link is present, the host keeps the vault closed. Preparation can resume after the user unlocks the device. Public shell files are outside this directory.
 
 
 Strict profile behavior:

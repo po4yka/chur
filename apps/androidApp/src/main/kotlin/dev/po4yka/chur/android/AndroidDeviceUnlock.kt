@@ -62,7 +62,7 @@ class AndroidDeviceUnlock(
         slot.provision(slotPolicy)
         var wrapped = false
         try {
-            val result = slot.wrap(activity, slotPolicy, prompt(activity), rootSecret, aad)
+            val result = slot.wrap(activity, prompt(activity), rootSecret, aad)
             wrapped = true
             result.gcmNonce to result.wrappedRootSecret
         } finally {

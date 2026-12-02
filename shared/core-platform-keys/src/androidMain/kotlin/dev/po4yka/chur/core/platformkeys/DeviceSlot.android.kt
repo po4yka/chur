@@ -19,6 +19,7 @@ import java.security.KeyStore
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
@@ -35,7 +36,9 @@ import kotlin.coroutines.resumeWithException
  * because its AEAD runs here rather than in Rust.
  */
 public actual class DeviceSlot public actual constructor(identifier: ByteArray) {
-    private val alias: String = platformAlias(identifier)
+    private val legacyAlias = platformAlias(identifier)
+    // Older Android versions cannot read the unlocked-device requirement from KeyInfo.
+    private val alias = "$legacyAlias.unlocked"
 
     /**
      * Generates the Keystore key.
@@ -62,24 +65,13 @@ public actual class DeviceSlot public actual constructor(identifier: ByteArray) 
             )
         }
         generate(policy)
-        val hardware = try {
-            val secret = key()
-            val info = SecretKeyFactory.getInstance(secret.algorithm, PROVIDER)
-                .getKeySpec(secret, KeyInfo::class.java) as KeyInfo
-            isHardwareBacked(
-                Build.VERSION.SDK_INT,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.securityLevel else 0,
-                @Suppress("DEPRECATION") info.isInsideSecureHardware,
-            )
-        } catch (_: Exception) {
-            false
-        }
-        if (!hardware) {
-            destroy()
-            throw DeviceSlotException(
-                ChurStatus.PLATFORM_KEY_UNAVAILABLE,
-                "the Keystore did not keep the slot key in secure hardware",
-            )
+        try {
+            if (storedKey().second != policy) {
+                throw DeviceSlotException(ChurStatus.PLATFORM_KEY_UNAVAILABLE, "the Keystore changed the slot policy")
+            }
+        } catch (cause: Exception) {
+            deleteEntry(keyStore(), alias)
+            throw DeviceSlotException(ChurStatus.PLATFORM_KEY_UNAVAILABLE, "the slot key failed its policy check", cause)
         }
     }
 
@@ -135,10 +127,15 @@ public actual class DeviceSlot public actual constructor(identifier: ByteArray) 
         }
     }
 
-    public actual fun isProvisioned(): Boolean = keyStore().containsAlias(alias)
+    public actual fun isProvisioned(): Boolean = keyStore().run { containsAlias(alias) || containsAlias(legacyAlias) }
 
     public actual fun destroy() {
         val store = keyStore()
+        deleteEntry(store, alias)
+        deleteEntry(store, legacyAlias)
+    }
+
+    private fun deleteEntry(store: KeyStore, alias: String) {
         if (store.containsAlias(alias)) {
             try {
                 store.deleteEntry(alias)
@@ -167,14 +164,14 @@ public actual class DeviceSlot public actual constructor(identifier: ByteArray) 
      */
     public suspend fun wrap(
         activity: FragmentActivity,
-        policy: DeviceSlotPolicy,
         prompt: DeviceSlotPrompt,
         root: ByteArray,
         slotAad: ByteArray,
     ): KeystoreWrapped {
         require(root.size == ROOT_BYTES) { "a root secret is 32 bytes" }
+        val (secret, policy) = storedKey()
         val cipher = authorized(activity, policy, prompt) {
-            Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+            Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secret) }
         }
         try {
             cipher.updateAAD(slotAad)
@@ -200,9 +197,10 @@ public actual class DeviceSlot public actual constructor(identifier: ByteArray) 
     ): ByteArray {
         // The setting can change after enrollment. The stored key, not today's
         // setting, decides which factor the prompt and cipher must use.
-        val cipher = authorized(activity, storedPolicy(), prompt) {
+        val (secret, policy) = storedKey()
+        val cipher = authorized(activity, policy, prompt) {
             Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, wrapped.gcmNonce))
+                init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(TAG_BITS, wrapped.gcmNonce))
             }
         }
         try {
@@ -253,26 +251,25 @@ public actual class DeviceSlot public actual constructor(identifier: ByteArray) 
         throw classify(cause, "the Keystore refused to start a slot operation")
     }
 
-    private fun key(): javax.crypto.SecretKey {
-        val entry = keyStore().getEntry(alias, null) as? KeyStore.SecretKeyEntry
-            ?: throw DeviceSlotException(
-                ChurStatus.PLATFORM_KEY_UNAVAILABLE,
-                "no Keystore key exists for this slot identity",
-            )
-        return entry.secretKey
-    }
-
-    private fun storedPolicy(): DeviceSlotPolicy = try {
-        val secret = key()
+    private fun storedKey(): Pair<SecretKey, DeviceSlotPolicy> = try {
+        val store = keyStore()
+        val name = if (store.containsAlias(alias)) alias else legacyAlias
+        val secret = (store.getEntry(name, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            ?: throw DeviceSlotException(ChurStatus.PLATFORM_KEY_UNAVAILABLE, "no Keystore key exists for this slot")
         val info = SecretKeyFactory.getInstance(secret.algorithm, PROVIDER)
             .getKeySpec(secret, KeyInfo::class.java) as KeyInfo
-        if (!info.isUserAuthenticationRequired) {
-            throw DeviceSlotException(
-                ChurStatus.PLATFORM_KEY_UNAVAILABLE,
-                "the slot key does not require user authentication",
-            )
+        val hardware = isHardwareBacked(
+            Build.VERSION.SDK_INT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.securityLevel else 0,
+            @Suppress("DEPRECATION") info.isInsideSecureHardware,
+        )
+        val unlockedDeviceRequired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
+        ) info.isUnlockedDeviceRequired else null
+        if (!permitsSlotKey(hardware, info.isUserAuthenticationRequired, unlockedDeviceRequired, name == alias)) {
+            throw DeviceSlotException(ChurStatus.PLATFORM_KEY_INVALIDATED, "the stored key does not meet the slot policy")
         }
-        policyOfKey(
+        secret to policyOfKey(
             Build.VERSION.SDK_INT,
             info.userAuthenticationValidityDurationSeconds,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.userAuthenticationType else 0,
@@ -556,6 +553,14 @@ internal fun isHardwareBacked(sdkInt: Int, securityLevel: Int, insideSecureHardw
         else -> insideSecureHardware
     }
 }
+
+/** Before API 36.1 only the new alias proves that Chur requested an unlocked device at generation. */
+internal fun permitsSlotKey(
+    hardwareBacked: Boolean,
+    authenticationRequired: Boolean,
+    unlockedDeviceRequired: Boolean?,
+    currentAlias: Boolean,
+): Boolean = hardwareBacked && authenticationRequired && (unlockedDeviceRequired ?: currentAlias)
 
 /** A key keeps its enrollment policy even when the setting changes later. */
 internal fun policyOfKey(sdkInt: Int, validitySeconds: Int, authenticationType: Int): DeviceSlotPolicy =

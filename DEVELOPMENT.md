@@ -20,7 +20,7 @@ This document describes the checked-in Android, iOS, KMP, and Rust builds. Run c
 
 Do not rely on globally mutable defaults for JDK, NDK, Rust target, Xcode, or code-generation versions.
 
-The version catalog is [`gradle/libs.versions.toml`](gradle/libs.versions.toml). The wrapper owns the Gradle version, and `rust/rust-toolchain.toml` owns the Rust toolchain. CI builds all four mobile Rust targets and runs shared tests. It does not compile the Swift app or Share Extension; those require the local Xcode checks below. Xcode and its Swift toolchain are not pinned by CI.
+The version catalog is [`gradle/libs.versions.toml`](gradle/libs.versions.toml). The wrapper owns the Gradle version, and `rust/rust-toolchain.toml` owns the Rust toolchain. CI builds all four mobile Rust targets, runs shared tests and compiles the Swift app and Share Extension with Xcode 27.1.
 
 ## Repository layout
 
@@ -76,7 +76,7 @@ The script copies the current working-tree contents of tracked files, applies th
 | `android` | A Debug APK under `apps/androidApp/build/outputs/apk/debug/`. |
 | `ios` | An ad-hoc signed iOS Simulator Debug app and its UI tests under `build/xcode/Build/Products/Debug-iphonesimulator/`. |
 
-After the `ios` build, run `NEW_DIRECTORY/apps/iosApp/test-share-simulator.sh` to send a file through the system Share sheet and read its contents in the internal vault. The check uses a disposable simulator.
+After the `ios` build, run `NEW_DIRECTORY/apps/iosApp/test-share-simulator.sh` on a volume that supports Class A to send a file through the system Share sheet and read its contents in the internal vault. The check uses a disposable simulator. Hosted CI uses `--bundle-only` to verify both signatures, bundle identifiers and the App Group. It also runs the encrypted inbox helper tests.
 
 Both internal apps use `dev.po4yka.chur.pqinternal`, native ABI 8.4 and a new vault. Use the ordinary application for historical vaults. Keep test measurements with the source revision, build profile, ABI and target device. [Profile decision](docs/adr/0073-internal-post-quantum-profile.md) · [Release checks](docs/assurance/RELEASE_GATES.md#internal-post-quantum-profile)
 
@@ -156,6 +156,8 @@ xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build
 ```
+
+The GitHub macOS volume cannot set Class A. The full Swift test command above includes the APFS migration tests. On a capable volume, run `scripts/check-ios-classical-vault.sh` to read the historical fixture through the ordinary release UI. Hosted CI builds and verifies that release bundle with `--build-only`.
 
 The Swift package tests exclude `ChurApp.swift`; they do not replace the app build. For simulator Share Extension acceptance, use Xcode ad-hoc signing:
 `CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-`.

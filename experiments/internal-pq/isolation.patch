@@ -188,9 +188,9 @@
  		7D9C51CF50DBD191FEA70385 /* IncomingShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4757613DACDFC38CB949AB /* IncomingShareInbox.swift */; };
  		857BEF241452BE4E22CAF1F0 /* PrivateOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F6FC2481FFBD6CAEBA5F08 /* PrivateOnboardingTests.swift */; };
 +		8DCE6B9E0CDB7DC39BFE4C4C /* IncomingShareSystemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18E44B36610A5AB67596DDE6 /* IncomingShareSystemTests.swift */; };
+ 		8F607113F4E52A43B3ADEE96 /* PrivateStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECC23DD5A0C8072457B47422 /* PrivateStorage.swift */; };
  		9134555525F2B5F6A9C0F816 /* IncomingShareItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FEF35F12A854F397F674ABE /* IncomingShareItems.swift */; };
  		9EF133A9F98E205C798773E1 /* DocumentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0523F2FBC67DAC872B495D25 /* DocumentImport.swift */; };
- 		AE6DE36920EFB1B38D0A7C1D /* filament-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = CDAF073EA984D3802FEC7384 /* filament-LICENSE */; };
 @@ -84,6 +85,7 @@
  		0523F2FBC67DAC872B495D25 /* DocumentImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentImport.swift; sourceTree = "<group>"; };
  		14389BA87803609072A63994 /* LauncherQuickAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherQuickAction.swift; sourceTree = "<group>"; };

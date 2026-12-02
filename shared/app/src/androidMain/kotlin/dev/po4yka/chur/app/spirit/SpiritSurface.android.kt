@@ -42,17 +42,20 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import kotlin.math.exp
 
+private data class SpiritModel(val bytes: ByteArray, val backend: Engine.Backend)
+
 @Composable
 internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) {
     val context = LocalContext.current
-    val bytes by produceState<ByteArray?>(null) {
+    val model by produceState<SpiritModel?>(null) {
         value = withContext(Dispatchers.IO) {
-            runCatching { context.assets.open("chur_interactive.glb").use { it.readBytes() } }.getOrNull()
+            val backend = spiritBackend(context) ?: return@withContext null
+            runCatching { context.assets.open("chur_interactive.glb").use { SpiritModel(it.readBytes(), backend) } }.getOrNull()
         }
     }
     var failed by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
-    val data = bytes
+    val data = model
     Box(modifier) {
         if (data != null && !failed) {
             AndroidView(modifier = Modifier.fillMaxSize(),
@@ -76,7 +79,7 @@ internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) 
 }
 
 /** One native surface/engine; it owns no app state, files beyond bundled art, or network access. */
-private class SpiritTexture(context: Context, private val data: ByteArray, private val ready: (Boolean) -> Unit, private val failed: () -> Unit) :
+private class SpiritTexture(context: Context, private val model: SpiritModel, private val ready: (Boolean) -> Unit, private val failed: () -> Unit) :
     TextureView(context), Choreographer.FrameCallback {
     private var engine: Engine? = null
     private var helper: UiHelper? = null
@@ -175,7 +178,7 @@ private class SpiritTexture(context: Context, private val data: ByteArray, priva
         // A reattached view builds a new engine; show the poster again until its first frame.
         ready(false)
         Filament.init(); Gltfio.init()
-        val e = Engine.create().also { engine = it }
+        val e = Engine.create(model.backend).also { engine = it }
         val r = e.createRenderer().also { renderer = it }
         r.clearOptions = Renderer.ClearOptions().apply { clear = true; clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0) }
         val s = e.createScene().also { scene = it }
@@ -191,7 +194,7 @@ private class SpiritTexture(context: Context, private val data: ByteArray, priva
         s.addEntity(light)
         val provider = UbershaderProvider(e).also { materials = it }
         val al = AssetLoader(e, provider, EntityManager.get()).also { loader = it }
-        val a = checkNotNull(al.createAsset(ByteBuffer.allocateDirect(data.size).apply { put(data); flip() }))
+        val a = checkNotNull(al.createAsset(ByteBuffer.allocateDirect(model.bytes.size).apply { put(model.bytes); flip() }))
         asset = a
         val rl = ResourceLoader(e).also { resources = it }
         // Decode textures on Filament's worker threads; doFrame uploads them as they finish.

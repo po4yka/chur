@@ -16,14 +16,18 @@ internal fun spiritBackend(context: Context): Engine.Backend? {
     return driver.spiritBackend(vulkan11)
 }
 
-internal data class SpiritGlDriver(val version: String, val vertexUniformVectors: Int) {
+internal data class SpiritGlDriver(val renderer: String, val version: String, val vertexUniformVectors: Int) {
     fun spiritBackend(vulkan11: Boolean): Engine.Backend? {
         // SwiftShader 4 rejects base_lit_opaque at link time, on Filament's native render thread.
         // The same uniform limit is valid on other drivers; the shader uses uniform blocks.
-        if ("SwiftShader 4." in version && vertexUniformVectors == 256) {
-            return if (vulkan11) Engine.Backend.VULKAN else null
+        val rejectsMaterial = "SwiftShader 4." in version && vertexUniformVectors == 256
+        val angleOverSwiftShader = "ANGLE" in renderer && "Vulkan" in renderer && "SwiftShader" in renderer
+        return when {
+            // With ANGLE over SwiftShader, use its Vulkan driver directly.
+            vulkan11 && (rejectsMaterial || angleOverSwiftShader) -> Engine.Backend.VULKAN
+            rejectsMaterial -> null
+            else -> Engine.Backend.OPENGL
         }
-        return Engine.Backend.OPENGL
     }
 }
 
@@ -54,10 +58,11 @@ private fun readGlDriver(): SpiritGlDriver? {
         if (surface == EGL14.EGL_NO_SURFACE) return null
         current = EGL14.eglMakeCurrent(display, surface, surface, context)
         if (!current) return null
+        val renderer = GLES30.glGetString(GLES30.GL_RENDERER) ?: return null
         val version = GLES30.glGetString(GLES30.GL_VERSION) ?: return null
         val limit = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_MAX_VERTEX_UNIFORM_VECTORS, limit, 0)
-        return if (limit[0] > 0) SpiritGlDriver(version, limit[0]) else null
+        return if (limit[0] > 0) SpiritGlDriver(renderer, version, limit[0]) else null
     } finally {
         if (current) EGL14.eglMakeCurrent(
             if (previousDisplay == EGL14.EGL_NO_DISPLAY) display else previousDisplay,

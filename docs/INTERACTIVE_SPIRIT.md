@@ -45,7 +45,7 @@ Android uses Filament 1.80.1 with a TextureView/transparent swapchain. iOS remai
 
 The adapters share authored coordinates (+Yup,+Zfront), origin camera, square orthographic safe bounds±1.125, warm100klux sunlight and no bloom/postprocessing. Narrow surfaces expand the frame rather than crop. They restore base transforms before sampling, snapshot the displayed authored pose for interruptions, apply a sole eye controller, then bounded tail offsets. The first two tail joints remain stiff. Native pixel parity is still a device gate, not established by matching constants.
 
-Android uses OpenGL by default. SwiftShader 4 with a limit of 256 vertex uniform vectors rejects the bundled `base_lit_opaque` program. The adapter detects that driver before the first draw. It uses Vulkan when Android reports version 1.1 or later, and shows the PNG on that driver when Vulkan is unavailable.
+Android uses OpenGL by default. On ANGLE over SwiftShader's Vulkan driver, the app uses Vulkan directly when Android reports version 1.1 or later. The GLES linker in SwiftShader 4.0.0.1 rejects the bundled `base_lit_opaque` program at its limit of 256 vertex uniform vectors. The app detects SwiftShader 4 drivers with that limit and uses Vulkan 1.1 or the PNG before it submits a draw.
 
 ## Dependency review
 

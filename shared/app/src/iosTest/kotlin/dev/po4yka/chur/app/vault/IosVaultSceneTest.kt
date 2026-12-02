@@ -13,6 +13,9 @@ import dev.po4yka.chur.app.NoPrivacyCover
 import dev.po4yka.chur.vault.VaultState
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSDate
 import platform.Foundation.dateByAddingTimeInterval
@@ -79,7 +82,7 @@ class IosVaultSceneTest {
             assertTrue(controller.publicUtilities.discreet.value)
             assertNull(guide.session.value)
         } finally {
-            runBlocking { controller.shutdown() }
+            shutdown(controller)
             NSFileManager.defaultManager.removeItemAtPath(rootPath, null)
         }
     }
@@ -287,9 +290,15 @@ class IosVaultSceneTest {
                 controller.lock()
                 await { controller.vaultState.value !is VaultState.Unlocked }
             }
-            runBlocking { controller.shutdown() }
+            shutdown(controller)
             NSFileManager.defaultManager.removeItemAtPath(rootPath, null)
         }
+    }
+
+    private fun shutdown(controller: ChurController) {
+        val closing = CoroutineScope(Dispatchers.Main).async { controller.shutdown() }
+        await { closing.isCompleted }
+        runBlocking { closing.await() }
     }
 
     private fun await(condition: () -> Boolean) {

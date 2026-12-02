@@ -9,12 +9,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -538,7 +540,9 @@ class DiscreetSessionRaceHostTest {
                 apple.releases.forEach { it.countDown() }
                 apple.endReleases.forEach { it.countDown() }
             }
-            controller.shutdown()
+            val closing = async(start = CoroutineStart.UNDISPATCHED) { controller.shutdown() }
+            main.releaseHeld()
+            main.awaitSignal(closing)
             Dispatchers.resetMain()
             root.deleteRecursively()
         }
@@ -607,15 +611,26 @@ class DiscreetSessionRaceHostTest {
     private class HeldMain : CoroutineDispatcher() {
         private data class Continuation(val context: CoroutineContext, val block: Runnable)
         private val continuations = Channel<Continuation>(Channel.UNLIMITED)
+        private val held = mutableSetOf<Runnable>()
+
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             check(continuations.trySend(Continuation(context, block)).isSuccess)
         }
         private suspend fun take(matching: (CoroutineContext) -> Boolean): Runnable {
             while (true) {
                 val next = continuations.receive()
-                if (matching(next.context)) return next.block
+                if (matching(next.context)) {
+                    held += next.block
+                    return Runnable { if (held.remove(next.block)) next.block.run() }
+                }
                 next.block.run()
             }
+        }
+        // A failed assertion can leave a continuation outside the channel.
+        fun releaseHeld() {
+            val remaining = held.toList()
+            held.clear()
+            remaining.forEach { it.run() }
         }
         suspend fun take(job: Job): Runnable = take { it[Job] === job }
         suspend fun take(name: CoroutineName): Runnable = take { it[CoroutineName] == name }

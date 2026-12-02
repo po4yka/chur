@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ModalBottomSheet
@@ -35,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.BackGlyph
@@ -125,17 +131,25 @@ fun NotesScreen(
         } },
         confirmButton = { TextButton(onClick = { filters = false }) { Text(utilityText("Close", "Закрыть")) } })
 
-    pendingPurge?.let { note -> AlertDialog(onDismissRequest = { pendingPurge = null },
-        title = { ExcludeWindowFromCapture(); Text(utilityText("Delete this note permanently?", "Удалить заметку навсегда?")) },
-        text = { Text(utilityText("The note, its retained versions and all their files will be removed. You cannot undo this.", "Заметка, её версии и вложения будут удалены. Это действие нельзя отменить.")) },
-        confirmButton = { TextButton(enabled = !packageBusy, onClick = {
-            packageBusy = true
-            scope.launch { try { onPurge(note.id); pendingPurge = null; packageFailed = false
-            } catch (cancelled: CancellationException) { throw cancelled
-            } catch (_: Exception) { packageFailed = true
-            } finally { packageBusy = false } }
-        }) { Text(utilityText("Delete permanently", "Удалить навсегда")) } },
-        dismissButton = { TextButton(onClick = { pendingPurge = null }) { Text(utilityText("Cancel", "Отмена")) } }) }
+    pendingPurge?.let { note ->
+        NoteTrashConfirmation(
+            title = utilityText("Delete this note permanently?", "Удалить заметку навсегда?"),
+            message = utilityText("The note, its retained versions and all their files will be removed. You cannot undo this.",
+                "Заметка, её версии и вложения будут удалены. Это действие нельзя отменить."),
+            action = utilityText("Delete permanently", "Удалить навсегда"),
+            enabled = !packageBusy,
+            onDismiss = { pendingPurge = null },
+            onConfirm = {
+                packageBusy = true
+                scope.launch {
+                    try { onPurge(note.id); pendingPurge = null; packageFailed = false }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { packageFailed = true }
+                    finally { packageBusy = false }
+                }
+            },
+        )
+    }
                 if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
                     NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
@@ -300,6 +314,51 @@ private fun FirstWriteDisclosure(onAcknowledge: () -> Unit) {
                 Text(utilityText("Got it", "Понятно"))
             }
         }
+    }
+}
+
+@Composable
+private fun NoteTrashConfirmation(
+    title: String,
+    message: String,
+    action: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val insets = WindowInsets.safeDrawing
+    val availableHeight = LocalWindowInfo.current.containerSize.height - insets.getTop(density) - insets.getBottom(density)
+    val fullScreen = density.fontScale >= 1.6f || availableHeight < with(density) { 360.dp.roundToPx() }
+    val dismiss = { if (enabled) onDismiss() }
+    val confirmButton: @Composable () -> Unit = { DestructiveButton(enabled = enabled, onClick = onConfirm) { Text(action) } }
+    val cancelButton: @Composable () -> Unit = { TextButton(enabled = enabled, onClick = onDismiss) { Text(utilityText("Cancel", "Отмена")) } }
+    if (fullScreen) {
+        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ExcludeWindowFromCapture()
+            Surface(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                        .verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
+                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
+                ) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Text(message, style = MaterialTheme.typography.bodyLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                        confirmButton()
+                        cancelButton()
+                    }
+                }
+            }
+        }
+    } else {
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { ExcludeWindowFromCapture(); Text(title) },
+            text = { Text(message) },
+            confirmButton = confirmButton,
+            dismissButton = cancelButton,
+        )
     }
 }
 
@@ -480,25 +539,25 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
 
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
     if (confirmingDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmingDelete = false },
-            title = { ExcludeWindowFromCapture(); Text(utilityText("Move this note to Trash?", "Переместить заметку в корзину?")) },
-            text = { Text(utilityText("You can restore the note and its retained versions from Trash.", "Заметку и её сохранённые версии можно восстановить из корзины.")) },
-            confirmButton = {
-                DestructiveButton(enabled = !attachmentBusy, onClick = {
-                    val latest = currentDraftNote() ?: return@DestructiveButton
-                    attachmentBusy = true
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        try {
-                            onTrash(latest)
-                            confirmingDelete = false; draft = null; onBack()
-                        } catch (cancelled: CancellationException) { throw cancelled
-                        } catch (_: Exception) { attachmentFailed = true
-                        } finally { attachmentBusy = false }
-                    }
-                }) { Text(utilityText("Move to Trash", "Переместить в корзину")) }
+        NoteTrashConfirmation(
+            title = utilityText("Move this note to Trash?", "Переместить заметку в корзину?"),
+            message = utilityText("You can restore the note and its retained versions from Trash.",
+                "Заметку и её сохранённые версии можно восстановить из корзины."),
+            action = utilityText("Move to Trash", "Переместить в корзину"),
+            enabled = !attachmentBusy,
+            onDismiss = { confirmingDelete = false },
+            onConfirm = {
+                val latest = currentDraftNote() ?: return@NoteTrashConfirmation
+                attachmentBusy = true
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        onTrash(latest)
+                        confirmingDelete = false; draft = null; onBack()
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { attachmentFailed = true }
+                    finally { attachmentBusy = false }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )
     }
 

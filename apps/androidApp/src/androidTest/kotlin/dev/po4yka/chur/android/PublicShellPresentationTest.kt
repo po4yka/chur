@@ -230,7 +230,7 @@ class PublicShellPresentationTest {
     @Test
     fun russian_note_actions_and_trash_confirmation_follow_the_selected_language() {
         val note = dev.po4yka.chur.notes.Note("a", "Текст", "", 1)
-        present(language = "ru", scale = 1f, content = {
+        present(language = "ru", scale = 2f, content = {
             NoteEditorScreen(OpenNote(note, isNew = false), onSave = {}, onRemove = {}, onBack = {},
                 onOpenSettings = {}, savedNote = note)
         }) { f ->
@@ -239,6 +239,7 @@ class PublicShellPresentationTest {
             assertTrue(f.await { f.has("Добавить изображение или файл") && f.has("Экспортировать пакет заметки") })
             f.click("Корзина")
             assertTrue(f.await { f.has("Переместить заметку в корзину?") })
+            f.assertDialogUsesAvailableWidth("Переместить заметку в корзину?")
             assertTrue(f.has("Переместить в корзину"))
             f.confirm("Отмена")
             assertTrue(f.await { !f.has("Переместить заметку в корзину?") })
@@ -622,6 +623,14 @@ class PublicShellPresentationTest {
         }
         fun confirm(label: String) {
             main { val node = nodes().last { label in it.labels && SemanticsActions.OnClick in it.config }; assertTrue(node.config[SemanticsActions.OnClick].action?.invoke() == true) }
+        }
+        fun assertDialogUsesAvailableWidth(title: String) = main {
+            val dialog = WindowInspector.getGlobalWindowViews().single { window ->
+                window !== activity.window.decorView && window.roots().any { root ->
+                    root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).any { title in it.labels }
+                }
+            }
+            assertEquals(activity.window.decorView.width, dialog.width)
         }
         fun assertVerticallySeparated(upper: String, lower: String) = main {
             val first = requireNotNull(find(upper)).boundsInWindow

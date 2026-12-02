@@ -65,7 +65,9 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                             Text(utilityText("Choose your public app. You can use it without a vault.", "Выберите публичное приложение. Им можно пользоваться без хранилища."))
                             preferenceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             PublicShell.entries.forEach { option ->
-                                TextButton(onClick = { controller.chooseInitialShell(option) }) { Text(publicShellLabel(option)) }
+                                TextButton(onClick = { controller.chooseInitialShell(option) }) {
+                                    Text(if (option == PublicShell.PET) utilityText("Chur the pet", "Питомец Чур") else publicShellLabel(option))
+                                }
                             }
                         }
                     } else content()
@@ -81,7 +83,9 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                 SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
                                     reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.size(64.dp))
                             }
-                            Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
+                            if (step != GuideStep.CHOOSE) {
+                                Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
+                            }
                             if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
                                 "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
                             if (step == GuideStep.PRIVACY) TextButton(onClick = {
@@ -94,7 +98,10 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                     if (step == GuideStep.CHOOSE) controller.chooseInitialShell(PublicShell.NOTES)
                                     else if (step == GuideStep.PRIVACY) { guide.stop(); if (shell == PublicShell.PET) guide.startPet() }
                                     else guide.skip()
-                                }) { Text(utilityText("Skip step", "Пропустить шаг")) }
+                                }) {
+                                    Text(if (step == GuideStep.CHOOSE) utilityText("Skip and use Notes", "Пропустить и открыть заметки")
+                                        else utilityText("Skip step", "Пропустить шаг"))
+                                }
                                 TextButton(onClick = { guide.stop() }) { Text(utilityText("Finish tutorial", "Завершить обучение")) }
                             }
                         }
@@ -115,8 +122,7 @@ fun publicShellLabel(shell: PublicShell): String = utilityText(shell.label, when
 
 @Composable
 private fun guideText(step: GuideStep, variant: GuideLessonVariant?): String = when (step) {
-    GuideStep.PUBLIC_APP -> ""
-    GuideStep.CHOOSE -> utilityText("Choose Notes, Calculator, Camera, or your companion. Skipping keeps Notes.", "Выберите заметки, калькулятор, камеру или питомца. При пропуске останутся заметки.")
+    GuideStep.PUBLIC_APP, GuideStep.CHOOSE -> ""
     GuideStep.PRIVACY -> utilityText("Public apps are not vault-encrypted. A private vault uses a separate password. Let us set one up, or skip to use only the public app.", "Публичные приложения не зашифрованы хранилищем. У приватного хранилища отдельный пароль. Настроим его или пропустим этот шаг.")
     GuideStep.CREATE -> if (variant == GuideLessonVariant.CREATE_PIN) {
         utilityText("Choose a PIN of 12–20 digits and repeat it. Create the vault, or restore a backup.",

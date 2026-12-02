@@ -11,7 +11,7 @@ final class PrivateOnboardingTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Meet Chur"].waitForExistence(timeout: 15), "Use a fresh disposable installation")
-        tap("Chur")
+        tap("Chur the pet")
         tap("Set up vault", guide: true)
         field("Password", password)
         dismissKeyboard()
@@ -136,7 +136,7 @@ final class PrivateOnboardingTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Meet Chur"].waitForExistence(timeout: 15), "Use a fresh disposable installation")
-        tap("Chur")
+        tap("Chur the pet")
         tap("Set up vault", guide: true)
         tap("Restore from a backup")
         lesson("Enter the archive password")

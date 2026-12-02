@@ -27,7 +27,8 @@ class PrivateOnboardingTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         try {
             assertTrue("Use a fresh disposable installation", await { has("Meet Chur") })
-            click("Chur")
+            assertTrue(has("Skip and use Notes"))
+            click("Chur the pet")
             click("Set up vault", guide = true)
             click("Use a PIN instead")
             lesson("Choose a PIN of 12–20 digits")
@@ -139,7 +140,7 @@ class PrivateOnboardingTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         try {
             assertTrue("Use a fresh disposable installation", await { has("Meet Chur") })
-            click("Chur")
+            click("Chur the pet")
             click("Set up vault", guide = true)
             click("Restore from a backup")
             lesson("Enter the archive password")
@@ -223,7 +224,7 @@ class PrivateOnboardingTest {
         val before = staged()
         try {
             assertTrue("Use a fresh disposable installation", await { has("Meet Chur") })
-            click("Chur")
+            click("Chur the pet")
             click("Set up vault", guide = true)
             click("Restore from a backup")
             field("Backup password or recovery phrase", password)

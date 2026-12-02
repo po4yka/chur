@@ -22,9 +22,9 @@ class MediaDetailsTest {
         )
         assertEquals("1:05 · 1920×1080 · 1 MB · Favorite", mediaDetails(item))
         // A row speaks every fact its details line shows, in words.
-        assertEquals("Video, 1 minute 5 seconds, Favorite, 1920 by 1080, 1 MB", rowLabel(item))
+        assertEquals("Video, 1 minute 5 seconds, Favorite, 1920 by 1080, 1 MB", rowLabel(item, 1))
         assertEquals("Audio, 0 B", rowLabel(item.copy(mediaKind = 3, plaintextSize = 0, width = 0, height = 0,
-            durationMs = 0, favorite = false)))
+            durationMs = 0, favorite = false), 2))
         assertEquals("0 B", mediaDetails(item.copy(plaintextSize = 0, width = 0, height = 0,
             durationMs = 0, favorite = false)))
     }
@@ -38,6 +38,11 @@ class MediaDetailsTest {
             plaintextSize = 319_488, width = 1200, height = 1600, durationMs = 0,
             favorite = false, state = 1, integritySummary = 4, thumbnailReady = true,
         )
+        val file = photo.copy(mediaKind = 4, width = 0, height = 0, plaintextSize = 128)
+        assertEquals("File, item 1", tileLabel(file, 1))
+        assertEquals("File, item 2", tileLabel(file, 2))
+        assertEquals("File, item 2, 128 B", rowLabel(file, 2))
+        assertEquals("File", tileLabel(file))
         val labels = listOf(
             "Photo" to photo,
             "Video, 2 minutes 18 seconds, Favorite" to photo.copy(mediaKind = 2, durationMs = 138_000, favorite = true),

@@ -21,10 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -401,9 +402,9 @@ fun MediaBrowser(
                     bottom = geometry.gap + LocalVaultBottomInset.current),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(tiles, key = { it.projection.id }) { tile ->
+                itemsIndexed(tiles, key = { _, tile -> tile.projection.id }) { index, tile ->
                     DisposableEffect(tile.projection.id) { onDispose { bounds.remove(tile.projection.id) } }
-                    MediaTile(tile, selecting, { click(tile) }, { toggleSelection(tile.projection) },
+                    MediaTile(tile, index + 1, selecting, { click(tile) }, { toggleSelection(tile.projection) },
                         dragModifier(tile).then(reorderActions(tile)).then(if (tile == tiles.firstOrNull()) Modifier.guideTarget("open", !selecting) else Modifier).graphicsLayer {
                             if (dragged == tile.projection.id) { scaleX = 1.04f; scaleY = 1.04f; alpha = 0.8f }
                         }, if (hovered?.projection?.id == tile.projection.id && placement != null)
@@ -425,9 +426,9 @@ fun MediaBrowser(
                     bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.one),
         ) {
-            listItems(tiles, key = { it.projection.id }) { tile ->
+            listItemsIndexed(tiles, key = { _, tile -> tile.projection.id }) { index, tile ->
                 DisposableEffect(tile.projection.id) { onDispose { bounds.remove(tile.projection.id) } }
-                MediaRow(tile, selecting, { click(tile) }, { toggleSelection(tile.projection) },
+                MediaRow(tile, index + 1, selecting, { click(tile) }, { toggleSelection(tile.projection) },
                     dragModifier(tile).then(reorderActions(tile)).then(if (tile == tiles.firstOrNull()) Modifier.guideTarget("open", !selecting) else Modifier).graphicsLayer {
                         if (dragged == tile.projection.id) { scaleX = 1.02f; scaleY = 1.02f; alpha = 0.8f }
                     }, if (hovered?.projection?.id == tile.projection.id && placement != null)
@@ -484,7 +485,7 @@ fun MediaBrowser(
 
 /** A compact row exposes useful metadata without requiring the viewer. */
 @Composable
-private fun MediaRow(tile: LibraryTile, selecting: Boolean, onOpen: () -> Unit, onToggleSelection: () -> Unit,
+private fun MediaRow(tile: LibraryTile, position: Int, selecting: Boolean, onOpen: () -> Unit, onToggleSelection: () -> Unit,
     modifier: Modifier = Modifier, dropHint: String? = null) {
     val colors = LocalChurColors.current
     val projection = tile.projection
@@ -500,7 +501,7 @@ private fun MediaRow(tile: LibraryTile, selecting: Boolean, onOpen: () -> Unit, 
             .background(lerp(colors.surfaceSunken, colors.accentSoft, selectionProgress))
             .border(2.dp, colors.accent.copy(alpha = if (dropHint != null) 1f else selectionProgress),
                 RoundedCornerShape(ChurSpacing.one))
-            .then(selectionSemantics(tile, listOfNotNull(rowLabel(projection), dropHint).joinToString(", "),
+            .then(selectionSemantics(tile, listOfNotNull(rowLabel(projection, position), dropHint).joinToString(", "),
                 onToggleSelection))
             .clickable(onClickLabel = clickLabel(tile, selecting), onClick = onOpen)
             .padding(ChurSpacing.two),
@@ -554,12 +555,16 @@ internal fun mediaDetails(projection: ObjectProjection): String {
 /**
  * What a screen reader says for one tile, `DESIGN.md` §23.2: the kind, the
  * length in words, a favorite, and an integrity state that is not ordinary.
+ * Files include their position in the current result set to distinguish them without a filename.
  * The reader adds the selected state from the tile's `selected` semantics.
  * The label names no object ID and no file, §23.2 and `ANDROID.md` §31, and no
  * capture time, which the grid does not show either.
  */
-internal fun tileLabel(projection: ObjectProjection): String = buildList {
+internal fun tileLabel(projection: ObjectProjection, position: Int? = null): String = buildList {
     add(kindLabel(projection.mediaKind))
+    if (projection.mediaKind == MEDIA_CLASS_FILE && position != null) {
+        add(utilityText("item $position", "элемент $position"))
+    }
     if (projection.durationMs > 0) add(spokenDuration(projection.durationMs))
     if (projection.favorite) add(utilityText("Favorite", "В избранном"))
     val state = PresentedState.of(projection)
@@ -571,8 +576,8 @@ internal fun tileLabel(projection: ObjectProjection): String = buildList {
  * dimensions in words and the size, because a row shows them in its details
  * line, §23.2. "1920 by 1080", because "1920×1080" is not a phrase.
  */
-internal fun rowLabel(projection: ObjectProjection): String = buildList {
-    add(tileLabel(projection))
+internal fun rowLabel(projection: ObjectProjection, position: Int): String = buildList {
+    add(tileLabel(projection, position))
     if (projection.width > 0 && projection.height > 0) add(utilityText("${projection.width} by ${projection.height}", "${projection.width} на ${projection.height}"))
     add(sizeLabel(projection.plaintextSize))
 }.joinToString(", ")
@@ -610,6 +615,7 @@ internal fun durationLabel(durationMs: Long): String {
 @Composable
 private fun MediaTile(
     tile: LibraryTile,
+    position: Int,
     selecting: Boolean,
     onOpen: () -> Unit,
     onToggleSelection: () -> Unit,
@@ -632,7 +638,7 @@ private fun MediaTile(
             .background(colors.surfaceSunken)
             .border(2.dp, colors.accent.copy(alpha = if (dropHint != null) 1f else selectionProgress),
                 RoundedCornerShape(ChurSpacing.one))
-            .then(selectionSemantics(tile, tileLabel(tile.projection), onToggleSelection))
+            .then(selectionSemantics(tile, tileLabel(tile.projection, position), onToggleSelection))
             .clickable(onClickLabel = clickLabel(tile, selecting), onClick = onOpen),
     ) {
         val bitmap = tile.thumbnail

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 data class PublicCameraLens(val id: String, val label: String)
 
 data class PublicCameraPhoto(val id: String, val label: String, val video: Boolean = false)
-const val PUBLIC_CAMERA_DISCLOSURE = "Photos and videos are not encrypted by this app and are copied by the system backup. They are saved in this app. Export to the system library only when you choose."
+const val PUBLIC_CAMERA_DISCLOSURE = "Photos and videos are not encrypted by this app. A system backup can include them. They are saved in this app. Export to the system library only when you choose."
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +69,7 @@ fun CameraScreen(
     }
     if (gallery) systemBack { if (selectedPhotoId != null) onClosePhoto() else showGallery(false) }
     if (disclosure) AlertDialog(onDismissRequest = { disclosure = false },
-        title = { Text(utilityText("Data storage", "Хранение данных")) }, text = { Text(utilityText(PUBLIC_CAMERA_DISCLOSURE, "Фото и видео не зашифрованы приложением и входят в системную резервную копию. Они сохраняются внутри приложения. Экспорт в системную галерею выполняется только по вашему действию.")) },
+        title = { Text(utilityText("Data storage", "Хранение данных")) }, text = { Text(utilityText(PUBLIC_CAMERA_DISCLOSURE, "Фото и видео не зашифрованы приложением и могут попасть в системную резервную копию. Они сохраняются внутри приложения. Экспорт в системную галерею выполняется только по вашему действию.")) },
         confirmButton = { TextButton(onClick = { onAcknowledgeDisclosure(); disclosure = false }) { Text(utilityText("Got it", "Понятно")) } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text(utilityText("Cancel", "Отмена")) } })
     if (enteringCode) AccessCodeDialog(onSubmitCode) { enteringCode = false }

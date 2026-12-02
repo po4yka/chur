@@ -285,7 +285,7 @@ private fun FirstWriteDisclosure(onAcknowledge: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             Text(
-                text = utilityText(Disclosure.FIRST_WRITE, "Заметки не зашифрованы приложением. Их может читать любой, у кого есть доступ к разблокированному устройству. Они входят в системную резервную копию."),
+                text = utilityText(Disclosure.FIRST_WRITE, "Заметки не зашифрованы приложением. Их может читать любой, у кого есть доступ к разблокированному устройству. Заметки могут попасть в системную резервную копию."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.ink,
             )

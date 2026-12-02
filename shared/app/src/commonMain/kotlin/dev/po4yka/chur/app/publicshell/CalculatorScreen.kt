@@ -95,7 +95,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     }
     pendingHistory?.let { row -> AlertDialog(onDismissRequest = { pendingHistory = null },
         title = { Text(utilityText("Data storage", "Хранение данных")) },
-        text = { Text(utilityText("Calculation history is not encrypted by this app and can enter system backup.", "История вычислений не зашифрована приложением и может попасть в системную резервную копию.")) },
+        text = { Text(utilityText("Calculation history is not encrypted by this app. A system backup can include it.", "История вычислений не зашифрована приложением и может попасть в системную резервную копию.")) },
         confirmButton = { TextButton(onClick = { acceptedDisclosure = true; onAcknowledgeDisclosure(); pendingHistory = null; record(row) }) { Text(utilityText("Got it", "Понятно")) } },
         dismissButton = { TextButton(onClick = { pendingHistory = null }) { Text(utilityText("Cancel", "Отмена")) } }) }
     if (showingHistory) ModalBottomSheet(onDismissRequest = { showingHistory = false }) {

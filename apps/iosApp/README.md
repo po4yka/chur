@@ -89,7 +89,7 @@ source deletion. Export to Photos restores all roles in one request and reports
 unsupported combinations. Export to Files retains all resources inside the
 complete portable bundle. It does not create separate resource files on iOS. See [`LIVE_PHOTO_BUNDLE_V1.md`](../../docs/format/LIVE_PHOTO_BUNDLE_V1.md).
 After a default import, the host requests read-write Photos access if the user
-chooses to review the deletion of the originals, `IOS.md` §15.4. iOS asks for local network access during an explicit direct peer connection. The system prompt is bracketed by the foreground session, and leaving the app still locks the vault. There is no account, service configuration, sync task registration, or background fetch mode. `NSLocalNetworkUsageDescription` in `project.yml` explains direct device sync. Both apps must remain open; see [the P2P protocol](../../docs/sync/SYNC_PROTOCOL_V1.md).
+chooses to review the deletion of the originals, `IOS.md` §15.4. iOS asks for local network access during an explicit direct peer connection. Only the outgoing socket open can hold the system permission prompt. If iOS refuses that call before the user answers, Chur can retry the open once when the scene becomes active again. Entering the background always stops peer traffic, even while a document picker holds the vault open. There is no account, service configuration, sync task registration, or background fetch mode. `NSLocalNetworkUsageDescription` in `project.yml` explains direct device sync. Both apps must remain open; see [the P2P protocol](../../docs/sync/SYNC_PROTOCOL_V1.md).
 
 ## App icon
 

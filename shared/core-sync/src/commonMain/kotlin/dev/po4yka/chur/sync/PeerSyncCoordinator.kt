@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlin.concurrent.Volatile
 
-public enum class PeerSyncPhase { APPROVAL_VERIFIED, PREPARING, WAITING, SYNCING, SYNCED, STOPPED }
+public enum class PeerSyncPhase { APPROVAL_VERIFIED, PREPARING, WAITING, SYNCING, SYNCED, PARTIAL, STOPPED }
 
 /** Only the current foreground session is visible; no network configuration is saved. */
 public data class PeerSyncStatus(
@@ -27,6 +27,8 @@ public data class PeerSyncStatus(
     val invitation: String? = null,
     val phase: PeerSyncPhase? = null,
     val failure: ChurStatus? = null,
+    val pendingChanges: Long = 0,
+    val missingOriginals: Long = 0,
     internal val generation: Int = 0,
 ) {
     override fun toString(): String = "PeerSyncStatus(busy=$busy, canApprove=$canApprove, invitation=${if (invitation == null) "absent" else "redacted"}, failure=$failure)"
@@ -101,13 +103,16 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         awaitReady()
         hello()
         publishCurrent { it.copy(invitation = null, phase = PeerSyncPhase.SYNCING) }
-        serve("turn")
-        pull()
-        send(PeerMessage("complete"))
-        require(receive().kind == "complete")
+        val remote = serve("turn")
+        val local = pull()
+        request(local.copy(kind = "complete"))
+        local.plusPending(remote)
     }
     /** Connects to a device invitation; both directions finish before success is reported. */
-    public suspend fun connect(invitation: String) = runPeer {
+    public suspend fun connect(
+        invitation: String,
+        openConnection: suspend (suspend () -> Unit) -> Unit = { it() },
+    ) = runPeer {
         refresh()
         val parts = invitation.trim().split('#')
         require(parts.size == 2 && parts[1].length == 64) { "invalid peer invitation" }
@@ -117,25 +122,33 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         require(port in 1..65535)
         val secret = parts[1].unhex()
         val request = byteArrayOf(2) + record(endpoint[0].encodeToByteArray()) + number(port.toULong(), 2) + secret
-        try { io(request) } finally { secret.fill(0); request.fill(0) }
+        try { openConnection { io(request) } } finally { secret.fill(0); request.fill(0) }
         awaitReady()
         hello()
         publishCurrent { it.copy(phase = PeerSyncPhase.SYNCING) }
-        pull()
+        val local = pull()
         prepareMedia()
-        send(PeerMessage("turn"))
-        serve("complete")
+        send(local.copy(kind = "turn"))
+        val remote = serve("complete")
         send(PeerMessage("complete"))
+        local.plusPending(remote)
     }
-    private suspend fun runPeer(block: suspend () -> Unit) {
+    private fun PeerMessage.plusPending(other: PeerMessage): PeerMessage {
+        require(other.pendingChanges in 0..Long.MAX_VALUE - pendingChanges)
+        require(other.missingOriginals in 0..Long.MAX_VALUE - missingOriginals)
+        return copy(pendingChanges = pendingChanges + other.pendingChanges, missingOriginals = missingOriginals + other.missingOriginals)
+    }
+    private suspend fun runPeer(block: suspend () -> PeerMessage) {
         if (!runMutex.tryLock()) throw ChurFailure(ChurStatus.CONFLICT, "a peer connection is already active")
         val generation = epoch
-        publish(generation) { it.copy(busy = true, failure = null, invitation = null, phase = PeerSyncPhase.PREPARING) }
+        publish(generation) { it.copy(busy = true, failure = null, invitation = null, phase = PeerSyncPhase.PREPARING, pendingChanges = 0, missingOriginals = 0) }
         try {
-            withContext(PeerRun(generation)) { block() }
+            val result = withContext(PeerRun(generation)) { block() }
             val forks = boundary?.forkState()
             publish(generation) {
                 if (forks != null && forks.detected > 0) it.copy(phase = null, failure = ChurStatus.SYNC_CHAIN_FORK)
+                else if (result.pendingChanges != 0L || result.missingOriginals != 0L)
+                    it.copy(phase = PeerSyncPhase.PARTIAL, pendingChanges = result.pendingChanges, missingOriginals = result.missingOriginals)
                 else it.copy(phase = PeerSyncPhase.SYNCED)
             }
         } catch (cancelled: CancellationException) {
@@ -183,19 +196,23 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         while (!io(byteArrayOf(7)).contentEquals(byteArrayOf(1))) delay(20)
     }
     private suspend fun receive(): PeerMessage {
-        while (true) {
-            val bytes = io(byteArrayOf(5))
-            if (bytes.firstOrNull() == 1.toByte()) {
-                try {
-                    return Json.decodeFromString(PeerMessage.serializer(), bytes.copyOfRange(1, bytes.size).decodeToString()).also {
-                        it.failure?.let { code -> throw ChurFailure(ChurStatus.fromValue(code), "peer could not supply the requested data") }
-                    }
-                } finally { bytes.fill(0) }
-            }
-            delay(20)
-        }
+        while (!io(byteArrayOf(14)).contentEquals(byteArrayOf(1))) delay(20)
+        val bytes = io(byteArrayOf(5))
+        try {
+            require(bytes.firstOrNull() == 1.toByte()) { "expected a complete peer frame" }
+            return Json.decodeFromString(PeerMessage.serializer(), bytes.decodeToString(1, bytes.size))
+        } finally { bytes.fill(0) }
     }
-    private suspend fun request(message: PeerMessage): PeerMessage { send(message); return receive().also { require(it.kind == message.kind) } }
+    private suspend fun request(message: PeerMessage, allowMissing: Boolean = false): PeerMessage {
+        send(message)
+        val response = receive()
+        require(response.kind == message.kind)
+        response.failure?.let { code ->
+            if (!(allowMissing && code == ChurStatus.NOT_FOUND.value))
+                throw ChurFailure(ChurStatus.fromValue(code), "peer could not supply the requested data")
+        }
+        return response
+    }
     private suspend fun hello() {
         // Native verified the vault and the signed device transcript during the handshake.
         // The remote device ID comes from that verification, never from a peer message.
@@ -218,17 +235,22 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             }
         }
     }
-    private suspend fun serve(stopKind: String) {
+    private suspend fun serve(stopKind: String): PeerMessage {
         val vault = boundary ?: locked()
         var checkpoint: ByteArray? = null
         while (true) {
             val request = receive()
-            if (request.kind == stopKind) return
+            require(request.failure == null)
+            if (request.kind == stopKind) return request
             val response = try {
                 when (request.kind) {
                     "heads" -> {
                         checkpoint = vault.currentDeviceCheckpoint(clock()) ?: locked()
                         PeerMessage("heads", heads = (vault.acceptedHeads() ?: locked()).map { PeerHead(it.deviceId, it.after.toString()) })
+                    }
+                    "retired" -> {
+                        require(request.id.isEmpty() || request.id.size == 16)
+                        PeerMessage("retired", heads = retiredHeads(request.id, verify = false))
                     }
                     "history" -> {
                         require(request.id.size == 16)
@@ -259,14 +281,59 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             send(response)
         }
     }
-    private suspend fun pull() {
-        val vault = boundary ?: locked()
-        val vaultId = pendingPairing?.vaultId ?: vault.identity()?.vaultId ?: locked()
-        val remoteHeads = request(PeerMessage("heads")).heads
-        require(remoteHeads.size <= 32 && remoteHeads.all { it.device.size == 16 && it.sequence.toULong() <= Long.MAX_VALUE.toULong() } && remoteHeads.map { it.device.hex() }.distinct().size == remoteHeads.size)
-        val localHeads = (vault.acceptedHeads() ?: locked()).associate { it.deviceId.hex() to it.after }
-        for (head in remoteHeads) {
-            var after = localHeads[head.device.hex()] ?: 0uL
+    private fun checkedHeads(heads: List<PeerHead>): List<PeerHead> {
+        require(heads.size <= 32 && heads.all { it.device.size == 16 && it.sequence.toULong() <= Long.MAX_VALUE.toULong() })
+        require(heads.zipWithNext().all { (left, right) -> left.device.hex() < right.device.hex() })
+        return heads
+    }
+
+    private suspend fun localHeads(heads: List<PeerHead>): List<ULong?> {
+        val input = ByteArray(3 + heads.size * 16)
+        input[0] = 15
+        input[1] = 1
+        input[2] = heads.size.toByte()
+        heads.forEachIndexed { i, head -> head.device.copyInto(input, 3 + 16 * i) }
+        val page = PeerBytes(io(input))
+        return List(heads.size) {
+            val enrolled = page.number(1)
+            require(enrolled <= 1uL)
+            page.number(8).takeIf { enrolled == 1uL }
+        }.also { page.end() }
+    }
+
+    private suspend fun retiredHeads(after: ByteArray, verify: Boolean): List<PeerHead> {
+        val page = PeerBytes(io(byteArrayOf(15, if (verify) 2 else 0) + after))
+        val count = page.number(1).toInt()
+        require(count <= 32)
+        return List(count) { PeerHead(page.take(16), page.number(8).toString()) }.also { page.end() }
+    }
+
+    private suspend fun retiredPages(read: suspend (ByteArray) -> List<PeerHead>, visit: suspend (List<PeerHead>) -> Unit) {
+        var after = byteArrayOf()
+        while (true) {
+            val page = checkedHeads(read(after))
+            require(page.isEmpty() || page.first().device.hex() > after.hex())
+            if (page.isNotEmpty()) visit(page)
+            if (page.size < 32) return
+            after = page.last().device
+        }
+    }
+
+    private class HistoryPass {
+        var advanced = false
+        var waiting = false
+    }
+
+    private suspend fun fetchHistory(vault: SyncVaultBoundary, heads: List<PeerHead>, pass: HistoryPass) {
+        val local = localHeads(heads)
+        for ((i, head) in heads.withIndex()) {
+            val accepted = local[i]
+            if (accepted == null) {
+                // Only a verified enrollment can supply this issuer's signing keys.
+                pass.waiting = true
+                continue
+            }
+            var after: ULong = accepted
             val target = head.sequence.toULong()
             while (after < target) {
                 val response = request(PeerMessage("history", bytes = number(target, 8), id = head.device, offset = after.toString()))
@@ -280,51 +347,102 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                     operation.copyInto(encoded, offset)
                     offset += operation.size
                 }
-                vault.stage(vaultId, SyncRecordKind.OPERATION_PAGE, clock(), encoded)
-                checkReport(vault.process() ?: locked())
-                // This is only a bounded fetch position. Durable heads advance exclusively in Rust.
                 val next = response.offset.toULong()
-                require(next > after && next <= target) { "peer history page did not advance" }
-                after = next
+                require(next > after && next <= target && next - after == page.size.toULong())
+                val now = clock()
+                require(now >= 0)
+                val result = PeerBytes(io(byteArrayOf(16) + head.device + number(after, 8) + number(now.toULong(), 8) + record(encoded)))
+                val staged = result.number(2)
+                result.end()
+                require(staged <= next - after)
+                if (staged == 0uL) {
+                    pass.waiting = true
+                    break
+                }
+                val report = vault.process() ?: locked()
+                checkReport(report)
+                if (report.applied > 0) pass.advanced = true
+                after += staged
             }
         }
-        checkReport(vault.process() ?: locked())
-        val accepted = (vault.acceptedHeads() ?: locked()).associate { it.deviceId.hex() to it.after }
-        require(remoteHeads.all { (accepted[it.device.hex()] ?: 0uL) >= it.sequence.toULong() }) { "signed peer history has missing dependencies" }
+        if (!pass.waiting && heads.isNotEmpty()) {
+            val durable = localHeads(heads)
+            pass.waiting = heads.indices.any { i -> durable[i] == null || durable[i]!! < heads[i].sequence.toULong() }
+        }
+    }
+
+    private suspend fun pull(): PeerMessage {
+        val vault = boundary ?: locked()
+        val vaultId = pendingPairing?.vaultId ?: vault.identity()?.vaultId ?: locked()
+        val active = checkedHeads(request(PeerMessage("heads")).heads)
+        do {
+            val pass = HistoryPass()
+            fetchHistory(vault, active, pass)
+            retiredPages({ request(PeerMessage("retired", id = it)).heads }) { fetchHistory(vault, it, pass) }
+            // Signed local revocations remain authoritative if the serving device omitted a prefix.
+            retiredPages({ retiredHeads(it, verify = false) }) { fetchHistory(vault, it, pass) }
+            if (pass.waiting && !pass.advanced) {
+                throw ChurFailure(ChurStatus.RECOVERY_REQUIRED, "signed peer history has missing enrollment or dependencies")
+            }
+        } while (pass.waiting)
+        // Check the exact accepted operation digest at every locally signed nonzero cutoff.
+        retiredPages({ retiredHeads(it, verify = true) }) {}
         val checkpoint = request(PeerMessage("checkpoint")).bytes
+        io(byteArrayOf(13) + record(checkpoint))
         vault.stage(vaultId, SyncRecordKind.CHECKPOINT, clock(), checkpoint)
         val checkpointReport = vault.process() ?: locked()
         checkReport(checkpointReport)
-        require(checkpointReport.pending == 0L) { "peer checkpoint has missing history" }
         if (pendingPairing != null) {
             vault.finishDevicePairing(clock()) ?: locked()
             pairing = null
             refresh()
         }
+        var missing = 0L
         for (collection in vault.ownSyncCollections() ?: locked()) {
-            while (true) {
+            // Tickets place every item in this page behind older undispatched items.
+            // Seeing the first unavailable original again means this peer has had its turn.
+            var firstMissing: ByteArray? = null
+            collect@ while (true) {
                 val plan = vault.ownSyncPlan(collection) ?: locked()
-                require(plan.pendingOperations == 0) { "peer changes have missing dependencies" }
                 if (plan.downloads.isEmpty()) break
-                for (objectPlan in plan.downloads) {
-                    val keyRequest = vault.objectKeyRequest(collection, objectPlan.objectId)
-                    if (keyRequest != null) {
-                        val grant = request(PeerMessage("key", bytes = keyRequest)).bytes
-                        check(vault.objectKeyAccept(byteArrayOf(), grant))
+                var missingHead: ByteArray? = null
+                var missingTail: ByteArray? = null
+                for ((index, objectPlan) in plan.downloads.withIndex()) {
+                    if (firstMissing?.contentEquals(objectPlan.objectId) == true) break@collect
+                    if (!download(vault, collection, objectPlan)) {
+                        if (index == 0) missingHead = objectPlan.objectId
+                        else if (missingTail == null) missingTail = objectPlan.objectId
+                        missing++
                     }
-                    var offset = vault.sharedDownloadOffset(collection, objectPlan.objectId) ?: locked()
-                    require(offset <= objectPlan.length)
-                    while (offset < objectPlan.length) {
-                        val range = request(PeerMessage("range", id = objectPlan.objectId, offset = offset.toString())).bytes
-                        require(range.isNotEmpty() && range.size <= 256 * 1024 && range.size.toULong() <= objectPlan.length - offset)
-                        check(vault.appendSharedDownload(collection, objectPlan.objectId, offset, range))
-                        offset += range.size.toULong()
-                    }
-                    check(vault.finishSharedDownload(collection, objectPlan.objectId, clock()))
                 }
+                // The native queue gives index 0 the last ticket in this batch.
+                if (firstMissing == null) firstMissing = missingTail ?: missingHead
             }
         }
+        return PeerMessage("result", pendingChanges = checkpointReport.pending, missingOriginals = missing)
     }
+
+    private suspend fun download(vault: SyncVaultBoundary, collection: ByteArray, objectPlan: SharedDownload): Boolean {
+        val keyRequest = vault.objectKeyRequest(collection, objectPlan.objectId)
+        if (keyRequest != null) {
+            val grant = request(PeerMessage("key", bytes = keyRequest), allowMissing = true)
+            if (grant.failure != null) return false
+            if (!vault.objectKeyAccept(byteArrayOf(), grant.bytes)) locked()
+        }
+        var offset = vault.sharedDownloadOffset(collection, objectPlan.objectId) ?: locked()
+        require(offset <= objectPlan.length)
+        while (offset < objectPlan.length) {
+            val response = request(PeerMessage("range", id = objectPlan.objectId, offset = offset.toString()), allowMissing = true)
+            if (response.failure != null) return false
+            val range = response.bytes
+            require(range.isNotEmpty() && range.size <= 256 * 1024 && range.size.toULong() <= objectPlan.length - offset)
+            if (!vault.appendSharedDownload(collection, objectPlan.objectId, offset, range)) locked()
+            offset += range.size.toULong()
+        }
+        if (!vault.finishSharedDownload(collection, objectPlan.objectId, clock())) locked()
+        return true
+    }
+
     private fun checkReport(report: SyncProcessReport) {
         if (report.rejected > 0) throw ChurFailure(ChurStatus.fromValue(report.firstRejection), "signed peer history was rejected")
     }

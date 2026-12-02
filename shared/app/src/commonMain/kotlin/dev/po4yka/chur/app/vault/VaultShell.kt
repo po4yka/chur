@@ -213,6 +213,7 @@ data class VaultUiState(
      * something nothing can deliver.
      */
     val sync: PeerSyncStatus? = null,
+    val peerInvitation: dev.po4yka.chur.app.PeerInvitationInput = dev.po4yka.chur.app.PeerInvitationInput(),
     val devicePairing: DevicePairingUiState = DevicePairingUiState(),
     /**
      * The system security patch line, `ANDROID.md` §25.1, or `null` where the
@@ -339,7 +340,8 @@ data class VaultActions(
     val onNoticeShown: (Long) -> Unit = {},
     /** Connect the vault to the server the user named, `SYNC_PROTOCOL_V1.md` §6. */
     val onListenPeer: (String) -> Unit = {},
-    val onConnectPeer: (String) -> Unit = {},
+    val onEditPeerInvitation: (String) -> Unit = {},
+    val onConnectPeer: () -> Unit = {},
     val onStopPeer: () -> Unit = {},
     val onPrepareDevicePairing: () -> Unit = {},
     val onInspectDevicePairing: (String) -> Unit = {},
@@ -1292,7 +1294,8 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                     actions.onLoadPairedDevices, actions.onRevokePairedDevice,
                     onNavigationBusyChange = { pairingBusy = it })
             }
-            item { PeerConnectionCard(sync, actions.onListenPeer, actions.onConnectPeer, actions.onStopPeer) }
+            item { PeerConnectionCard(sync, state.peerInvitation.text, actions.onEditPeerInvitation,
+                actions.onListenPeer, actions.onConnectPeer, actions.onStopPeer) }
         }
         // The entry is always here, and never conditional on whether a second
         // identity already exists. `DECOY_VAULT.md` §10 forbids a setting that

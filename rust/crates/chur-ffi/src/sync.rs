@@ -159,7 +159,7 @@ pub unsafe extern "C" fn chur_sync_stage(
     })
 }
 
-fn operation_page(mut bytes: &[u8]) -> Result<Vec<&[u8]>> {
+pub(crate) fn operation_page(mut bytes: &[u8]) -> Result<Vec<&[u8]>> {
     let mut records = Vec::new();
     while !bytes.is_empty() {
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(|| {

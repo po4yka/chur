@@ -73,7 +73,7 @@ impl Peer {
             TcpStream::connect_timeout(&SocketAddr::new(address, port), Duration::from_secs(3))
                 .map_err(network)?;
         let mut peer = Self::new(secret, true, credential);
-        peer.channel = Some(Channel::create(stream, FRAME_MAX, IDLE_TIMEOUT)?);
+        peer.channel = Some(Channel::create(stream, RECORD_LEN, CANDIDATE_TIMEOUT)?);
         Ok(peer)
     }
     fn new(secret: Key, initiator: bool, credential: PeerCredential) -> Self {
@@ -99,11 +99,14 @@ impl Peer {
     pub fn poll(&mut self) -> Result<bool> {
         if self.channel.is_none() {
             self.accept()?;
+            // Give the session owner a chance to check the newly identified
+            // device before flushing the listener's queued proof.
+            return Ok(false);
         }
         let Some(channel) = self.channel.as_mut() else {
             return Ok(false);
         };
-        channel.pump(true)?;
+        channel.pump(self.remote.is_some())?;
         if channel.handshake(&self.secret, self.initiator)? {
             // The initiator proves itself first; the listener answers only a verified peer.
             channel.authenticate(&self.credential, INITIATOR)?;
@@ -112,6 +115,8 @@ impl Peer {
             && let Some(record) = channel.open()?
         {
             self.remote = Some(channel.verify(&self.credential, LISTENER, &record)?);
+            channel.frame_max = FRAME_MAX;
+            channel.deadline = Instant::now() + IDLE_TIMEOUT;
         }
         Ok(self.remote.is_some() && channel.outgoing.is_empty())
     }
@@ -202,6 +207,13 @@ impl Peer {
         );
         channel.seal(bytes)
     }
+    /// Whether the next socket poll can transmit queued bytes.
+    pub fn has_pending_output(&self) -> bool {
+        self.channel
+            .as_ref()
+            .is_some_and(|channel| channel.sent < channel.outgoing.len())
+    }
+
     /// Flushes queued output without blocking.
     pub fn flush(&mut self) -> Result<bool> {
         self.poll()?;
@@ -210,6 +222,24 @@ impl Peer {
             .as_ref()
             .is_some_and(|channel| channel.outgoing.is_empty()))
     }
+    /// Polls without consuming the next caller frame or allocating a caller-sized buffer.
+    pub fn frame_ready(&mut self) -> Result<bool> {
+        self.poll()?;
+        let Some(channel) = self.channel.as_ref().filter(|_| self.remote.is_some()) else {
+            return Ok(false);
+        };
+        if channel.incoming.len() < 4 {
+            return Ok(false);
+        }
+        let length = frame_length(&channel.incoming)?;
+        ensure!(
+            (16..=channel.frame_max + 16).contains(&length),
+            ResourceLimitExceeded,
+            "peer frame length is invalid"
+        );
+        Ok(channel.incoming.len() - 4 >= length)
+    }
+
     /// Receives a full verified frame, retaining incomplete TCP reads for the next poll.
     pub fn receive(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>> {
         self.poll()?;
@@ -300,12 +330,19 @@ impl Channel {
             self.sent = 0;
         }
         let mut chunk = [0; 64 * 1024];
+        let hello = if self.tx_key.is_none() { HELLO_LEN } else { 0 };
+        // Leave bytes for the next frame in the socket when TCP coalesces them.
+        let limit = hello + 4 + self.frame_max + 16;
         for _ in 0..16 {
-            match self.stream.read(&mut chunk) {
+            let available = (limit - self.incoming.len()).min(chunk.len());
+            if available == 0 {
+                break;
+            }
+            match self.stream.read(&mut chunk[..available]) {
                 Ok(0) => {
                     // A full final frame survives FIN; a truncated frame fails immediately.
                     let complete = if self.tx_key.is_none() {
-                        self.incoming.len() >= HELLO_LEN
+                        self.incoming.len() >= HELLO_LEN || self.incoming.starts_with(LEGACY_MAGIC)
                     } else if self.incoming.len() >= 4 {
                         self.incoming.len() >= frame_length(&self.incoming)? + 4
                     } else {
@@ -319,11 +356,6 @@ impl Channel {
                     break;
                 }
                 Ok(n) => {
-                    ensure!(
-                        self.incoming.len() + n <= self.frame_max + HELLO_LEN + 64,
-                        ResourceLimitExceeded,
-                        "peer frame exceeds limit"
-                    );
                     self.incoming.extend_from_slice(&chunk[..n]);
                     if extend {
                         self.deadline = Instant::now() + IDLE_TIMEOUT;
@@ -588,6 +620,46 @@ mod tests {
         assert!(left.send(&vec![0; FRAME_MAX + 1]).is_err());
     }
     #[test]
+    fn a_coalesced_application_frame_waits_for_the_connector_to_verify_the_listener() {
+        let (mut listener, port, secret) = invitation();
+        let mut connector = Peer::connect(LOOPBACK, port, secret, credential(3, 0x30)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while listener.remote_device().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "listener did not verify the connector"
+            );
+            connector.poll().unwrap();
+            listener.poll().unwrap();
+        }
+        assert!(connector.remote_device().is_none());
+        while !listener.flush().unwrap() {
+            assert!(Instant::now() < deadline);
+        }
+        let payload = vec![0x42; 8192];
+        listener.send(&payload).unwrap();
+        while !listener.flush().unwrap() {
+            assert!(Instant::now() < deadline);
+        }
+
+        // Wait until both encrypted frames are available in the same TCP receive buffer.
+        let mut together = vec![0; RECORD_LEN + payload.len() + 2 * (4 + 16)];
+        let socket = &connector.channel.as_ref().unwrap().stream;
+        loop {
+            assert!(Instant::now() < deadline, "both frames did not arrive");
+            match socket.peek(&mut together) {
+                Ok(n) if n == together.len() => break,
+                Ok(_) => {}
+                Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock),
+            }
+            std::thread::yield_now();
+        }
+        assert!(connector.poll().unwrap());
+        assert!(connector.channel.as_ref().unwrap().incoming.is_empty());
+        assert_eq!(&*connector.receive().unwrap().unwrap(), &payload);
+    }
+
+    #[test]
     fn no_caller_frame_moves_before_the_remote_device_is_verified() {
         let (mut listener, port, secret) = invitation();
         let mut connector = Peer::connect(LOOPBACK, port, secret, credential(3, 0x30)).unwrap();
@@ -595,7 +667,12 @@ mod tests {
             connector.send(b"early").unwrap_err().status(),
             ChurStatus::Conflict
         );
+        let initial = connector.channel.as_ref().unwrap();
+        assert_eq!(initial.frame_max, RECORD_LEN);
+        let deadline = initial.deadline;
+        assert!(deadline <= Instant::now() + CANDIDATE_TIMEOUT);
         assert!(connector.receive().unwrap().is_none());
+        assert_eq!(connector.channel.as_ref().unwrap().deadline, deadline);
         assert!(listener.receive().unwrap().is_none());
         assert!(listener.remote_device().is_none());
     }

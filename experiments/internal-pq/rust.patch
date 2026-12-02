@@ -343,7 +343,7 @@ index 6b44862e..897c5593 100644
  # The boot clock of the password-attempt delay, PASSWORD_PROFILE.md section 11.
  # Already in the production graph through getrandom and cpufeatures; the
 diff --git a/rust/crates/chur-catalog/src/device_pairing.rs b/rust/crates/chur-catalog/src/device_pairing.rs
-index 97ce771d..91b5f7b0 100644
+index 0b5b527a..91b5f7b0 100644
 --- a/rust/crates/chur-catalog/src/device_pairing.rs
 +++ b/rust/crates/chur-catalog/src/device_pairing.rs
 @@ -1,6 +1,7 @@
@@ -354,7 +354,7 @@ index 97ce771d..91b5f7b0 100644
  use chur_crypto::{Key, Nonce, random};
  use chur_format::codec::{Reader, Writer};
  use chur_sync_protocol::checkpoint::Checkpoint;
-@@ -690,7 +691,7 @@ fn trusted_membership(
+@@ -690,7 +691,7 @@
      })
  }
  
@@ -363,33 +363,15 @@ index 97ce771d..91b5f7b0 100644
      membership
          .active_device_ids()
          .filter_map(|device| {
-@@ -765,25 +766,7 @@ pub fn finalize(db: &mut CatalogDb, root: &Key, vault: Id, now_ms: u64) -> Resul
-         AuthenticationFailed,
+@@ -766,6 +767,8 @@
          "downloaded pairing enrollment differs"
      );
--    for head in checkpoint.heads() {
--        // Delivery never returns an operation above a revocation cutoff, and its head creates no floor.
--        if sync_log::above_revocation_cutoff(&membership, head.device_id(), head.device_sequence())
--        {
--            continue;
--        }
--        let record = sync_log::record_at(db, head.device_id(), head.device_sequence())?
--            .ok_or_else(|| {
--                Error::new(
--                    ChurStatus::RecoveryRequired,
--                    "pairing checkpoint prefix is incomplete",
--                )
--            })?;
--        ensure!(
--            Operation::decode(&record)?.digest() == *head.operation_digest(),
--            SyncHeadRollback,
--            "pairing checkpoint prefix differs"
--        );
--    }
-+    crate::sync_engine::require_checkpoint_prefixes(db, &membership, &checkpoint)?;
-     // The downloaded log has validated every stored checkpoint. Keep a newer
-     // source checkpoint instead of replacing its floor evidence with approval.
+     crate::sync_engine::require_checkpoint_prefixes(db, &membership, &checkpoint)?;
++    // The downloaded log has validated every stored checkpoint. Keep a newer
++    // source checkpoint instead of replacing its floor evidence with approval.
      let existing: Option<Vec<u8>> = db
+         .connection()
+         .query_row(
 diff --git a/rust/crates/chur-catalog/src/object_grants.rs b/rust/crates/chur-catalog/src/object_grants.rs
 index 4dd59f6d..8f876915 100644
 --- a/rust/crates/chur-catalog/src/object_grants.rs
@@ -1067,15 +1049,14 @@ index fdc44bcc..36ef29cf 100644
          let late_membership = [
              (
 diff --git a/rust/crates/chur-catalog/src/sync_engine.rs b/rust/crates/chur-catalog/src/sync_engine.rs
-index e367aebe..777e0f8c 100644
+index 3959c0a3..777e0f8c 100644
 --- a/rust/crates/chur-catalog/src/sync_engine.rs
 +++ b/rust/crates/chur-catalog/src/sync_engine.rs
 @@ -1,9 +1,11 @@
  //! Locked ciphertext staging and unlocked inbound processing.
  
--use chur_core::{ChurStatus, Error, Id, Result};
 +use chur_core::limits::sync as bounds;
-+use chur_core::{ChurStatus, Error, Id, Result, ensure};
+ use chur_core::{ChurStatus, Error, Id, Result, ensure};
  use chur_crypto::Key;
  use chur_crypto::commit;
  use chur_sync_protocol::checkpoint::Checkpoint;
@@ -1083,7 +1064,7 @@ index e367aebe..777e0f8c 100644
  use chur_sync_protocol::operation_log::{ApplyOutcome, CheckpointOutcome};
  
  use crate::paths::VaultRoot;
-@@ -36,8 +38,8 @@ pub struct ProcessReport {
+@@ -36,8 +38,8 @@
      /// Stable status of the first rejected record, or of the first fork or
      /// rollback verdict when the pass reached one.
      ///
@@ -1094,7 +1075,7 @@ index e367aebe..777e0f8c 100644
      /// record and hide the verdict behind its rejection. The engine freezes the
      /// chain and drops the record, so no later pass reports the fork again,
      /// and `ERROR_MODEL.md` "Wire and persistence compatibility" says a server
-@@ -64,20 +66,92 @@ pub fn stage_inbound_records<'a>(
+@@ -64,17 +66,30 @@
      staged_at_ms: u64,
      records: impl IntoIterator<Item = &'a [u8]>,
  ) -> Result<()> {
@@ -1136,68 +1117,6 @@ index e367aebe..777e0f8c 100644
      LockedStaging::open(root.sync_inbox(&vault_id))?.stage_many(staged_at_ms, framed)
  }
  
-+/// Checks that the authenticated peer signed a checkpoint whose prefixes have arrived.
-+/// An accepted checkpoint can also name a future floor. That floor alone cannot
-+/// confirm that this device has received the peer's history.
-+pub fn confirm_peer_history(db: &CatalogDb, peer: &Id, bytes: &[u8]) -> Result<()> {
-+    let checkpoint = Checkpoint::decode(bytes)?;
-+    let membership = sync_membership::load(db)?.ok_or_else(|| {
-+        Error::new(
-+            ChurStatus::AuthenticationFailed,
-+            "peer membership is absent",
-+        )
-+    })?;
-+    ensure!(
-+        checkpoint.vault_id() == membership.vault_id()
-+            && checkpoint.issuer_device_id() == peer
-+            && membership.is_active(peer),
-+        AuthenticationFailed,
-+        "checkpoint does not identify the active peer"
-+    );
-+    let issuer = membership.device(peer).ok_or_else(|| {
-+        Error::new(
-+            ChurStatus::AuthenticationFailed,
-+            "checkpoint issuer is unknown",
-+        )
-+    })?;
-+    ensure!(
-+        issuer
-+            .signing_public_keys()
-+            .any(|key| checkpoint.verify_signature(key).is_ok()),
-+        AuthenticationFailed,
-+        "checkpoint signature did not verify"
-+    );
-+    require_checkpoint_prefixes(db, &membership, &checkpoint)
-+}
-+
-+pub(crate) fn require_checkpoint_prefixes(
-+    db: &CatalogDb,
-+    membership: &chur_sync_protocol::state::MembershipState,
-+    checkpoint: &Checkpoint,
-+) -> Result<()> {
-+    for head in checkpoint.heads() {
-+        if sync_log::above_revocation_cutoff(membership, head.device_id(), head.device_sequence()) {
-+            continue;
-+        }
-+        let (operation, _) = sync_log::operation_at(db, head.device_id(), head.device_sequence())?
-+            .ok_or_else(|| {
-+                Error::new(
-+                    ChurStatus::RecoveryRequired,
-+                    "checkpoint history is incomplete",
-+                )
-+            })?;
-+        ensure!(
-+            operation.digest() == *head.operation_digest(),
-+            SyncHeadRollback,
-+            "checkpoint differs from delivered history"
-+        );
-+    }
-+    Ok(())
-+}
-+
- /// Validates and applies retained records after the vault unlocks.
- pub fn process_staged(
-     db: &mut CatalogDb,
 diff --git a/rust/crates/chur-catalog/src/sync_log.rs b/rust/crates/chur-catalog/src/sync_log.rs
 index 9baf07e0..28946a51 100644
 --- a/rust/crates/chur-catalog/src/sync_log.rs
@@ -1411,18 +1330,10 @@ index 0ce4efa2..a8866da4 100644
          db.transaction(|transaction| {
              transaction
 diff --git a/rust/crates/chur-catalog/tests/sync_engine.rs b/rust/crates/chur-catalog/tests/sync_engine.rs
-index 22572608..0104fdf1 100644
+index 3bbfd871..af9c1c56 100644
 --- a/rust/crates/chur-catalog/tests/sync_engine.rs
 +++ b/rust/crates/chur-catalog/tests/sync_engine.rs
-@@ -12,6 +12,7 @@ use chur_catalog::{
- use chur_core::Id;
- use chur_crypto::{Key, Nonce, random};
- use chur_sync_protocol::KeyDomain;
-+use chur_sync_protocol::checkpoint::{Checkpoint, CheckpointHead};
- use chur_sync_protocol::membership::{EnrollmentRecord, RevocationRecord};
- use chur_sync_protocol::operation::{DeviceSigningKey, Operation};
- use chur_sync_protocol::payload::{OperationPayload, PayloadBody};
-@@ -28,21 +29,89 @@ fn unlocked_processing_removes_validated_records_and_reports_rejections() {
+@@ -29,10 +29,15 @@
      let mut db = CatalogDb::open(&CatalogLocation::Memory, &catalog_key).expect("catalog");
      schema::open_at_current_version(&mut db, 1).expect("schema");
      let signing_key = DeviceSigningKey::from_seed([3; 32]);
@@ -1442,41 +1353,7 @@ index 22572608..0104fdf1 100644
      let (membership, mut log, operation) =
          sync_receive::provision_initial_membership(&mut db, &root, &signing_key, &enrollment)
              .expect("provision");
-     let checkpoint = log
-         .issue_own_checkpoint(&mut db, &membership, &id(4), &signing_key, 7)
-         .expect("checkpoint");
-+    sync_engine::confirm_peer_history(&db, &id(4), &checkpoint.encode()).expect("delivered prefix");
-+    assert_eq!(
-+        sync_engine::confirm_peer_history(&db, &id(9), &checkpoint.encode())
-+            .expect_err("checkpoint of another device")
-+            .status(),
-+        chur_core::ChurStatus::AuthenticationFailed
-+    );
-+    for (sequence, status) in [
-+        (1, chur_core::ChurStatus::SyncHeadRollback),
-+        (2, chur_core::ChurStatus::RecoveryRequired),
-+    ] {
-+        let unseen = Checkpoint::new(
-+            vault_id,
-+            id(4),
-+            sequence,
-+            membership.generation(),
-+            *membership.commitment(),
-+            vec![CheckpointHead::new(id(4), sequence, [0x55; 32])],
-+            *checkpoint.collection_epoch_commitment(),
-+            *checkpoint.catalog_state_commitment(),
-+        )
-+        .expect("checkpoint")
-+        .sign(&signing_key);
-+        assert_eq!(
-+            sync_engine::confirm_peer_history(&db, &id(4), &unseen.encode())
-+                .expect_err("missing signed prefix")
-+                .status(),
-+            status
-+        );
-+    }
-     let path = std::env::temp_dir().join(format!(
-         "chur-sync-engine-{}",
+@@ -44,6 +49,39 @@
          random::id().expect("random id").to_hex()
      ));
      let vault_root = VaultRoot::new(&path);
@@ -1516,7 +1393,7 @@ index 22572608..0104fdf1 100644
      sync_engine::stage_inbound(
          &vault_root,
          vault_id,
-@@ -59,12 +128,14 @@ fn unlocked_processing_removes_validated_records_and_reports_rejections() {
+@@ -60,12 +98,14 @@
          &checkpoint.encode(),
      )
      .expect("stage checkpoint");
@@ -1532,7 +1409,7 @@ index 22572608..0104fdf1 100644
      )
      .expect("stage malformed");
      let mut staging = LockedStaging::open(vault_root.sync_inbox(&vault_id)).expect("staging");
-@@ -76,7 +147,7 @@ fn unlocked_processing_removes_validated_records_and_reports_rejections() {
+@@ -77,7 +117,7 @@
      assert_eq!(report.rejected, 1);
      assert_eq!(
          report.first_rejection,
@@ -1540,8 +1417,8 @@ index 22572608..0104fdf1 100644
 +        Some(chur_core::ChurStatus::AuthenticationFailed)
      );
      assert_eq!(staging.len(10).expect("remaining"), 0);
-     std::fs::remove_dir_all(path).expect("cleanup");
-@@ -96,10 +167,15 @@ fn a_fork_verdict_outranks_an_earlier_rejection() {
+     sync_engine::confirm_peer_history(&mut db, &id(4), &checkpoint.encode())
+@@ -139,10 +179,15 @@
      let mut db = CatalogDb::open(&CatalogLocation::Memory, &catalog_key).expect("catalog");
      schema::open_at_current_version(&mut db, 1).expect("schema");
      let signing_key = DeviceSigningKey::from_seed([3; 32]);
@@ -1561,7 +1438,7 @@ index 22572608..0104fdf1 100644
      let (_, _, accepted) =
          sync_receive::provision_initial_membership(&mut db, &root, &signing_key, &enrollment)
              .expect("provision");
-@@ -161,8 +237,10 @@ fn a_fork_verdict_outranks_an_earlier_rejection() {
+@@ -204,8 +249,10 @@
          random::id().expect("random id").to_hex()
      ));
      let vault_root = VaultRoot::new(&path);
@@ -1573,7 +1450,7 @@ index 22572608..0104fdf1 100644
          (8, accepted.encode()),
          (9, fork.encode()),
      ] {
-@@ -203,9 +281,15 @@ fn a_revoked_peer_tail_applies_from_the_retained_inbox() {
+@@ -246,9 +293,15 @@
      let mut db = CatalogDb::open(&CatalogLocation::Memory, &catalog_key).expect("catalog");
      schema::open_at_current_version(&mut db, 1).expect("schema");
      let owner_key = DeviceSigningKey::from_seed([3; 32]);
@@ -1592,7 +1469,7 @@ index 22572608..0104fdf1 100644
      let (membership, _, _) =
          sync_receive::provision_initial_membership(&mut db, &root, &owner_key, &initial)
              .expect("provision");
-@@ -215,7 +299,8 @@ fn a_revoked_peer_tail_applies_from_the_retained_inbox() {
+@@ -258,7 +311,8 @@
          vault_id,
          id(6),
          peer_key.verifying_key(),
@@ -2868,21 +2745,13 @@ index b6f4a242..605db0e4 100644
          let (handle, runtime, path) = registered_handle();
          assert_eq!(
 diff --git a/rust/crates/chur-ffi/src/peer.rs b/rust/crates/chur-ffi/src/peer.rs
-index 77b3bda4..ec9fd0eb 100644
+index 22389701..5ce177bd 100644
 --- a/rust/crates/chur-ffi/src/peer.rs
 +++ b/rust/crates/chur-ffi/src/peer.rs
-@@ -10,7 +10,7 @@ use chur_media::peer_transport::{FRAME_MAX, Peer};
- /// Operates one ephemeral connection owned by an unlocked vault session.
- /// Commands: listen=1, connect=2, poll=3, send=4, receive=5, close=6, flush=7,
- /// signed device history=8, authenticated device=9, pairing evidence=10,
--/// object key for the peer=11, and object ciphertext range=12.
-+/// object key for the peer=11, object ciphertext range=12, confirm delivered history=13.
- /// Frames, history, keys, and ciphertext move only after the peer proved its
- /// enrolled device key, and each such command checks the current membership again.
- /// Nothing is persisted by the transport.
-@@ -40,10 +40,10 @@ pub unsafe extern "C" fn chur_peer_call(
-                     Some(1) => 34,
-                     Some(3 | 7) => 1,
+@@ -41,11 +41,11 @@
+                     Some(3 | 7 | 14) => 1,
+                     Some(15) => 1 + 32 * 24,
+                     Some(16) => 2,
                      Some(5) => FRAME_MAX + 1,
 -                    Some(8) => FRAME_MAX / 8,
 +                    Some(8) => FRAME_MAX / 2,
@@ -2894,7 +2763,7 @@ index 77b3bda4..ec9fd0eb 100644
                      Some(12) => crate::sharing_publish::RANGE_MAX as usize,
                      _ => 0,
                  },
-@@ -202,7 +202,7 @@ fn dispatch(
+@@ -292,7 +292,7 @@
                  if sequence > until {
                      break;
                  }
@@ -2903,23 +2772,6 @@ index 77b3bda4..ec9fd0eb 100644
                      ensure!(
                          !page.is_empty(),
                          ResourceLimitExceeded,
-@@ -290,6 +290,16 @@ fn dispatch(
-                 session, &object, offset, max_bytes,
-             )?);
-         }
-+        13 => {
-+            let bytes = reader.variable(FRAME_MAX as u32)?;
-+            reader.finish()?;
-+            let device = authenticated(session, state)?;
-+            chur_catalog::sync_engine::confirm_peer_history(
-+                session.catalog_ref()?,
-+                &device,
-+                bytes,
-+            )?;
-+        }
-         _ => return Err(Error::new(ChurStatus::InvalidInput, "unknown peer command")),
-     }
-     Ok(writer.finish())
 diff --git a/rust/crates/chur-ffi/src/sharing.rs b/rust/crates/chur-ffi/src/sharing.rs
 index 922373d6..31a30cb7 100644
 --- a/rust/crates/chur-ffi/src/sharing.rs
@@ -3525,7 +3377,7 @@ index 48eaa41d..682326dd 100644
          None => None,
      };
 diff --git a/rust/crates/chur-media/src/peer_transport.rs b/rust/crates/chur-media/src/peer_transport.rs
-index d48d6935..996ef2a3 100644
+index fab780b1..cfe29df7 100644
 --- a/rust/crates/chur-media/src/peer_transport.rs
 +++ b/rust/crates/chur-media/src/peer_transport.rs
 @@ -1,10 +1,10 @@
@@ -3541,7 +3393,7 @@ index d48d6935..996ef2a3 100644
  use chur_crypto::{Key, Nonce, aead, random};
  use chur_sync_protocol::peer_auth::{PeerCredential, RECORD_LEN};
  use std::io::{Read, Write};
-@@ -14,12 +14,6 @@ use zeroize::Zeroizing;
+@@ -14,12 +14,6 @@
  
  /// Maximum plaintext in one bounded peer frame.
  pub const FRAME_MAX: usize = 4 * 1024 * 1024;
@@ -3554,7 +3406,7 @@ index d48d6935..996ef2a3 100644
  /// Unproven connections that one invitation examines at the same time.
  const CANDIDATES_MAX: usize = 4;
  /// Failed connections after which an invitation closes.
-@@ -33,7 +27,6 @@ pub struct Peer {
+@@ -33,7 +27,6 @@
      candidates: Vec<Channel>,
      channel: Option<Channel>,
      secret: Key,
@@ -3562,7 +3414,7 @@ index d48d6935..996ef2a3 100644
      deadline: Instant,
      failures: u32,
      credential: PeerCredential,
-@@ -52,8 +45,8 @@ impl Peer {
+@@ -52,8 +45,8 @@
          let listener = TcpListener::bind((address, 0)).map_err(network)?;
          listener.set_nonblocking(true).map_err(network)?;
          let port = listener.local_addr().map_err(network)?.port();
@@ -3573,12 +3425,12 @@ index d48d6935..996ef2a3 100644
          peer.listener = Some(listener);
          Ok((peer, port, secret))
      }
-@@ -72,17 +65,20 @@ impl Peer {
+@@ -72,17 +65,20 @@
          let stream =
              TcpStream::connect_timeout(&SocketAddr::new(address, port), Duration::from_secs(3))
                  .map_err(network)?;
 -        let mut peer = Self::new(secret, true, credential);
--        peer.channel = Some(Channel::create(stream, FRAME_MAX, IDLE_TIMEOUT)?);
+-        peer.channel = Some(Channel::create(stream, RECORD_LEN, CANDIDATE_TIMEOUT)?);
 +        let mut peer = Self::new(secret, credential);
 +        peer.channel = Some(Channel::create(
 +            stream,
@@ -3598,13 +3450,11 @@ index d48d6935..996ef2a3 100644
              deadline: Instant::now() + IDLE_TIMEOUT,
              failures: 0,
              credential,
-@@ -103,15 +99,18 @@ impl Peer {
-         let Some(channel) = self.channel.as_mut() else {
+@@ -107,9 +103,10 @@
              return Ok(false);
          };
--        channel.pump(true)?;
+         channel.pump(self.remote.is_some())?;
 -        if channel.handshake(&self.secret, self.initiator)? {
-+        channel.pump(self.remote.is_some())?;
 +        if channel.handshake(&self.secret)? {
              // The initiator proves itself first; the listener answers only a verified peer.
              channel.authenticate(&self.credential, INITIATOR)?;
@@ -3612,14 +3462,7 @@ index d48d6935..996ef2a3 100644
          }
          if self.remote.is_none()
              && let Some(record) = channel.open()?
-         {
-             self.remote = Some(channel.verify(&self.credential, LISTENER, &record)?);
-+            channel.frame_max = FRAME_MAX;
-+            channel.deadline = Instant::now() + IDLE_TIMEOUT;
-         }
-         Ok(self.remote.is_some() && channel.outgoing.is_empty())
-     }
-@@ -134,7 +133,7 @@ impl Peer {
+@@ -139,7 +136,7 @@
              }
          }
          for stream in accepted {
@@ -3628,7 +3471,7 @@ index d48d6935..996ef2a3 100644
                  Ok(candidate) => self.candidates.push(candidate),
                  Err(_) => self.reject()?,
              }
-@@ -151,6 +150,7 @@ impl Peer {
+@@ -156,6 +153,7 @@
                      self.listener = None;
                      self.remote = Some(channel.verify(&self.credential, INITIATOR, &record)?);
                      channel.authenticate(&self.credential, LISTENER)?;
@@ -3636,7 +3479,7 @@ index d48d6935..996ef2a3 100644
                      channel.frame_max = FRAME_MAX;
                      channel.deadline = Instant::now() + IDLE_TIMEOUT;
                      self.channel = Some(channel);
-@@ -176,7 +176,7 @@ impl Peer {
+@@ -181,7 +179,7 @@
          Ok(())
      }
      /// Closes the invitation. This is reached only while no connection has proven the
@@ -3645,7 +3488,7 @@ index d48d6935..996ef2a3 100644
      /// is not a session result, and an unauthenticated host can send it.
      fn closed(&self, status: ChurStatus, message: &'static str) -> Error {
          if self.legacy {
-@@ -223,7 +223,8 @@ impl Peer {
+@@ -253,7 +251,8 @@
  /// One TCP stream with its handshake state and direction keys.
  struct Channel {
      stream: TcpStream,
@@ -3655,7 +3498,7 @@ index d48d6935..996ef2a3 100644
      tx_key: Option<Key>,
      rx_key: Option<Key>,
      tx_sequence: u64,
-@@ -233,24 +234,21 @@ struct Channel {
+@@ -263,24 +262,21 @@
      sent: usize,
      deadline: Instant,
      frame_max: usize,
@@ -3686,7 +3529,7 @@ index d48d6935..996ef2a3 100644
              tx_key: None,
              rx_key: None,
              tx_sequence: 0,
-@@ -259,8 +257,7 @@ impl Channel {
+@@ -289,8 +285,7 @@
              outgoing,
              sent: 0,
              deadline: Instant::now() + timeout,
@@ -3696,7 +3539,7 @@ index d48d6935..996ef2a3 100644
              transcript: [0; 32],
              binding: None,
          })
-@@ -268,7 +265,7 @@ impl Channel {
+@@ -298,7 +293,7 @@
      /// Advances an unproven listener connection; a frame means the secret is proven.
      fn prove(&mut self, secret: &Key) -> Result<Option<Zeroizing<Vec<u8>>>> {
          self.pump(false)?;
@@ -3705,10 +3548,13 @@ index d48d6935..996ef2a3 100644
          self.open()
      }
      /// Pumps bounded nonblocking IO. An established stream extends its idle deadline.
-@@ -300,14 +297,29 @@ impl Channel {
+@@ -330,9 +325,16 @@
              self.sent = 0;
          }
          let mut chunk = [0; 64 * 1024];
+-        let hello = if self.tx_key.is_none() { HELLO_LEN } else { 0 };
+-        // Leave bytes for the next frame in the socket when TCP coalesces them.
+-        let limit = hello + 4 + self.frame_max + 16;
 +        let flight_len = if self.tx_key.is_some() {
 +            0
 +        } else if self.remote_role == LISTENER {
@@ -3720,16 +3566,13 @@ index d48d6935..996ef2a3 100644
 +        // carries the next frame, leave it in the socket until its turn.
 +        let limit = flight_len + self.frame_max + 4 + 16;
          for _ in 0..16 {
--            match self.stream.read(&mut chunk) {
-+            let available = (limit - self.incoming.len()).min(chunk.len());
-+            if available == 0 {
-+                break;
-+            }
-+            match self.stream.read(&mut chunk[..available]) {
+             let available = (limit - self.incoming.len()).min(chunk.len());
+             if available == 0 {
+@@ -342,9 +344,10 @@
                  Ok(0) => {
                      // A full final frame survives FIN; a truncated frame fails immediately.
                      let complete = if self.tx_key.is_none() {
--                        self.incoming.len() >= HELLO_LEN
+-                        self.incoming.len() >= HELLO_LEN || self.incoming.starts_with(LEGACY_MAGIC)
 +                        self.incoming.len() >= flight_len
 +                            || peer::check_prefix(&self.incoming, self.remote_role).is_err()
                      } else if self.incoming.len() >= 4 {
@@ -3738,19 +3581,7 @@ index d48d6935..996ef2a3 100644
                      } else {
                          false
                      };
-@@ -319,11 +331,6 @@ impl Channel {
-                     break;
-                 }
-                 Ok(n) => {
--                    ensure!(
--                        self.incoming.len() + n <= self.frame_max + HELLO_LEN + 64,
--                        ResourceLimitExceeded,
--                        "peer frame exceeds limit"
--                    );
-                     self.incoming.extend_from_slice(&chunk[..n]);
-                     if extend {
-                         self.deadline = Instant::now() + IDLE_TIMEOUT;
-@@ -335,43 +342,39 @@ impl Channel {
+@@ -367,43 +370,39 @@
          }
          Ok(())
      }
@@ -3821,7 +3652,7 @@ index d48d6935..996ef2a3 100644
          let (tx, rx) = if initiator {
              (keys.initiator, keys.listener)
          } else {
-@@ -632,7 +635,7 @@ mod tests {
+@@ -709,7 +708,7 @@
          let (mut listener, port, secret) = invitation();
          let _idle = TcpStream::connect((LOOPBACK, port)).unwrap();
          let mut garbage = TcpStream::connect((LOOPBACK, port)).unwrap();
@@ -3830,7 +3661,7 @@ index d48d6935..996ef2a3 100644
          await_failures(&mut listener, 1, || {});
          let mut right = join(&mut listener, port, secret);
          assert_eq!(
-@@ -645,7 +648,7 @@ mod tests {
+@@ -722,7 +721,7 @@
          let (mut listener, port, _) = invitation();
          listener.failures = ATTEMPTS_MAX - 1;
          let mut garbage = TcpStream::connect((LOOPBACK, port)).unwrap();
@@ -3839,7 +3670,7 @@ index d48d6935..996ef2a3 100644
          let error = listener_failure(&mut listener, || {});
          assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
          let (mut expired, _, _) = invitation();
-@@ -656,35 +659,37 @@ mod tests {
+@@ -733,35 +732,37 @@
          );
      }
      #[test]
@@ -3906,7 +3737,7 @@ index d48d6935..996ef2a3 100644
      }
      #[test]
      fn a_handshake_with_a_key_other_than_the_enrolled_device_key_fails() {
-@@ -738,13 +743,14 @@ mod tests {
+@@ -815,13 +816,14 @@
          second.secret = secret.duplicate();
          // A host that holds the invitation completes the handshake and sends the old record.
          let stream = TcpStream::connect((LOOPBACK, port)).unwrap();

@@ -1,6 +1,6 @@
 //! Locked ciphertext staging and unlocked inbound processing.
 
-use chur_core::{ChurStatus, Error, Id, Result};
+use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::Key;
 use chur_crypto::commit;
 use chur_sync_protocol::checkpoint::Checkpoint;
@@ -76,6 +76,74 @@ pub fn stage_inbound_records<'a>(
         })
         .collect::<Result<Vec<_>>>()?;
     LockedStaging::open(root.sync_inbox(&vault_id))?.stage_many(staged_at_ms, framed)
+}
+
+/// Checks that the authenticated peer signed a checkpoint whose prefixes have arrived.
+/// An accepted checkpoint can also name a future floor. That floor alone cannot
+/// confirm that this device has received the peer's history.
+pub fn confirm_peer_history(db: &mut CatalogDb, peer: &Id, bytes: &[u8]) -> Result<()> {
+    let checkpoint = Checkpoint::decode(bytes)?;
+    let membership = sync_membership::load(db)?.ok_or_else(|| {
+        Error::new(
+            ChurStatus::AuthenticationFailed,
+            "peer membership is absent",
+        )
+    })?;
+    ensure!(
+        checkpoint.vault_id() == membership.vault_id()
+            && checkpoint.issuer_device_id() == peer
+            && membership.is_active(peer),
+        AuthenticationFailed,
+        "checkpoint does not identify the active peer"
+    );
+    let issuer = membership.device(peer).ok_or_else(|| {
+        Error::new(
+            ChurStatus::AuthenticationFailed,
+            "checkpoint issuer is unknown",
+        )
+    })?;
+    ensure!(
+        issuer
+            .signing_public_keys()
+            .any(|key| checkpoint.verify_signature(key).is_ok()),
+        AuthenticationFailed,
+        "checkpoint signature did not verify"
+    );
+    let delivered = require_checkpoint_prefixes(db, &membership, &checkpoint);
+    if delivered.as_ref().is_err_and(|error| {
+        matches!(
+            error.status(),
+            ChurStatus::SyncHeadRollback | ChurStatus::RecoveryRequired
+        )
+    }) {
+        sync_log::check_undelivered_checkpoint(db, &membership, &checkpoint)?;
+    }
+    delivered
+}
+
+pub(crate) fn require_checkpoint_prefixes(
+    db: &CatalogDb,
+    membership: &chur_sync_protocol::state::MembershipState,
+    checkpoint: &Checkpoint,
+) -> Result<()> {
+    for head in checkpoint.heads() {
+        if sync_log::above_revocation_cutoff(membership, head.device_id(), head.device_sequence()) {
+            continue;
+        }
+        let (operation, _) = sync_log::operation_at(db, head.device_id(), head.device_sequence())?
+            .ok_or_else(|| {
+                Error::new(
+                    ChurStatus::RecoveryRequired,
+                    "checkpoint history is incomplete",
+                )
+            })?;
+        ensure!(
+            operation.digest() == *head.operation_digest(),
+            SyncHeadRollback,
+            "checkpoint differs from delivered history"
+        );
+    }
+    Ok(())
 }
 
 /// Validates and applies retained records after the vault unlocks.

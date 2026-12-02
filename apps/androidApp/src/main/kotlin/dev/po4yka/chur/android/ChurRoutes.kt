@@ -655,6 +655,7 @@ private fun VaultRoute(controller: ChurController) {
     val operation by controller.activeOperation.collectAsState()
     val vaultState by controller.vaultState.collectAsState()
     val syncStatus by controller.syncStatus.collectAsState()
+    val peerInvitation by controller.peerInvitation.collectAsState()
     val vaultDevicePairing by controller.devicePairing.collectAsState()
     val deviceSlotStrict by controller.deviceSlotStrict.collectAsState()
     val appLockEnabled by controller.appLockEnabled.collectAsState()
@@ -1413,6 +1414,7 @@ private fun VaultRoute(controller: ChurController) {
                 quickSettingsLockBusy = quickSettingsLockBusy,
                 quickSettingsLockMessage = quickSettingsLockMessage,
                 sync = syncStatus,
+                peerInvitation = peerInvitation,
                 devicePairing = vaultDevicePairing,
                 systemSecurity = systemSecurityLine(patchLevels, publishedCheck),
             ),
@@ -1621,7 +1623,8 @@ private fun VaultRoute(controller: ChurController) {
                 onAddDeviceSlot = controller::enrollDeviceSlot,
                 onToggleDeviceSlotPolicy = controller::toggleDeviceSlotPolicy,
                 onListenPeer = { address -> localNetwork { controller.listenForPeer(address) } },
-                onConnectPeer = { invitation -> localNetwork { controller.connectToPeer(invitation) } },
+                onEditPeerInvitation = controller::editPeerInvitation,
+                onConnectPeer = { localNetwork(controller::connectToPeer) },
                 onStopPeer = controller::stopPeerSync,
             ),
             systemBack = { enabled, onBack -> BackHandler(enabled = enabled, onBack = onBack) },

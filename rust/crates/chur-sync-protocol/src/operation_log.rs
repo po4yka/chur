@@ -887,12 +887,11 @@ impl OperationLog {
         }
 
         for observed in operation.observed_heads() {
-            let device = membership.device(observed.device_id()).ok_or_else(|| {
-                Error::new(
-                    ChurStatus::AuthenticationFailed,
-                    "operation observes an unknown device",
-                )
-            })?;
+            // The enrolled author can have observed a device whose signed
+            // enrollment has not arrived yet. The dependency has no authority.
+            let Some(device) = membership.device(observed.device_id()) else {
+                return Ok(ApplyOutcome::PendingCause);
+            };
             // A still-authorized signer can retain an observation made before
             // it learned the revocation. That claim grants no authority to the
             // revoked device and cannot require its forbidden future records.
@@ -1844,6 +1843,58 @@ mod tests {
         assert!(log.head(&id(6)).is_none());
         assert!(log.accept(&first, &membership).expect("pinned") == ApplyOutcome::Applied);
         assert_eq!(log.head(&id(6)), Some((1, first.digest())));
+    }
+
+    #[test]
+    fn an_enrolled_authors_observation_waits_for_the_other_enrollment_and_record() {
+        let (enrolled, issuer, second, _) = enrolled_second_device();
+        let initial = EnrollmentRecord::initial(
+            id(1),
+            id(2),
+            issuer.verifying_key(),
+            *enrolled.device(&id(2)).expect("issuer").hpke_public_key(),
+        )
+        .expect("initial")
+        .sign(&issuer);
+        let earlier = MembershipState::bootstrap(&initial).expect("initial membership");
+        let cause = operation_for(&second, id(6), 1, [0; 32], 10);
+        let observer = Operation::seal(
+            id(20),
+            id(1),
+            id(2),
+            1,
+            [0; 32],
+            vec![crate::operation::ObservedHead::new(id(6), 1)],
+            id(9),
+            &Key::new([8; 32]),
+            Nonce::new([21; 24]),
+            &[21],
+        )
+        .expect("observation")
+        .sign(&issuer);
+        let mut log = OperationLog::new();
+        assert_eq!(
+            log.accept(&observer, &earlier).expect("missing enrollment"),
+            ApplyOutcome::PendingCause
+        );
+        assert_eq!(
+            log.accept(&cause, &earlier)
+                .expect_err("unenrolled author")
+                .status(),
+            ChurStatus::AuthenticationFailed
+        );
+        assert_eq!(
+            log.accept(&observer, &enrolled).expect("missing record"),
+            ApplyOutcome::PendingCause
+        );
+        assert_eq!(
+            log.accept(&cause, &enrolled).expect("enrolled author"),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            log.accept(&observer, &enrolled).expect("delivered cause"),
+            ApplyOutcome::Applied
+        );
     }
 
     #[test]

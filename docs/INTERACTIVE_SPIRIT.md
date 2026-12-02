@@ -14,10 +14,11 @@ background simulation. Leaving the scene resets the activity and position.
 The 144dp touch target includes transparent margins. An undersized scene keeps
 controls usable and does not create a renderer.
 
-Tap the moon to change sleep. Hold it to enter the transition code, then use
-normal authentication. The long press has an accessibility equivalent, labelled
-neutrally ("More options") so it does not announce a hidden entry. Input
-is transient and is cleared on background and dismissal. About's Version
+Tap the moon to change sleep. Hold it or use the Sleep timer accessibility
+action to set a nap of 1 to 1440 minutes. Chur wakes when the timer ends.
+Waking Chur manually or leaving the scene cancels the timer. The configured
+eight-digit transition code in the Minutes field opens normal authentication
+on Start. The field clears on background and dismissal. About's Version
 fallback remains available. Public pet help does not explain private access.
 
 The shared guide uses the existing character and fixed target identifiers.
@@ -43,7 +44,7 @@ No vault format, permission, account, cryptographic primitive, or FFI vault ABI 
 
 Android uses Filament 1.80.1 with a TextureView/transparent swapchain. iOS remains on Filament 1.77.3. The checked-in Xcode project and its `project.yml` compile Swift→Objective-C++→Filament Metal; its prebuild script prepares the checksum-pinned official SDK and stages the selected platform's static archives. A missing model or renderer initialization failure uses the transparent PNG fallback. Fallback does not provide 3D animation.
 
-The adapters share authored coordinates (+Yup,+Zfront), origin camera, square orthographic safe bounds±1.125, warm100klux sunlight and no bloom/postprocessing. Narrow surfaces expand the frame rather than crop. They restore base transforms before sampling, snapshot the displayed authored pose for interruptions, apply a sole eye controller, then bounded tail offsets. The first two tail joints remain stiff. Native pixel parity is still a device gate, not established by matching constants.
+The adapters share authored coordinates (+Yup,+Zfront), origin camera, square orthographic safe bounds±1.125, warm 100 klux sunlight, a neutral 45 klux diffuse fill and display tone mapping without bloom. Narrow surfaces expand the frame rather than crop. They restore base transforms before sampling, snapshot the displayed authored pose for interruptions, apply a sole eye controller, then bounded tail offsets. The first two tail joints remain stiff. Native pixel parity is still a device gate, not established by matching constants.
 
 Android uses OpenGL by default. On ANGLE over SwiftShader's Vulkan driver, the app uses Vulkan directly when Android reports version 1.1 or later. The GLES linker in SwiftShader 4.0.0.1 rejects the bundled `base_lit_opaque` program at its limit of 256 vertex uniform vectors. The app detects SwiftShader 4 drivers with that limit and uses Vulkan 1.1 or the PNG before it submits a draw.
 

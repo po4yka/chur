@@ -96,8 +96,8 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Sleep"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Finish tutorial"].exists)
         app.buttons["Sleep"].press(forDuration: 0.8)
-        field("8-digit code", "01234567")
-        tap("Continue")
+        field("Minutes", "01234567")
+        tap("Start")
         XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 15))
         field("Password", password)
         app.typeText("\n") // The Go key submits authentication.
@@ -110,8 +110,8 @@ final class PrivateOnboardingTests: XCTestCase {
         }
         if app.buttons["Sleep"].waitForExistence(timeout: 5) {
             app.buttons["Sleep"].press(forDuration: 0.8)
-            field("8-digit code", "01234567")
-            tap("Continue")
+            field("Minutes", "01234567")
+            tap("Start")
             field("Password", password)
             app.typeText("\n") // The Go key submits authentication.
         }

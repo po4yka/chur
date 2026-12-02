@@ -61,7 +61,7 @@ class PublicShellPresentationTest {
             f.gesture("Chur companion", 100f, -100f, 250)
             assertTrue(f.await { f.bounds("Chur companion").left > before.left + 50f })
             f.gesture("Sleep", 0f, 0f, 800)
-            assertTrue(f.await { f.has("Access code") })
+            assertTrue(f.await { f.has("Minutes") })
             f.confirm("Cancel")
             assertTrue(f.has("Chur companion"))
             val frames = java.util.concurrent.atomic.AtomicInteger()
@@ -168,14 +168,20 @@ class PublicShellPresentationTest {
         val epoch = mutableStateOf(0L)
         present(scale = 1f, nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }, epoch.value) }) { f ->
             f.hold("Sleep")
-            assertTrue(f.await { f.has("Access code") })
-            f.confirm("Cancel")
+            assertTrue(f.await { f.has("Minutes") })
+            assertFalse(f.has("Access code"))
+            f.enterNoteText("12345678")
+            f.confirm("Start")
+            assertTrue(f.await { f.has("Minutes") })
+            f.enterNoteText("1")
+            f.confirm("Start")
+            assertTrue(f.await { f.has("Chur is sleeping") })
+            f.click("Wake")
             assertTrue(f.await { f.has("Chur companion") })
-            assertFalse(f.has("Chur is sleeping"))
             f.hold("Sleep")
-            assertTrue(f.await { f.has("Access code") })
+            assertTrue(f.await { f.has("Minutes") })
             f.main { epoch.value++ }
-            assertTrue(f.await { !f.has("Access code") })
+            assertTrue(f.await { !f.has("Minutes") })
         }
     }
 

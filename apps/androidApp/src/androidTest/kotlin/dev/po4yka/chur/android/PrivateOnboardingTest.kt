@@ -108,8 +108,8 @@ class PrivateOnboardingTest {
             assertTrue(await { has("Sleep") })
             assertFalse(has("Finish tutorial"))
             main { assertTrue(find("Sleep")!!.config[SemanticsActions.OnLongClick].action?.invoke() == true) }
-            field("8-digit code", "01234567")
-            click("Continue")
+            field("Minutes", "01234567")
+            click("Start")
             assertTrue(await { has("Unlock") })
             field("Password", password)
             click("Unlock")

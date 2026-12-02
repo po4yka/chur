@@ -31,6 +31,8 @@ import dev.po4yka.chur.app.spirit.*
 import dev.po4yka.chur.app.onboarding.*
 import dev.po4yka.chur.app.theme.LocalChurMotion
 import dev.po4yka.chur.app.theme.SettingsGlyph
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
@@ -51,7 +53,9 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     var toy by remember { mutableStateOf(Offset.Zero) }
     var treat by remember { mutableFloatStateOf(0f) }
     var treatSerial by remember { mutableIntStateOf(0) }
-    var enteringCode by remember(inputEpoch) { mutableStateOf(false) }
+    val sceneScope = rememberCoroutineScope()
+    var wakeTimer by remember { mutableStateOf<Job?>(null) }
+    var timerOpen by remember(inputEpoch) { mutableStateOf(false) }
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Only the activity is read at this level, so drags and toy steps recompose the scene, not the whole screen.
     val activity by remember { derivedStateOf { pet.activity } }
@@ -60,11 +64,10 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
     val resetLabel = utilityText("Reset position", "Вернуть на место")
     val moveLabel = utilityText("Move Chur", "Переместить Чура")
     val sleepLabel = utilityText(if (sleeping) "Wake" else "Sleep", if (sleeping) "Разбудить" else "Сон")
-    // Neutral on purpose: a decoy app must not announce a hidden entry to every screen-reader user.
-    val accessLabel = utilityText("More options", "Другие действия")
+    val timerLabel = utilityText("Sleep timer", "Таймер сна")
     fun event(step: GuideStep) { guide?.event(step, guideToken) }
     fun act(action: PetAction) { pet = pet.act(action) }
-    DisposableEffect(enteringCode) { onNavigationBusy(enteringCode); onDispose { onNavigationBusy(false) } }
+    DisposableEffect(timerOpen) { onNavigationBusy(timerOpen); onDispose { onNavigationBusy(false) } }
     LaunchedEffect(reduced) { pet = pet.copy(interaction = pet.interaction.motion(reduced)) }
     LaunchedEffect(inputEpoch) { pet = pet.copy(interaction = pet.interaction.up(true)); if (pet.activity == PetActivity.TOY) act(PetAction.TOY) }
     LaunchedEffect(treatSerial) {
@@ -94,7 +97,15 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
             }
         }
     }
-    if (enteringCode) AccessCodeDialog(onSubmitCode) { enteringCode = false }
+    if (timerOpen) SleepTimerDialog(onSubmitCode = onSubmitCode, onStart = { minutes ->
+        wakeTimer?.cancel()
+        if (pet.activity != PetActivity.SLEEP) act(PetAction.SLEEP)
+        event(GuideStep.PET_SLEEP)
+        wakeTimer = sceneScope.launch {
+            delay(minutes * 60_000L)
+            if (pet.activity == PetActivity.SLEEP) act(PetAction.SLEEP)
+        }
+    }, onClose = { timerOpen = false })
     Scaffold(topBar = { TopAppBar(title = { Text(utilityText("Chur", "Чур")) }, actions = {
         IconButton(onClick = onOpenSettings) { Icon(SettingsGlyph, utilityText("Settings", "Настройки")) }
     }) }) { padding ->
@@ -179,10 +190,10 @@ fun PetScreen(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boolean,
                 // TextButton has no long press, so match its role, shape, and text style by hand.
                 Row(Modifier.guideTarget("sleep").clip(ButtonDefaults.textShape).combinedClickable(
                     role = Role.Button,
-                    onClick = { act(PetAction.SLEEP); event(GuideStep.PET_SLEEP) },
-                    onLongClickLabel = accessLabel, onLongClick = { enteringCode = true },
+                    onClick = { wakeTimer?.cancel(); act(PetAction.SLEEP); event(GuideStep.PET_SLEEP) },
+                    onLongClickLabel = timerLabel, onLongClick = { timerOpen = true },
                 ).semantics {
-                    customActions = listOf(CustomAccessibilityAction(accessLabel) { enteringCode = true; true })
+                    customActions = listOf(CustomAccessibilityAction(timerLabel) { timerOpen = true; true })
                 }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     val style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)
                     Text("☾ ", Modifier.clearAndSetSemantics {}, style = style)

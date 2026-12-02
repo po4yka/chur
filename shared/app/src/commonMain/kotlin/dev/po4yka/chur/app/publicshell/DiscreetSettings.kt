@@ -43,8 +43,8 @@ fun DiscreetSettings(controller: ChurController) {
                         }
                     }
                 }
-                Text(utilityText("The transition code opens authentication. It does not replace your password. Enter it and press = in Calculator, submit it in Notes search, hold the Camera gallery button, or hold the moon in Chur. If you forget it, hold Version in Settings → About. Then authenticate normally.",
-                    "Код открывает авторизацию и не заменяет пароль. В калькуляторе введите код и нажмите =; в заметках отправьте код в поиске; в камере удерживайте кнопку галереи; в игре — луну. Если код забыт, удерживайте версию в Настройки → О приложении, затем пройдите обычную авторизацию."))
+                Text(utilityText("The transition code opens authentication. It does not replace your password. Enter it and press = in Calculator, submit it in Notes search, hold the Camera gallery button, or hold the moon in Chur, enter it in Minutes, and select Start. If you forget it, hold Version in Settings → About. Then authenticate normally.",
+                    "Код открывает авторизацию и не заменяет пароль. В калькуляторе введите код и нажмите =; в заметках отправьте код в поиске; в камере удерживайте кнопку галереи; в игре удерживайте луну, введите код в поле «Минуты» и нажмите «Запустить». Если код забыт, удерживайте версию в Настройки → О приложении, затем пройдите обычную авторизацию."))
                 if (enabled) TextButton(onClick = {
                     try { controller.disableDiscreetMode(); code = ""; repeated = ""; failure = null } catch (_: Exception) { failure = "Settings could not be saved." }
                 }) { Text(utilityText("Disable discreet mode", "Отключить незаметный режим")) }

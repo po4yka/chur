@@ -101,7 +101,7 @@ One user-selected eight-digit code applies to all four apps:
 - Calculator: enter the exact digits, then press equals.
 - Notes: enter the exact digits in search, then submit the search.
 - Camera: hold the gallery thumbnail, enter the code, then submit.
-- Chur: hold the moon, enter the code, then submit. A short tap changes sleep.
+- Chur: hold the moon to open the sleep timer. Enter the code in Minutes and select Start. Other eight-digit values show the normal duration error. A short tap changes sleep.
 
 Recognition occurs only on submission. A recognized code is not written to calculation history, saved UI state, analytics, or logs. Code configuration is versioned and stores a digest, outside public backup. It is a navigation preference, not a cryptographic credential.
 

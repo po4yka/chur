@@ -68,6 +68,7 @@ struct SpiritScene::Impl {
     bool reduced = false;
     float time = 0.f, fade = 1.f, dragX = 0.f, dragY = 0.f;
     float lastOpening = 1.f, fromOpening = 1.f;
+    float lookX = 0.f, lookY = 0.f, yaw = 0.f, pitch = 0.f;
     float leanX = 0.f, leanY = 0.f;
 
     bool ready() const { return failure.empty() && animator && swapChain; }
@@ -210,7 +211,7 @@ void SpiritScene::resize(uint32_t width, uint32_t height) {
         -vertical, vertical, .1, 10.);
     s.view->setViewport({0, 0, width, height});
 }
-void SpiritScene::update(const std::string& clip, int32_t serial, int32_t motionSerial, bool reduced, float x, float y) {
+void SpiritScene::update(const std::string& clip, int32_t serial, int32_t motionSerial, bool reduced, float x, float y, float lookX, float lookY) {
     auto& s = *impl_;
     if (!s.ready()) return;
     const auto known = s.clips.count(clip) ? clip : "idle_soft";
@@ -218,6 +219,7 @@ void SpiritScene::update(const std::string& clip, int32_t serial, int32_t motion
         s.requested = known; s.serial = serial; s.transition(known);
     }
     s.reduced = reduced;
+    s.lookX = boundedInput(lookX); s.lookY = boundedInput(lookY);
     s.dragX = boundedInput(x); s.dragY = boundedInput(y);
     // Only a real reducer motion event refreshes the velocity-like input. A
     // redraw or unrelated recomposition must not revive a stale drag delta.
@@ -280,7 +282,14 @@ bool SpiritScene::render(double deltaSeconds) {
                     boundedInput(s.tailSignals[i]) * tailLimits[i])));
         }
     }
-    transforms.setTransform(transforms.getInstance(s.asset->getRoot()), mat4f(quatf::fromAxisAngle(float3{0, 0, 1}, -s.leanX * .20943951f)));
+    const float gazeBlend = s.reduced ? 1.f : 1.f - std::exp(-dt * 14.f);
+    s.yaw += (s.lookX * .68f - s.yaw) * gazeBlend;
+    const float verticalMotion = !s.reduced && s.motionInputAge <= .08f ? s.dragY : 0.f;
+    s.pitch += (s.lookY * .23f + verticalMotion * .13962634f - s.pitch) * gazeBlend;
+    transforms.setTransform(transforms.getInstance(s.asset->getRoot()),
+        mat4f(quatf::fromAxisAngle(float3{0, 0, 1}, -s.leanX * .20943951f) *
+              quatf::fromAxisAngle(float3{0, 1, 0}, s.yaw) *
+              quatf::fromAxisAngle(float3{1, 0, 0}, s.pitch)));
     s.animator->updateBoneMatrices();
     const float targetOpening = eyeOpening(sample.name, sample.seconds);
     s.lastOpening = s.reduced ? targetOpening : s.fromOpening + (targetOpening - s.fromOpening) * smoothStep(s.fade);

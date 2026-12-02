@@ -189,3 +189,59 @@ val FileGlyph: ImageVector = glyph("File") {
         moveTo(9f, 16f); lineTo(16f, 16f)
     }
 }
+
+internal val TreatGlyph = glyph("Treat") {
+    stroke {
+        moveTo(12f, 8f)
+        curveTo(5f, 4f, 2f, 11f, 6f, 17f)
+        curveTo(8f, 21f, 10f, 21f, 12f, 20f)
+        curveTo(15f, 22f, 18f, 19f, 20f, 14f)
+        curveTo(22f, 8f, 18f, 5f, 12f, 8f); close()
+        moveTo(12f, 8f); quadTo(12f, 4f, 16f, 3f)
+    }
+}
+
+internal val BallGlyph = glyph("Ball") {
+    stroke {
+        moveTo(12f, 3f); arcToRelative(9f, 9f, 0f, true, true, 0f, 18f)
+        arcToRelative(9f, 9f, 0f, true, true, 0f, -18f)
+        moveTo(5.5f, 6f); quadTo(15f, 6f, 18.5f, 18f)
+        moveTo(5f, 17.5f); quadTo(13f, 16f, 15.5f, 4f)
+    }
+}
+
+internal val PutToyAwayGlyph = glyph("Stop play") {
+    stroke {
+        moveTo(6f, 6f); lineTo(18f, 6f); lineTo(18f, 18f); lineTo(6f, 18f); close()
+    }
+}
+
+internal val MoonGlyph = glyph("Sleep") {
+    stroke {
+        moveTo(20f, 14f)
+        arcToRelative(9f, 9f, 0f, false, true, -10f, -11f)
+        arcToRelative(9f, 9f, 0f, true, false, 10f, 11f); close()
+    }
+}
+
+internal val SunGlyph = glyph("Wake") {
+    stroke {
+        moveTo(12f, 7.5f); arcToRelative(4.5f, 4.5f, 0f, true, true, 0f, 9f)
+        arcToRelative(4.5f, 4.5f, 0f, true, true, 0f, -9f)
+        moveTo(12f, 2f); lineTo(12f, 4f); moveTo(12f, 20f); lineTo(12f, 22f)
+        moveTo(2f, 12f); lineTo(4f, 12f); moveTo(20f, 12f); lineTo(22f, 12f)
+        moveTo(5f, 5f); lineTo(6.5f, 6.5f); moveTo(17.5f, 17.5f); lineTo(19f, 19f)
+        moveTo(5f, 19f); lineTo(6.5f, 17.5f); moveTo(17.5f, 6.5f); lineTo(19f, 5f)
+    }
+}
+
+internal val HandGlyph = glyph("Offer hand") {
+    stroke {
+        moveTo(8f, 13f); lineTo(8f, 6f); curveTo(8f, 4f, 11f, 4f, 11f, 6f); lineTo(11f, 11f)
+        moveTo(11f, 8f); lineTo(11f, 4f); curveTo(11f, 2f, 14f, 2f, 14f, 4f); lineTo(14f, 11f)
+        moveTo(14f, 8f); lineTo(14f, 5.5f); curveTo(14f, 3.5f, 17f, 3.5f, 17f, 5.5f); lineTo(17f, 12f)
+        moveTo(17f, 9f); curveTo(17f, 7f, 20f, 7f, 20f, 9f); lineTo(20f, 14f)
+        curveTo(20f, 22f, 12f, 24f, 8f, 18f); lineTo(4f, 12f)
+        curveTo(3f, 10f, 5f, 9f, 6.5f, 11f); lineTo(8f, 13f)
+    }
+}

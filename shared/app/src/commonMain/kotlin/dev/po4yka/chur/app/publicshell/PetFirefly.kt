@@ -21,21 +21,22 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /** Only the visible, idle scene owns this invitation. Ignoring it does not change the pet. */
 @Composable
 internal fun OfferFirefly(eligible: Boolean, reduced: Boolean, scene: IntSize, petSize: Float, inputEpoch: Long,
-                         petCenter: () -> Offset, onNotice: () -> Unit, onFlight: (Offset) -> Unit,
+                         petCenter: () -> Offset, onNotice: (Offset) -> Unit, onFlight: (Offset) -> Unit,
                          onOffering: (Boolean) -> Unit) {
     LaunchedEffect(eligible, reduced, scene, inputEpoch) {
         if (!eligible) return@LaunchedEffect
-        delay(3_000)
+        delay(Random.nextLong(2_800, 3_600))
         try {
             while (true) {
                 val width = scene.width.toFloat()
                 val height = scene.height.toFloat()
                 val center = petCenter()
-                val home = petFireflyOrigin(width, height)
+                val home = Offset(width - petSize / 6, height * .26f)
                 val side = if (home.x <= center.x) -1 else 1
                 val margin = petSize / 6 // Half the 48 dp touch target.
                 val target = Offset(
@@ -43,15 +44,15 @@ internal fun OfferFirefly(eligible: Boolean, reduced: Boolean, scene: IntSize, p
                     (center.y - petSize * .32f).coerceIn(margin, height - margin))
                 onFlight(if (reduced) target else home)
                 onOffering(true)
-                onNotice()
+                onNotice(target)
                 if (!reduced) animate(0f, 1f, animationSpec = tween(900)) { fraction, _ ->
                     val arc = petSize * .6f * fraction * (1f - fraction)
                     onFlight(Offset(home.x + (target.x - home.x) * fraction,
                         (home.y + (target.y - home.y) * fraction - arc).coerceIn(margin, height - margin)))
                 }
-                delay(9_000)
+                delay(Random.nextLong(7_500, 10_500))
                 onOffering(false)
-                delay(24_000)
+                delay(Random.nextLong(24_000, 34_000))
             }
         } finally {
             onOffering(false)

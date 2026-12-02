@@ -119,6 +119,8 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
     private var resumed = false
     private var released = false
     private var dirty = true
+    private var yaw = 0f
+    private var pitch = 0f
     private var lean = 0f
     private var visibilityPolling = false
     private val visibleRect = android.graphics.Rect()
@@ -339,6 +341,12 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         val motionSignal = if (state.reducedMotion || motionInputAge > .08f) 0f else state.dragX
         lean += ((-motionSignal * 12f) - lean) * (1f - exp(-dt * 12f))
         Matrix.setIdentityM(leanTransform, 0); Matrix.rotateM(leanTransform, 0, lean, 0f, 0f, 1f)
+        val gazeBlend = if (state.reducedMotion) 1f else 1f - exp(-dt * 14f)
+        yaw += (state.lookX * 39f - yaw) * gazeBlend
+        val verticalMotion = if (state.reducedMotion || motionInputAge > .08f) 0f else state.dragY
+        pitch += (state.lookY * 13f + verticalMotion * 8f - pitch) * gazeBlend
+        Matrix.rotateM(leanTransform, 0, yaw, 0f, 1f, 0f)
+        Matrix.rotateM(leanTransform, 0, pitch, 1f, 0f, 0f)
         tm.setTransform(tm.getInstance(a.root), leanTransform)
         // Eye overrides happen AFTER clip evaluation. No TRS crossfade can corrupt aperture weights.
         val targetAperture = SpiritEyes.aperture(sample, state.reducedMotion)

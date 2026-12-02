@@ -22,8 +22,8 @@ private final class NativeSpiritRenderer: NSObject, IosSpiritRenderer {
             fallbackImage: UIImage(named: "chur_interactive_fallback"))
         super.init()
     }
-    func update(clip: String, clipSerial: Int32, motionSerial: Int32, reducedMotion: Bool, dragX: Float, dragY: Float) {
-        surface.updateClip(clip, serial: clipSerial, motionSerial: motionSerial, reducedMotion: reducedMotion, dragX: dragX, dragY: dragY)
+    func update(clip: String, clipSerial: Int32, motionSerial: Int32, reducedMotion: Bool, dragX: Float, dragY: Float, lookX: Float, lookY: Float) {
+        surface.updateClip(clip, serial: clipSerial, motionSerial: motionSerial, reducedMotion: reducedMotion, dragX: dragX, dragY: dragY, lookX: lookX, lookY: lookY)
     }
     func dispose() { surface.dispose() }
 }

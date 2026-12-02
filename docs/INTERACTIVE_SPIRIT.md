@@ -12,22 +12,33 @@ The pet supports greeting, bounded dragging, a repeatable firefly treat, a
 movable toy, sleep, and wake. It has no progression, needs, rewards, sound, or
 background simulation. Sleep continues between visits. Other activities and
 drag positions last for the current scene.
-The 144dp touch target includes transparent margins. An undersized scene keeps
+The 164dp artwork is centered on a 144dp touch target. The visible body fits inside the target. An undersized scene keeps
 controls usable and does not create a renderer.
 
 Tap the moon to change sleep. Hold it or use the Sleep timer accessibility
 action to set a nap of 1 to 1440 minutes. Chur wakes when the timer ends.
-Leaving the scene keeps the wake time. On return, Chur sleeps on its leaf
+Chur glides to its resting corner before it closes its eyes. Leaving the scene keeps the wake time. On return, Chur sleeps in its corner
 until that time or wakes there if the nap has ended. A manual wake cancels
 the timer. The configured
 eight-digit transition code in the Minutes field opens normal authentication
 on Start. The field clears on background and dismissal. About's Version
 fallback remains available. Public pet help does not explain private access.
 
-In an idle, focused scene a firefly leaves the flower and pauses near Chur.
+In an idle, focused scene a firefly flies in from the edge and pauses near Chur.
 Touch or drag it, or select Play to accept. An ignored firefly leaves on its
 own. The invitation pauses during sleep, dialogs, and lessons. With reduced
 motion the firefly appears at its destination.
+
+Tap an open spot to call Chur, or use the Call Chur accessibility action.
+Chur turns towards a nearby tap. For a distant tap it pauses, follows a short
+arc and stops beside the finger. A still finger offers a hand. A swipe or a
+second finger cancels the call. Chur follows a moving light with momentum.
+Its body banks into motion, its tail follows, and both settle as it slows. It slows before it reverses direction. A sleepy Chur starts slowly. A playful
+one can glide past the target before it settles.
+
+Between invitations Chur sometimes looks around and drifts about one body
+length. Moving Chur by hand gives it extra time to rest there. With reduced
+motion it answers the call and tracks the toy with a static pose in place.
 
 A recently woken pet reaches slowly for a treat. After play it jumps to catch
 the treat. Hold a finger beside Chur or select Offer hand and the pet comes

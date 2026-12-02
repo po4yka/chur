@@ -22,7 +22,7 @@ import platform.UIKit.secondaryLabelColor
 /** Host-owned Metal renderer. Only public mascot state crosses this boundary. */
 public interface IosSpiritRenderer {
     public val view: UIView
-    public fun update(clip: String, clipSerial: Int, motionSerial: Int, reducedMotion: Boolean, dragX: Float, dragY: Float)
+    public fun update(clip: String, clipSerial: Int, motionSerial: Int, reducedMotion: Boolean, dragX: Float, dragY: Float, lookX: Float, lookY: Float)
     public fun dispose()
 }
 
@@ -49,7 +49,7 @@ internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) 
             }
         },
         update = { view ->
-            renderers[view]?.update(state.clip, state.clipSerial, state.motionSerial, state.reducedMotion, state.dragX, state.dragY)
+            renderers[view]?.update(state.clip, state.clipSerial, state.motionSerial, state.reducedMotion, state.dragX, state.dragY, state.lookX, state.lookY)
         },
         onRelease = { view -> renderers.remove(view)?.dispose() },
         // Place the transparent Metal view over the canvas; the default interop

@@ -266,11 +266,17 @@ class PublicShellPresentationTest {
         present(width = 360, scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
             assertTrue(f.await { f.has("Chur companion") })
             val before = f.bounds("Chur companion")
-            val beside = before.height * .8f
-            f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = beside)
+            val height = before.height
+            f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = height * .6f)
+            assertTrue(f.await { f.state("Chur companion") == "Responding to your call" })
             assertEquals(before.top, f.bounds("Chur companion").top, 1f)
-            f.gesture("Chur companion", 0f, 0f, 1_200, startOffsetY = beside)
-            assertTrue(f.await { f.bounds("Chur companion").top > before.top + before.height * .3f })
+            f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = height * 1.3f)
+            val sceneBottom = f.bounds("Treat").top - 8 * f.view.resources.displayMetrics.density
+            assertTrue("The pet must stop at the edge of the playable area", f.await {
+                kotlin.math.abs(f.bounds("Chur companion").bottom - sceneBottom) <= 1f
+            })
+            f.gesture("Chur companion", 0f, 0f, 1500, startOffsetY = -height * .8f)
+            assertTrue(f.await { f.bounds("Chur companion").top < before.top + height * .4f })
             val approached = f.bounds("Chur companion")
             f.click("Offer hand")
             assertTrue(f.await { kotlin.math.abs(f.bounds("Chur companion").left - approached.left) > before.width * .2f })
@@ -278,12 +284,53 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun idle_pet_explores_after_resting_where_it_was_placed() {
+        present(scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
+            assertTrue(f.await { f.has("Chur companion") })
+            f.gesture("Chur companion", 60f, -55f, 250)
+            val placed = f.bounds("Chur companion")
+            SystemClock.sleep(5_000)
+            assertEquals(placed, f.bounds("Chur companion"))
+            assertTrue("Chur must explore on its own", f.await(timeoutMs = 40_000) {
+                (f.bounds("Chur companion").center - placed.center).getDistance() > placed.height * .2f
+            })
+        }
+    }
+
+    @Test
+    fun reduced_motion_answers_in_place_and_keeps_play_available() {
+        present(scale = 1f, nativeSurface = true, content = {
+            CompositionLocalProvider(dev.po4yka.chur.app.theme.LocalChurMotion provides dev.po4yka.chur.app.theme.ChurMotion(true)) {
+                dev.po4yka.chur.app.publicshell.PetScreen({}, { false })
+            }
+        }) { f ->
+            assertTrue(f.await { f.has("Chur companion") })
+            val before = f.bounds("Chur companion")
+            assertTrue(f.customAction("Chur companion", "Call Chur"))
+            assertTrue(f.await { f.state("Chur companion") == "Responding to your call" })
+            assertEquals(before, f.bounds("Chur companion"))
+            f.click("Toy")
+            assertTrue(f.await { f.has("Put toy away") })
+            f.gesture("Chur companion", 80f, -100f, 400)
+            assertEquals(before, f.bounds("Chur companion"))
+        }
+    }
+
+    @Test
     fun pet_large_text_keeps_settings_and_actions_available() {
-        present(nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
-            f.click("Treat")
-            f.assertLabelFits("Treat")
-            f.click("Settings")
-            f.capture("pet-large-text.png")
+        for (dark in listOf(false, true)) {
+            present(dark = dark, nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
+                assertTrue(f.await { f.has("Chur companion") })
+                val target = 48 * f.view.resources.displayMetrics.density - 1
+                for (label in listOf("Treat", "Toy", "Sleep", "Offer hand", "Settings")) {
+                    val bounds = f.bounds(label)
+                    assertTrue("$label must have a 48dp target: $bounds", bounds.width >= target && bounds.height >= target)
+                }
+                f.assertSolidPetBackground()
+                f.click("Treat")
+                f.click("Settings")
+                f.capture("pet-large-text-$dark.png")
+            }
         }
     }
 
@@ -666,6 +713,28 @@ class PublicShellPresentationTest {
             }
             return count >= 3
         }
+        fun assertSolidPetBackground() {
+            frames()
+            // Sample this window before system transitions and overlays are composited on top.
+            val decor = activity.window.decorView
+            val screen = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                val copied = CountDownLatch(1)
+                var result = android.view.PixelCopy.ERROR_UNKNOWN
+                android.view.PixelCopy.request(activity.window, screen, {
+                    result = it
+                    copied.countDown()
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+                assertTrue(copied.await(5, TimeUnit.SECONDS))
+                assertEquals(android.view.PixelCopy.SUCCESS, result)
+                val x = bounds("Treat").left.toInt() - 2
+                val top = bounds("Settings").center.y.toInt()
+                val bottom = bounds("Treat").center.y.toInt()
+                val canvas = screen.getPixel(x, top)
+                assertTrue("Pet background must be dark", android.graphics.Color.luminance(canvas) < .1)
+                for (y in top..bottom step 4) assertEquals("Canvas at ($x,$y)", canvas, screen.getPixel(x, y))
+            } finally { screen.recycle() }
+        }
         fun assertPetVisible() {
             assertTrue("Pet must be visible in the composed screen, including its native surface", await {
                 var bounds: androidx.compose.ui.geometry.Rect? = null
@@ -673,24 +742,24 @@ class PublicShellPresentationTest {
                 val region = bounds ?: return@await false
                 val screen = instrumentation.uiAutomation.takeScreenshot() ?: return@await false
                 try {
-                    var dark = 0
+                    val canvas = screen.getPixel(region.left.toInt() + 2, region.center.y.toInt())
+                    var visible = 0
                     // Ignore the guide border: only count the character inside the target.
                     val inset = region.width * .2f
                     for (y in (region.top + inset).toInt() until (region.bottom - inset).toInt() step 4) {
                         for (x in (region.left + inset).toInt() until (region.right - inset).toInt() step 4) {
                             if (x !in 0 until screen.width || y !in 0 until screen.height) continue
                             val pixel = screen.getPixel(x, y)
-                            if (android.graphics.Color.red(pixel) < 120 && android.graphics.Color.green(pixel) < 120 &&
-                                android.graphics.Color.blue(pixel) < 120) dark++
+                            if (kotlin.math.abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(canvas)) > 12) visible++
                         }
                     }
-                    if (dark <= 30) File(requireNotNull(activity.getExternalFilesDir(null)), "pet-not-visible.png").outputStream().use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                    dark > 30
+                    if (visible <= 30) File(requireNotNull(activity.getExternalFilesDir(null)), "pet-not-visible.png").outputStream().use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    visible > 30
                 } finally { screen.recycle() }
             })
         }
-        fun await(condition: () -> Boolean): Boolean {
-            val deadline = SystemClock.uptimeMillis() + 5_000
+        fun await(timeoutMs: Long = 5_000, condition: () -> Boolean): Boolean {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
             while (SystemClock.uptimeMillis() < deadline) {
                 instrumentation.waitForIdleSync()
                 if (condition()) return true
@@ -702,6 +771,11 @@ class PublicShellPresentationTest {
             .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = merged) }
         private fun find(label: String) = nodes().firstOrNull { label in it.labels }
         fun has(label: String): Boolean { var found = false; main { found = find(label) != null }; return found }
+        fun state(label: String): String? {
+            var value: String? = null
+            main { value = find(label)?.config?.getOrNull(SemanticsProperties.StateDescription) }
+            return value
+        }
         fun isSelected(label: String): Boolean {
             var selected = false
             main { selected = find(label)?.config?.getOrNull(SemanticsProperties.Selected) == true }

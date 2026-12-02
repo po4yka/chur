@@ -8,31 +8,37 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 
-internal data class OfferedHand(val point: Offset, val side: Float, val fromButton: Boolean)
+internal enum class VisitKind { CALL, EXPLORE, HAND, ACCESSIBLE_HAND }
+internal data class PetVisit(val point: Offset, val kind: VisitKind)
 
-internal fun Modifier.offerHandGesture(enabled: Boolean, epoch: Long, sizePx: Float,
-                                      petCentre: () -> Offset, offer: (Offset) -> Unit, release: () -> Unit): Modifier =
-    pointerInput(enabled, epoch, sizePx) {
+internal fun Modifier.petSceneGesture(enabled: Boolean, epoch: Long, onTouch: (Boolean) -> Unit,
+                                      call: (Offset) -> Unit, offer: (Offset) -> Unit, release: () -> Unit): Modifier =
+    pointerInput(enabled, epoch) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
-            // The pet and the firefly consume their own touches before the surrounding scene.
+            // Child touches and the firefly's initial-pass drag have priority.
             val down = awaitFirstDown()
-            if ((down.position - petCentre()).getDistance() > sizePx * 1.5f) return@awaitEachGesture
-            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                awaitHandWithdrawal(down)
-                true
-            }
-            if (ended == true) return@awaitEachGesture
-            offer(down.position)
-            try { awaitHandWithdrawal(down) } finally { release() }
+            onTouch(true)
+            try {
+                val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { releasedHere(down) }
+                when (tapped) {
+                    true -> call(down.position)
+                    false -> Unit
+                    null -> {
+                        offer(down.position)
+                        try { releasedHere(down) } finally { release() }
+                    }
+                }
+            } finally { onTouch(false) }
         }
     }
 
-private suspend fun AwaitPointerEventScope.awaitHandWithdrawal(down: PointerInputChange) {
+/** A lift is a tap. Slop, consumption, or a second finger cancels it. */
+private suspend fun AwaitPointerEventScope.releasedHere(down: PointerInputChange): Boolean {
     while (true) {
-        val changes = awaitPointerEvent().changes
-        val single = changes.singleOrNull() ?: return
-        if (single.id != down.id || !single.pressed || single.isConsumed ||
-            (single.position - down.position).getDistance() > viewConfiguration.touchSlop) return
+        val current = awaitPointerEvent().changes.singleOrNull() ?: return false
+        if (current.id != down.id || current.isConsumed ||
+            (current.position - down.position).getDistance() > viewConfiguration.touchSlop) return false
+        if (!current.pressed) return true
     }
 }

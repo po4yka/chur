@@ -1324,10 +1324,11 @@ Journal remains an unimplemented exploration, not a selectable shell.
 
 ### 19.4 Chur
 
-The pet has a quiet place to sleep and a flower where the firefly appears. Keep
-the face legible against the clearing in light and dark themes. The bed and
-flower stay inside the available scene when the viewport changes. All care
-actions remain available through labelled controls and with reduced motion.
+Use one solid charcoal background from the status bar to the bottom edge in both
+themes. Keep the pet’s face visible. Show the firefly and treat during play.
+Place Settings in the top corner and group the four care icons below the pet.
+Give each icon a localized accessibility label and a touch target of at least
+48dp. All care actions remain available with reduced motion.
 
 ### 19.5 Consistency boundary
 

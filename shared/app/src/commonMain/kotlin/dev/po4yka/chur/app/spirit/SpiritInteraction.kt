@@ -10,6 +10,8 @@ data class SpiritRenderState(
     val reducedMotion: Boolean = false,
     val dragX: Float = 0f,
     val dragY: Float = 0f,
+    val lookX: Float = 0f,
+    val lookY: Float = 0f,
 )
 
 /** Immutable, platform-free interaction reducer. Coordinates are pixels in the safe viewport. */
@@ -57,6 +59,22 @@ data class SpiritInteraction(
                 dragY = if (render.reducedMotion) 0f else ((ny - y) * gain).coerceIn(-1f, 1f),
             ),
         )
+    }
+
+    /** Drive the body and tail from distance actually travelled, including stops at the scene edge. */
+    fun glideTo(px: Float, py: Float, seconds: Float, size: Float): SpiritInteraction {
+        val nx = px.coerceIn(0f, maxX)
+        val ny = py.coerceIn(0f, maxY)
+        if (render.reducedMotion || seconds <= 0f || size <= 0f) {
+            return copy(x = nx, y = ny, render = render.copy(dragX = 0f, dragY = 0f))
+        }
+        val gain = .30f / (size * seconds)
+        val horizontal = ((nx - x) * gain).coerceIn(-1f, 1f)
+        val vertical = ((ny - y) * gain).coerceIn(-1f, 1f)
+        val moving = horizontal != 0f || vertical != 0f
+        return copy(x = nx, y = ny, render = render.copy(
+            motionSerial = render.motionSerial + if (moving) 1 else 0, dragX = horizontal, dragY = vertical,
+        ))
     }
 
     fun up(cancelled: Boolean = false): SpiritInteraction {

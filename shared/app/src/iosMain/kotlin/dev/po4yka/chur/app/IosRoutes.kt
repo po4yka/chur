@@ -276,6 +276,11 @@ private fun PublicShellContent(controller: ChurController, route: AppRoute) {
     key(shell) {
         when (shell) {
             PublicShellKind.PET -> {
+                val host = androidx.compose.ui.uikit.LocalUIViewController.current.parentViewController as? ChurRootViewController
+                DisposableEffect(host) {
+                    host?.petScene = true
+                    onDispose { host?.petScene = false }
+                }
                 val inputEpoch by controller.publicInputEpoch.collectAsState()
                 dev.po4yka.chur.app.publicshell.PetScreen(
                     onOpenSettings = { controller.goTo(AppRoute.PublicSettings) },

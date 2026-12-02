@@ -297,7 +297,6 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
 @Composable
 private fun PublicShellRoute(controller: ChurController, route: AppRoute) {
     dev.po4yka.chur.app.publicshell.PublicUtilityTheme(controller.publicUtilities) {
-        SystemBarIcons(darkIcons = MaterialTheme.colorScheme.background.luminance() > 0.5f)
         PublicShellContent(controller, route)
     }
 }
@@ -326,6 +325,8 @@ private fun SystemBarIcons(darkIcons: Boolean) {
 private fun PublicShellContent(controller: ChurController, route: AppRoute) {
     val discreet by controller.publicUtilities.discreet.collectAsState()
     val shell by controller.publicShell.collectAsState()
+    val petScene = route == AppRoute.PublicShell && shell == PublicShellKind.PET
+    SystemBarIcons(darkIcons = !petScene && MaterialTheme.colorScheme.background.luminance() > 0.5f)
     val error by controller.publicShellError.collectAsState()
     val disclosureDue by controller.publicDisclosureRequired.collectAsState()
     if (route == AppRoute.PublicSettings) {

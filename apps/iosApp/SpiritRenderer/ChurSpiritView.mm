@@ -122,11 +122,11 @@
 
 - (void)updateClip:(NSString *)clip serial:(int32_t)serial motionSerial:(int32_t)motionSerial
      reducedMotion:(BOOL)reducedMotion
-            dragX:(float)dragX dragY:(float)dragY {
+            dragX:(float)dragX dragY:(float)dragY lookX:(float)lookX lookY:(float)lookY {
     NSAssert(NSThread.isMainThread, @"Spirit rendering is main-thread confined.");
     if (_disposed || !_scene) return;
     _reducedMotion = reducedMotion;
-    _scene->update(clip.UTF8String ?: "idle_soft", serial, motionSerial, reducedMotion, dragX, dragY);
+    _scene->update(clip.UTF8String ?: "idle_soft", serial, motionSerial, reducedMotion, dragX, dragY, lookX, lookY);
     _needsFrame = YES;
     [self refreshActivity];
 }

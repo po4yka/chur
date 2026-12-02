@@ -48,15 +48,50 @@ class PetStateTest {
             assertEquals(busy, busy.releaseHand())
         }
     }
-    @Test fun toy_follow_is_bounded_and_reduced_motion_moves_directly() {
+    @Test fun toy_follow_is_bounded_and_reduced_motion_stays_in_place() {
         val pet = PetState(SpiritInteraction().bounds(500f, 700f, 144f)).act(PetAction.TOY)
-        assertEquals(pet, pet.follow(Float.NaN, 0f, .033f))
-        val direct = pet.copy(interaction = pet.interaction.motion(true)).follow(10000f, -100f, .033f)
-        assertEquals(356f, direct.interaction.x)
-        assertEquals(0f, direct.interaction.y)
-        val smooth = pet.follow(300f, 300f, .033f)
+        assertEquals(pet, pet.follow(Float.NaN, 0f, .033f, 144f))
+        val direct = pet.copy(interaction = pet.interaction.motion(true)).follow(10000f, -100f, .033f, 144f)
+        assertEquals(pet.interaction.x, direct.interaction.x)
+        assertEquals(pet.interaction.y, direct.interaction.y)
+        val smooth = pet.follow(300f, 300f, .033f, 144f)
         assertTrue(smooth.interaction.x > pet.interaction.x && smooth.interaction.x < 300f)
         assertEquals(PetActivity.REST, pet.act(PetAction.TOY).activity)
+    }
+    @Test fun the_body_follows_actual_travel_and_settles_at_the_edge() {
+        val i = SpiritInteraction(x = 180f, y = 100f).bounds(300f, 300f, 100f)
+        val moving = i.glideTo(200f, 90f, .1f, 100f)
+        assertEquals(.6f, moving.render.dragX, .001f)
+        assertEquals(-.3f, moving.render.dragY, .001f)
+        val stopped = moving.glideTo(250f, 90f, .1f, 100f)
+        assertEquals(0f, stopped.render.dragX)
+        assertEquals(moving.render.motionSerial, stopped.render.motionSerial)
+        assertEquals(0f, i.motion(true).glideTo(190f, 90f, .1f, 100f).render.dragY)
+    }
+    @Test fun pursuit_brakes_on_reversal_and_mood_changes_its_pace() {
+        val start = PetState(SpiritInteraction(x = 300f, y = 200f).bounds(900f, 600f, 144f))
+        fun chase(mood: PetDisposition): PetState {
+            var pet = start.copy(disposition = mood).act(PetAction.TOY)
+            repeat(12) { pet = pet.follow(550f, 200f, 1f / 60, 144f) }
+            return pet
+        }
+        val calm = chase(PetDisposition.CALM)
+        val playful = chase(PetDisposition.PLAYFUL)
+        assertTrue(chase(PetDisposition.DROWSY).interaction.x < calm.interaction.x)
+        assertTrue(calm.interaction.x < playful.interaction.x)
+        val turning = playful.follow(50f, 200f, 1f / 60, 144f)
+        assertTrue(turning.velocityX in 0f..playful.velocityX)
+        assertTrue(turning.interaction.x > playful.interaction.x)
+        var crossing = turning
+        var overshot = false
+        repeat(240) {
+            crossing = crossing.follow(50f, 200f, 1f / 60, 144f)
+            if (crossing.interaction.x < 49f) overshot = true
+        }
+        assertTrue(overshot)
+        assertEquals(50f, crossing.interaction.x)
+        assertEquals(0f, crossing.velocityX)
+        assertEquals(0f, turning.act(PetAction.SLEEP).velocityX)
     }
     @Test fun toy_is_offered_away_from_the_pet() {
         val room = SpiritInteraction().bounds(500f, 700f, 144f)

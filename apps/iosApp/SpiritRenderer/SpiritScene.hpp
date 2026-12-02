@@ -16,7 +16,7 @@ public:
     bool ready() const;
     const std::string& error() const;
     void resize(uint32_t width, uint32_t height);
-    void update(const std::string& clip, int32_t serial, int32_t motionSerial, bool reducedMotion, float x, float y);
+    void update(const std::string& clip, int32_t serial, int32_t motionSerial, bool reducedMotion, float x, float y, float lookX, float lookY);
     bool render(double deltaSeconds);
     void pauseMotion();
 private:

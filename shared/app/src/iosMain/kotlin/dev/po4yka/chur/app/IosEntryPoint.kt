@@ -119,6 +119,12 @@ internal class ChurRootViewController(
         view.setNeedsLayout()
     }
 
+    var petScene: Boolean = false
+        set(value) {
+            field = value
+            setNeedsStatusBarAppearanceUpdate()
+        }
+
     /** `null` outside the viewer, else whether the viewer shows its chrome. */
     var viewerChrome: Boolean? = null
         set(value) {
@@ -158,7 +164,7 @@ internal class ChurRootViewController(
     }
 
     override fun preferredStatusBarStyle(): UIStatusBarStyle =
-        if (viewerChrome == null || vaultChrome.dualPane) UIStatusBarStyleDefault else UIStatusBarStyleLightContent
+        if (petScene || (viewerChrome != null && !vaultChrome.dualPane)) UIStatusBarStyleLightContent else UIStatusBarStyleDefault
 
     override fun prefersStatusBarHidden(): Boolean = viewerChrome == false && !vaultChrome.dualPane
 

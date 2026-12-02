@@ -102,6 +102,10 @@ class PrivateOnboardingTest {
             click("Got it", guide = true)
             reveal("Public applications", up = false)
             click("Public applications")
+            click("Calculator")
+            main { assertEquals(true, find("Calculator")?.config?.getOrNull(SemanticsProperties.Selected)) }
+            click("Chur")
+            main { assertEquals(true, find("Chur")?.config?.getOrNull(SemanticsProperties.Selected)) }
             field("New 8-digit transition code", "01234567")
             field("Try the code again", "01234567")
             click("Test entry and enable")

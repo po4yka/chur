@@ -338,6 +338,12 @@ class PublicShellPresentationTest {
         }) { f ->
             assertFalse(f.has("Encrypt external files"))
             assertFalse(f.has(Disclosure.VAULT_ENTRY))
+            assertTrue(f.isSelected("Light"))
+            f.reveal("Dark")
+            f.gesture("Dark", 0f, 0f, 80)
+            assertTrue(f.isSelected("Dark"))
+            f.click("System")
+            assertTrue(f.isSelected("System"))
             f.click("About")
             val version = "Version " + dev.po4yka.chur.app.publicshell.PublicPresentation.version
             f.hold(version)

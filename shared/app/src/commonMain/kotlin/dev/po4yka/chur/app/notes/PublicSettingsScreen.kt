@@ -2,12 +2,16 @@ package dev.po4yka.chur.app.notes
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -38,12 +42,23 @@ fun PublicSettingsScreen(
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(utilityText("Appearance", "Оформление"), style = MaterialTheme.typography.titleMedium)
-            listOf("system" to utilityText("System", "Системная"), "light" to utilityText("Light", "Светлая"), "dark" to utilityText("Dark", "Тёмная")).forEach { (key, label) ->
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = appearance == key, onClick = {
-                        try { store.setAppearance(key); failure = null } catch (_: Exception) { failure = utilityText("Settings could not be saved.", "Не удалось сохранить настройки.") }
-                    })
-                    Text(label)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val choices = listOf("system" to utilityText("System", "Системная"),
+                    "light" to utilityText("Light", "Светлая"), "dark" to utilityText("Dark", "Тёмная"))
+                choices.forEach { (key, label) ->
+                    val selected = appearance == key
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                try { store.setAppearance(key); failure = null }
+                                catch (_: Exception) { failure = utilityText("Settings could not be saved.", "Не удалось сохранить настройки.") }
+                            }.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Text(label)
+                    }
                 }
             }
             TextButton(onClick = onTutorial) { Text(utilityText("How to use this app", "Как пользоваться приложением")) }

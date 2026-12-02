@@ -22,12 +22,12 @@ import dev.po4yka.chur.app.theme.LocalChurMotion
 internal val LocalGuide = staticCompositionLocalOf<GuideCoordinator?> { null }
 
 /** The target owns its border. No full-screen touch interception or coordinate hit testing. */
-internal fun Modifier.guideTarget(id: String, enabled: Boolean = true): Modifier = composed {
+internal fun Modifier.guideTarget(id: String, enabled: Boolean = true, variant: GuideLessonVariant? = null): Modifier = composed {
     val guide = LocalGuide.current
     val owner = remember(guide, id) { Any() }
     val session = guide?.session?.collectAsState()?.value
     var visible by remember { mutableStateOf(false) }
-    SideEffect { guide?.target(owner, id, visible, enabled) }
+    SideEffect { guide?.target(owner, id, visible, enabled, variant) }
     DisposableEffect(guide, owner) { onDispose { guide?.releaseTargets(owner) } }
     onGloballyPositioned { coordinates ->
         val bounds = coordinates.boundsInWindow()
@@ -81,7 +81,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                 SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
                                     reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.size(64.dp))
                             }
-                            Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step), style = MaterialTheme.typography.bodyMedium)
+                            Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
                             if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
                                 "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
                             if (step == GuideStep.PRIVACY) TextButton(onClick = {
@@ -114,11 +114,14 @@ fun publicShellLabel(shell: PublicShell): String = utilityText(shell.label, when
 })
 
 @Composable
-private fun guideText(step: GuideStep): String = when (step) {
+private fun guideText(step: GuideStep, variant: GuideLessonVariant?): String = when (step) {
     GuideStep.PUBLIC_APP -> ""
     GuideStep.CHOOSE -> utilityText("Choose Notes, Calculator, Camera, or your companion. Skipping keeps Notes.", "Выберите заметки, калькулятор, камеру или питомца. При пропуске останутся заметки.")
     GuideStep.PRIVACY -> utilityText("Public apps are not vault-encrypted. A private vault uses a separate password. Let us set one up, or skip to use only the public app.", "Публичные приложения не зашифрованы хранилищем. У приватного хранилища отдельный пароль. Настроим его или пропустим этот шаг.")
-    GuideStep.CREATE -> utilityText("Choose a strong password and repeat it. Create the vault, or use Restore from a backup if you already have one.", "Задайте надёжный пароль и повторите его. Создайте хранилище или выберите восстановление из резервной копии.")
+    GuideStep.CREATE -> if (variant == GuideLessonVariant.CREATE_PIN) {
+        utilityText("Choose a PIN of 12–20 digits and repeat it. Create the vault, or restore a backup.",
+            "Введите PIN-код длиной от 12 до 20 цифр и повторите его. Создайте хранилище или восстановите резервную копию.")
+    } else utilityText("Choose a strong password and repeat it. Create the vault, or use Restore from a backup if you already have one.", "Задайте надёжный пароль и повторите его. Создайте хранилище или выберите восстановление из резервной копии.")
     GuideStep.RESTORE -> utilityText("Enter the archive password or backup recovery phrase, then choose the file. Restore runs only after your choice. You can cancel or retry; existing data is not replaced.", "Введите пароль архива или фразу восстановления копии, затем выберите файл. Восстановление начнётся только после выбора. Можно отменить выбор или повторить попытку; существующие данные не заменяются.")
     GuideStep.RESTORE_UNLOCK -> utilityText("The archive is restored. Use normal authentication to open the vault. Restoring a file does not open a private session.", "Архив восстановлен. Пройдите обычную авторизацию, чтобы открыть хранилище. Восстановление файла не открывает приватную сессию.")
     GuideStep.RECOVERY -> utilityText("Keep the recovery words offline, away from this device. Words restore access to an existing vault; they cannot replace a backup or recreate lost files. I cannot read or save them. Complete the screen's confirmation; skipping this tip does not skip that confirmation.", "Храните слова восстановления офлайн, отдельно от устройства. Фраза возвращает доступ к существующему хранилищу; она не заменяет копию и не восстанавливает потерянные файлы. Я не читаю и не сохраняю её. Пройдите подтверждение на экране: пропуск подсказки не отменяет его.")

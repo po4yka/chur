@@ -21,7 +21,10 @@ class GuideStore(private val read: () -> String? = { null }, private val write: 
     fun record(value: String) { require(value in setOf("seen", "complete", "skipped")); status(); write("1:$value") }
 }
 
-internal data class GuideTargetState(val visible: Boolean, val enabled: Boolean) {
+/** A target can select a fixed lesson variant. The guide never receives field values. */
+internal enum class GuideLessonVariant { CREATE_PIN }
+
+internal data class GuideTargetState(val visible: Boolean, val enabled: Boolean, val variant: GuideLessonVariant?) {
     val actionable get() = visible && enabled
 }
 
@@ -29,8 +32,8 @@ class GuideCoordinator(private val store: GuideStore = GuideStore(), freshInstal
     private val targetOwners = mutableMapOf<Pair<Any, String>, GuideTargetState>()
     private val available = MutableStateFlow<Map<String, GuideTargetState>>(emptyMap())
     internal val targets = available.asStateFlow()
-    internal fun target(owner: Any, id: String, visible: Boolean, enabled: Boolean = true) {
-        val state = GuideTargetState(visible, enabled)
+    internal fun target(owner: Any, id: String, visible: Boolean, enabled: Boolean = true, variant: GuideLessonVariant? = null) {
+        val state = GuideTargetState(visible, enabled, variant)
         if (targetOwners[owner to id] == state) return
         targetOwners[owner to id] = state
         publishTargets()

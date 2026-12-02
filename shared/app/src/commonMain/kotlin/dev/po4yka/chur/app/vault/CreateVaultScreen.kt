@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import dev.po4yka.chur.app.onboarding.GuideLessonVariant
 import dev.po4yka.chur.app.onboarding.guideTarget
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -219,7 +220,8 @@ fun CreateVaultScreen(
                 Button(
                     onClick = { onCreate(password, offerRecovery) },
                     enabled = !busy && matching,
-                    modifier = Modifier.fillMaxWidth().guideTarget("create", !busy && matching),
+                    modifier = Modifier.fillMaxWidth().guideTarget("create", !busy && matching,
+                        if (usePin) GuideLessonVariant.CREATE_PIN else null),
                 ) {
                     Text(if (busy) "Creating" else "Create vault")
                 }

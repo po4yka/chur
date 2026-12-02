@@ -2,13 +2,20 @@ package dev.po4yka.chur.app
 
 import dev.po4yka.chur.notes.InMemoryNoteStore
 import dev.po4yka.chur.notes.Note
+import dev.po4yka.chur.notes.NoteStore
 import dev.po4yka.chur.vault.VaultState
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,6 +79,49 @@ class PublicShellHostTest {
             controller.openVaultEntry()
             assertEquals(AppRoute.Unlock, controller.route.value)
         } finally { controller.shutdown() }
+    }
+
+    @Test
+    fun shutdown_waits_for_pending_public_work_to_finish_cleanup() = scenario { root ->
+        val entered = CompletableDeferred<Unit>()
+        val cleaning = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val notes = object : NoteStore by InMemoryNoteStore() {
+            override suspend fun acknowledgeDisclosure() {
+                entered.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        cleaning.complete(Unit)
+                        release.await()
+                    }
+                }
+            }
+        }
+        val controller = controller(root, PublicShellSetting.unset(), notes)
+        try {
+            controller.start()
+            controller.acknowledgeDisclosure()
+            withTimeout(10_000) {
+                entered.await()
+                coroutineScope {
+                    val closing = async { controller.shutdown() }
+                    try {
+                        cleaning.await()
+                        assertFalse(closing.isCompleted)
+                    } finally {
+                        release.complete(Unit)
+                    }
+                    closing.await()
+                }
+            }
+            assertTrue(controller.publicDisclosureRequired.value)
+            assertIs<VaultState.Starting>(controller.vaultState.value)
+        } finally {
+            release.complete(Unit)
+            controller.shutdown()
+        }
     }
 
     @Test
@@ -231,7 +281,7 @@ class PublicShellHostTest {
         } finally { controller.shutdown() }
     }
 
-    private fun controller(root: File, setting: PublicShellSetting, notes: InMemoryNoteStore = InMemoryNoteStore()) =
+    private fun controller(root: File, setting: PublicShellSetting, notes: NoteStore = InMemoryNoteStore()) =
         ChurController(storageRoot = root.path, privacy = NoPrivacyCover, exports = NoExports,
             publicShellSetting = setting, notes = notes, clock = { 1_700_000_000_000L })
 

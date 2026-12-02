@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -2984,9 +2986,10 @@ class ChurController(
         return outcomes
     }
 
-    /** Closes the runtime, which a finishing host does. */
-    suspend fun shutdown() {
+    /** A finishing host stops controller work before closing its native runtime. */
+    suspend fun shutdown() = withContext(NonCancellable) {
         clearLauncherAction()
+        scope.coroutineContext.job.cancelAndJoin()
         withContext(Dispatchers.Default) { repository.shutdown() }
     }
 

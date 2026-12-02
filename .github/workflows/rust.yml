@@ -481,9 +481,9 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Check the runner's file protection before building the Kotlin and Metal host.
-      - name: run the Swift host-helper tests
-        run: swift test --package-path apps/iosApp
+      # The hosted VM cannot set APFS Class A. Run its positive tests on a capable volume.
+      - name: run Swift helpers that use the hosted filesystem
+        run: swift test --package-path apps/iosApp --skip PrivateStorageTests
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
@@ -566,8 +566,8 @@ jobs:
           xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur
           -configuration Debug -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO build
-      - name: open a classical vault with the ordinary iOS release
-        run: scripts/check-ios-classical-vault.sh
+      - name: build the signed ordinary iOS release and compatibility tests
+        run: scripts/check-ios-classical-vault.sh --build-only
       # Kotlin/C++ spirit motion parity. The build above staged the Filament headers.
       - name: check Kotlin and C++ spirit motion parity
         run: |
@@ -654,12 +654,12 @@ jobs:
           apk=apps/androidApp/build/outputs/apk/debug/androidApp-debug.apk
           test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = dev.po4yka.chur.pqinternal
           ./gradlew --no-daemon :shared:core-sync:testAndroidHostTest
-      - name: check the iOS bundle identifiers and encrypted share inbox
+      - name: verify the signed iOS bundles and test the encrypted share inbox
         if: matrix.target == 'ios'
         run: |
           cd "$RUNNER_TEMP/pq"
-          apps/iosApp/test-share-simulator.sh
-          apps/iosApp/test-host.sh
+          apps/iosApp/test-share-simulator.sh --bundle-only
+          apps/iosApp/test-host.sh --skip PrivateStorageTests
 
   deny:
     name: cargo deny

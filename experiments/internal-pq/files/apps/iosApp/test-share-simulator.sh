@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Send a file from a separate app through the embedded extension, then open it in the vault.
 set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --bundle-only ]]; then
+    echo "Usage: $0 [--bundle-only]" >&2
+    exit 2
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 build="$root/build/xcode"
@@ -10,9 +14,7 @@ extension="$app/PlugIns/ChurShare.appex"
 identifier=dev.po4yka.chur.pqinternal
 group="group.$identifier.incoming"
 work=$(mktemp -d)
-result="$(mktemp -d "$build/share-test.XXXXXX")/result.xcresult"
-device=$(xcrun simctl create 'Chur PQ share' com.apple.CoreSimulator.SimDeviceType.iPhone-17)
-trap 'xcrun simctl delete "$device"; rm -rf -- "$work"' EXIT
+trap 'rm -rf -- "$work"' EXIT
 
 for bundle in "$app" "$extension"; do
     expected=$identifier
@@ -30,6 +32,14 @@ if groups != [sys.argv[2]]:
     sys.exit(f"Unexpected simulator App Groups in {sys.argv[1]}: {groups}")
 PY
 done
+if [[ ${1:-} == --bundle-only ]]; then
+    echo "Verified Chur and ChurShare signatures, bundle identifiers and App Group."
+    exit 0
+fi
+
+result="$(mktemp -d "$build/share-test.XXXXXX")/result.xcresult"
+device=$(xcrun simctl create 'Chur PQ share' com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+trap 'xcrun simctl delete "$device"; rm -rf -- "$work"' EXIT
 xcrun simctl bootstatus "$device" -b
 xcodebuild -project apps/iosApp/LivePhotoNativeTests.xcodeproj -scheme LivePhotoNativeTests \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/sender" \

@@ -28,7 +28,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real CameraX capture through the production UI, into an isolated public directory. */
 @RunWith(AndroidJUnit4::class)
 class PublicCameraCaptureTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -67,7 +66,7 @@ class PublicCameraCaptureTest {
             click("Video")
             click("Record video")
             await("recording start") { hasAction("Stop recording") }
-            SystemClock.sleep(3000) // Capture enough real audio/video samples to inspect both tracks.
+            SystemClock.sleep(3000)
             click("Stop recording")
             await("video persistence") { PublicMediaAlbum(context).list().any { it.video } }
             val reopened = PublicMediaAlbum(context)

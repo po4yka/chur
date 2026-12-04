@@ -43,7 +43,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Synthetic presentation only: no private vault is created, opened, or changed. */
 @RunWith(AndroidJUnit4::class)
 class AlbumExportPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -117,8 +116,6 @@ class AlbumExportPresentationTest {
                     screenHeightDp = 640
                     this.fontScale = fontScale
                 }
-                // Dialog creates its own Android view. Its resource context must have
-                // the same configuration as the shell's composition locals.
                 val context = ContextThemeWrapper(activity, activity.theme).apply {
                     applyOverrideConfiguration(configuration)
                 }
@@ -150,7 +147,6 @@ class AlbumExportPresentationTest {
 
     private inner class Harness(val activity: MainActivity, name: String) {
         val album = AlbumSummary(ByteArray(16) { 7 }, 0, name)
-        // No tile matches this filter. The export action still applies to the complete album.
         val state = mutableStateOf(VaultUiState(openAlbum = album, searchTerms = "no matching item", kinds = 1))
         val confirming = mutableStateOf(false)
         var chosen = 0
@@ -251,7 +247,6 @@ class AlbumExportPresentationTest {
                 })
                 capture("album-export-warning-end-320-font2.png", dialog = true)
             }
-            // The warning's final statement must remain represented in the accessible text.
             assertTrue(text.endsWith("including copies completed before cancellation."))
         }
 
@@ -283,8 +278,6 @@ class AlbumExportPresentationTest {
             }
             assertTrue("the synthetic screen must render", frames.await(5, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
-            // Capture the compositor's real output. No FLAG_SECURE or other production
-            // protection is changed; an obscured capture fails instead of proving a render.
             val screen = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             assertTrue(bounds.intersect(0, 0, screen.width, screen.height))
             val bitmap = Bitmap.createBitmap(screen, bounds.left, bounds.top, bounds.width(), bounds.height())

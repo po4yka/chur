@@ -21,24 +21,13 @@ import kotlin.test.assertTrue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/**
- * The rules of `DESIGN.md` that are decisions rather than pictures.
- *
- * A screenshot test would prove the layout; these prove the rules the layout is
- * derived from, which is what a reviewer checking the document against the code
- * actually needs.
- */
 class DesignRulesTest {
 
     @Test
     fun the_grid_geometry_is_the_formula_of_section_11_1() {
-        // floor(width / target), clamped to 3..8, with the compact target 112dp
-        // and a 2dp gap, and 148dp with a 4dp gap above.
         assertEquals(3, gridGeometry(360).columns)
         assertEquals(2.dp, gridGeometry(360).gap)
         assertEquals(4, gridGeometry(480).columns)
-        // Medium starts at 600dp and the target grows to 148dp, so the column
-        // count drops rather than climbing with the width.
         assertEquals(4, gridGeometry(640).columns)
         assertEquals(4.dp, gridGeometry(640).gap)
         assertEquals(5, gridGeometry(900).columns)
@@ -52,8 +41,6 @@ class DesignRulesTest {
 
     @Test
     fun neighbouring_widths_never_differ_by_more_than_one_column() {
-        // §11.1: the grid is a pure function of width, so a screenshot test can
-        // pin it; a resize must not jump by more than one column.
         for (width in 320..1_200 step 7) {
             val step = abs(gridGeometry(width).columns - gridGeometry(width + 1).columns)
             assertTrue(step <= 1, "the column count jumped at $width")
@@ -77,8 +64,6 @@ class DesignRulesTest {
 
     @Test
     fun the_compact_destination_set_is_the_four_of_section_10_1() {
-        // §10.1 calls the set decided: a fifth destination is a change to that
-        // section rather than a product option, so the count is asserted.
         assertEquals(4, VaultDestination.entries.size)
         assertEquals(
             listOf("Library", "Albums", "Search", "Settings"),
@@ -99,14 +84,11 @@ class DesignRulesTest {
         assertEquals(PresentedState.MIGRATION_REQUIRED, PresentedState.of(row(1, 8)))
         assertEquals(PresentedState.ORDINARY, PresentedState.of(row(6, 4)))
         assertEquals(PresentedState.QUARANTINED, PresentedState.of(row(6, 6)))
-        // §5.1: proven corruption is a lifecycle change, so it wins whatever
-        // the verification verdict says.
         assertEquals(PresentedState.CORRUPT, PresentedState.of(row(4, 4)))
     }
 
     @Test
     fun uncertainty_is_warning_and_confirmed_corruption_is_error() {
-        // §6.3, and nothing else is coloured.
         assertEquals(StateSeverity.NONE, severityOf(PresentedState.ORDINARY))
         assertEquals(StateSeverity.ERROR, severityOf(PresentedState.CORRUPT))
         for (state in listOf(
@@ -123,8 +105,6 @@ class DesignRulesTest {
 
     @Test
     fun the_locked_state_is_not_red() {
-        // §6.3 says so directly. The error colour is reserved for confirmed
-        // corruption, so nothing in the surface ladder equals it.
         for (colors in listOf(ChurLightColors, ChurDarkColors)) {
             for (surface in listOf(colors.canvas, colors.surface, colors.surfaceSubtle)) {
                 assertNotEquals(colors.error, surface)
@@ -134,8 +114,6 @@ class DesignRulesTest {
 
     @Test
     fun the_accent_is_not_the_primary_action_colour() {
-        // §6.1: primary actions are near-black on light and near-white on dark,
-        // and blue is reserved for focus, selection, progress, and links.
         assertNotEquals(ChurLightColors.accent, ChurLightColors.ink)
         assertNotEquals(ChurDarkColors.accent, ChurDarkColors.ink)
         assertEquals(Color(0xFF315EF7), ChurLightColors.accent)
@@ -188,7 +166,6 @@ class DesignRulesTest {
         assertEquals(TimeGroup.YESTERDAY, timeGroupOf(today - 1, today))
         assertEquals(TimeGroup.THIS_MONTH, timeGroupOf(today - 5 * day, today))
         assertEquals(TimeGroup.EARLIER, timeGroupOf(today - 40 * day, today))
-        // §11.2: no label carries a precise time.
         for (group in TimeGroup.entries) {
             assertTrue(group.label.none { it.isDigit() }, "${group.label} carries a number")
         }

@@ -16,46 +16,23 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 
-/**
- * Bytes that the parent serves to a decoder child.
- *
- * A child never receives a descriptor for app data. It asks for bounded
- * ranges over Binder, and the parent reads them from its own source.
- */
 interface DerivativeInput {
-    /** The exact length, or null when the source cannot tell it. */
     val size: Long?
 
-    /**
-     * Reads at most [count] bytes at [offset] into [into] and returns the count,
-     * or -1 at the end. A read that cannot progress returns when [stopped] is true.
-     */
     fun read(offset: Long, into: ByteArray, count: Int, stopped: () -> Boolean): Int
 
-    /** Interrupts a running provider call. It can run while [read] runs on another thread. */
     fun cancel() {}
 
-    /** Releases resources that the input opened itself. It never closes a caller's source. */
     fun close() {}
 }
 
 internal const val DERIVATIVE_INTERFACE = "dev.po4yka.chur.imports.Derivative"
 
-/**
- * Data: entry name, parent callback. The child calls the callback once, so the
- * parent learns the child's UID and PID from Binder. Reply: isolated flag, and
- * whether the named entry in filesDir opened.
- */
 internal const val DERIVATIVE_IDENTITY = IBinder.FIRST_CALL_TRANSACTION
-/** One-way: sink, reader, probe, kind. The result is one encoded derivative. */
 internal const val DERIVATIVE_DECODE = IBinder.FIRST_CALL_TRANSACTION + 1
-/** One-way: sink, reader, content type, page. The result is ARGB_8888 pixels of one page. */
 internal const val DERIVATIVE_RENDER = IBinder.FIRST_CALL_TRANSACTION + 2
-/** One-way: sink, reader. The result is the encoded embedded picture of an audio file. */
 internal const val DERIVATIVE_EXTRACT_ARTWORK = IBinder.FIRST_CALL_TRANSACTION + 3
-/** One-way: sink, encoded artwork region, its length, kind. The result is one encoded derivative. */
 internal const val DERIVATIVE_DECODE_ARTWORK = IBinder.FIRST_CALL_TRANSACTION + 4
-/** One-way: sink, pixel region, width, height. The result is UTF-8 text. */
 internal const val DERIVATIVE_OCR = IBinder.FIRST_CALL_TRANSACTION + 5
 
 internal const val READER_SIZE = IBinder.FIRST_CALL_TRANSACTION
@@ -63,33 +40,23 @@ internal const val READER_READ = IBinder.FIRST_CALL_TRANSACTION + 1
 internal const val SINK_RESULT = IBinder.FIRST_CALL_TRANSACTION
 internal const val IDENTITY_CALLBACK = IBinder.FIRST_CALL_TRANSACTION
 
-/** One Binder read stays well below the 1 MiB transaction buffer of a process. */
 internal const val READ_CHUNK_MAX = 256 * 1024
 internal const val DERIVATIVE_RESULT_MAX = 32 * 1024 * 1024
 internal const val OCR_RESULT_MAX = 256 * 1024
 
-/** A PDF for recognition is held in anonymous memory or a proxy descriptor; this is its cap. */
 internal const val OCR_PDF_MAX_BYTES = 32 * 1024 * 1024
 internal const val OCR_RASTER_EDGE_MAX = 2048
 internal const val OCR_RASTER_AREA_MAX = 4_194_304L
 internal const val OCR_PAGE_MAX = 100
 
-/** A non-seekable source is opened again for a pass that goes back. This bounds re-reads. */
 internal const val SOURCE_PASSES_MAX = 16
 
-/**
- * Still-image types whose Android decoder uses the platform media services.
- * An isolated process cannot reach those services, so they decode in the
- * platform media process.
- */
 internal val PLATFORM_IMAGE_TYPES = setOf(
     "image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence", "image/avif", "image/avif-sequence",
 )
 
-/** Isolated and app-zygote UIDs, `Process.FIRST_APP_ZYGOTE_ISOLATED_UID` to `LAST_ISOLATED_UID`. */
 internal fun isIsolatedUid(uid: Int): Boolean = uid % 100_000 in 90_000..99_999
 
-/** The parent end of a child's byte-range reads. Only [allowedUid] can call it. */
 internal class DerivativeReader(private val input: DerivativeInput, private val stopped: () -> Boolean) : Binder() {
     private val gate = Object()
     private var closed = false
@@ -116,7 +83,6 @@ internal class DerivativeReader(private val input: DerivativeInput, private val 
                         val read = input.read(offset, buffer, count) { isClosed() || stopped() }
                         if (read > count || read < -1 || isClosed()) return false
                         out.writeInt(read)
-                        // Binder recycles this Parcel without clearing it; see PLAINTEXT_LIFECYCLE.md.
                         if (read > 0) out.writeByteArray(buffer, 0, read)
                     } finally { buffer.fill(0) }
                 }
@@ -132,11 +98,6 @@ internal class DerivativeReader(private val input: DerivativeInput, private val 
 
     private fun isClosed(): Boolean = synchronized(gate) { closed }
 
-    /**
-     * Refuses later reads, interrupts a provider call, and waits until [deadline]
-     * for a running read to return. Only then does the input close. A read that
-     * does not return keeps the input open and makes the cleanup fail.
-     */
     fun close(deadline: Long) {
         synchronized(gate) { closed = true }
         input.cancel()
@@ -151,10 +112,8 @@ internal class DerivativeReader(private val input: DerivativeInput, private val 
     }
 }
 
-/** A child's result: [length] bytes of encoded data or pixels in [region], and three small integers. */
 internal class DerivativeResult(val width: Int, val height: Int, val extra: Int, val length: Int, val region: ParcelFileDescriptor)
 
-/** Receives one result from [allowedUid]. The receiver owns and later closes the region. */
 internal class DerivativeSink : Binder() {
     val done = CountDownLatch(1)
 
@@ -182,14 +141,12 @@ internal class DerivativeSink : Binder() {
         return true
     }
 
-    /** Takes the result, or closes a result that arrives after the parent stopped waiting. */
     fun take(): DerivativeResult? = synchronized(this) {
         done.countDown()
         result.also { result = null }
     }
 }
 
-/** Records the UID and PID of the process that calls it, as Binder reports them. */
 internal class IdentityCallback : Binder() {
     @Volatile
     var caller: Pair<Int, Int>? = null
@@ -204,7 +161,6 @@ internal class IdentityCallback : Binder() {
     }
 }
 
-/** The child end of [DerivativeReader]. */
 internal class RemoteSource(private val reader: IBinder) {
     val size: Long? by lazy {
         call(READER_SIZE, {}) { it.readLong() }.takeIf { it >= 0 }
@@ -236,7 +192,6 @@ internal class RemoteSource(private val reader: IBinder) {
         } finally { data.recycle(); reply.recycle() }
     }
 
-    /** A sequential stream from the first byte. Each decoder pass opens its own. */
     fun stream(): InputStream = object : InputStream() {
         private var position = 0L
         private val single = ByteArray(1)
@@ -254,7 +209,6 @@ internal class RemoteSource(private val reader: IBinder) {
         }
     }
 
-    /** Media framework classes read through this; the bytes still come over Binder. */
     fun mediaDataSource(): MediaDataSource = object : MediaDataSource() {
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int =
             this@RemoteSource.readAt(position, buffer, offset, size)
@@ -263,11 +217,6 @@ internal class RemoteSource(private val reader: IBinder) {
     }
 }
 
-/**
- * A read-only descriptor of anonymous memory that holds [length] bytes, which
- * [fill] writes. API 30 and later use a `memfd`; API 29 uses `SharedMemory`,
- * whose Parcel form is one descriptor.
- */
 internal fun anonymousRegion(length: Int, fill: (write: (ByteArray, Int, Int, Long) -> Unit) -> Unit): ParcelFileDescriptor {
     if (Build.VERSION.SDK_INT >= 30) {
         val descriptor = Os.memfd_create("chur-derivative", OsConstants.MFD_CLOEXEC)
@@ -301,13 +250,11 @@ internal fun anonymousRegion(length: Int, fill: (write: (ByteArray, Int, Int, Lo
     } finally { region.close() }
 }
 
-/** Sends encoded bytes to the parent's sink in a new region. */
 internal fun sendDerivativeResult(sink: IBinder, width: Int, height: Int, extra: Int, bytes: ByteArray) {
     val region = anonymousRegion(bytes.size) { write -> write(bytes, 0, bytes.size, 0) }
     sendDerivativeRegion(sink, width, height, extra, bytes.size, region)
 }
 
-/** Sends one region and closes this process's handle. Null [region] means no result. */
 internal fun sendDerivativeRegion(sink: IBinder, width: Int, height: Int, extra: Int, length: Int, region: ParcelFileDescriptor?) {
     val data = Parcel.obtain()
     try {
@@ -327,13 +274,6 @@ internal fun sendDerivativeRegion(sink: IBinder, width: Int, height: Int, extra:
 
 internal fun sendUnavailable(sink: IBinder) = sendDerivativeRegion(sink, 0, 0, 0, 0, null)
 
-/**
- * Reads exactly [length] bytes from a region that another process made.
- *
- * The region is never mapped. A region larger than [limit] is refused before
- * any read, and a region that ends early, or that its creator shrinks during
- * the read, gives a short read and no result. Nothing here can fault.
- */
 internal fun readRegion(region: ParcelFileDescriptor, length: Int, limit: Int): ByteArray? {
     if (!regionFits(region, length, limit)) return null
     val bytes = ByteArray(length)
@@ -354,22 +294,15 @@ internal fun readRegion(region: ParcelFileDescriptor, length: Int, limit: Int): 
     }
 }
 
-/**
- * Whether a region can hold [length] bytes within [limit]. A memfd is a regular
- * file with its true size. An API 29 ashmem region reports none, so only the
- * bounded reads of its consumer apply to it.
- */
 internal fun regionFits(region: ParcelFileDescriptor, length: Int, limit: Int): Boolean {
     if (length !in 0..limit) return false
     val status = try { Os.fstat(region.fileDescriptor) } catch (_: ErrnoException) { return false }
     return !OsConstants.S_ISREG(status.st_mode) || status.st_size in length.toLong()..limit.toLong()
 }
 
-/** Copies the bytes of a result and closes its region. */
 internal fun DerivativeResult.takeBytes(limit: Int): ByteArray? =
     try { readRegion(region, length, limit) } finally { region.close() }
 
-/** The end of a UTF-8 prefix of at most [limit] bytes that does not split a code point. */
 internal fun utf8End(bytes: ByteArray, limit: Int): Int {
     if (bytes.size <= limit) return bytes.size
     var end = maxOf(0, limit)
@@ -377,12 +310,6 @@ internal fun utf8End(bytes: ByteArray, limit: Int): Int {
     return end
 }
 
-/**
- * Reads an app-process descriptor for a child. A seekable source uses positional
- * reads, so the importer's own position does not move. A pipe is reopened from
- * its URI for a pass that starts again from an earlier offset, at most
- * [SOURCE_PASSES_MAX] times; [cancel] interrupts that provider call.
- */
 internal class DescriptorInput(
     descriptor: Int,
     seekable: Boolean,
@@ -454,7 +381,6 @@ internal class DescriptorInput(
     override fun close() {
         stream?.close()
         stream = null
-        // fromFd duplicated the caller's descriptor; the caller keeps its own.
         owner?.close()
     }
 }

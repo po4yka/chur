@@ -66,7 +66,6 @@ internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) 
             )
         }
         if (data == null || failed || !ready) {
-            // Loading/failure stays a usable, accessible public decoration.
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx -> android.widget.ImageView(ctx).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 runCatching { ctx.assets.open("chur_interactive_fallback.png").use {
@@ -79,7 +78,6 @@ internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) 
     }
 }
 
-/** One native surface/engine; it owns no app state, files beyond bundled art, or network access. */
 private class SpiritTexture(context: Context, private val model: SpiritModel, private val ready: (Boolean) -> Unit, private val failed: () -> Unit) :
     TextureView(context), Choreographer.FrameCallback {
     private var engine: Engine? = null
@@ -176,7 +174,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
     }
 
     private fun createRenderer() {
-        // A reattached view builds a new engine; show the poster again until its first frame.
         ready(false)
         Filament.init(); Gltfio.init()
         val e = Engine.create(model.backend).also { engine = it }
@@ -188,7 +185,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         c.lookAt(0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
         val v = e.createView().also { view = it }
         v.scene = s; v.camera = c; v.blendMode = View.BlendMode.TRANSLUCENT
-        // Tone mapping converts the charcoal material from linear light to display color.
         val fill = IndirectLight.Builder().irradiance(1, floatArrayOf(1f, 1f, 1f))
             .intensity(45_000f).build(e)
         fillLight = fill
@@ -202,7 +198,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         val a = checkNotNull(al.createAsset(ByteBuffer.allocateDirect(model.bytes.size).apply { put(model.bytes); flip() }))
         asset = a
         val rl = ResourceLoader(e).also { resources = it }
-        // Decode textures on Filament's worker threads; doFrame uploads them as they finish.
         check(rl.asyncBeginLoad(a)) { "Resource load failed" }
         loading = true
         eyes = a.entities.filter { a.getName(it) == "Spirit_Eye_L" || a.getName(it) == "Spirit_Eye_R" }.toIntArray()
@@ -216,14 +211,12 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         tails = spiritTailJoints.map { joint -> a.entities.firstOrNull { a.getName(it) == joint.name } ?: 0 }.toIntArray()
         check(tails.none { it == 0 }) { "Tail contract mismatch" }
         val tm = e.transformManager
-        // Filament can reorder transform components between frames. Keep entity IDs for each pose.
         poseEntities = a.entities.filter { it != a.root && tm.getInstance(it) != 0 }.toIntArray()
         restPose = Array(poseEntities.size) { tm.getTransform(tm.getInstance(poseEntities[it]), null) }
         authoredPose = Array(poseEntities.size) { FloatArray(16) }
         authoredReady = false; transitionPose = null
         tailPoseIndex = IntArray(tails.size) { poseEntities.indexOf(tails[it]) }
         check(tailPoseIndex.none { it < 0 }) { "Tail contract mismatch" }
-        // The small animated mesh must not be culled by imported bind-pose bounds.
         for (entity in a.entities) {
             val renderable = e.renderableManager.getInstance(entity)
             if (renderable != 0) e.renderableManager.setCulling(renderable, false)
@@ -239,7 +232,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
             }
             override fun onDetachedFromSurface() {
                 stop()
-                // A late surface-destroyed callback can arrive after release() destroyed the engine.
                 val live = engine ?: return
                 swapChain?.let { live.destroySwapChain(it) }; swapChain = null; live.flushAndWait()
             }
@@ -252,8 +244,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
             }
         }
         ui.attachTo(this)
-        // Keep the poster until the TextureView has a frame, not merely until
-        // Filament has loaded the GLB. GPU initialization can take several frames.
         val delegate = surfaceTextureListener
         surfaceTextureListener = object : SurfaceTextureListener {
             private var delivered = false
@@ -278,12 +268,9 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
             if (node.visibility != VISIBLE || node.alpha <= 0f) return false
             node = node.parent as? android.view.View
         }
-        // Compose scrolls or clips an AndroidView without changing its visibility; skip frames nobody can see.
         return isShown && getGlobalVisibleRect(visibleRect)
     }
     private fun schedule() {
-        // Ancestor alpha changes have no reliable child callback. Poll only
-        // while active+attached and hidden, never keep GPU frames alive.
         if (!released && engine != null && isAttachedToWindow && resumed && windowVisibility == VISIBLE && !hierarchyVisible()) {
             if (!visibilityPolling) { visibilityPolling = true; postDelayed(visibilityPoll, 200L) }
             return
@@ -301,7 +288,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         val e = engine ?: return
         if (!resumed || released || !hierarchyVisible() || windowVisibility != VISIBLE) { lastFrame = 0L; motionInputAge = Float.POSITIVE_INFINITY; schedule(); return }
         val dt = if (lastFrame == 0L) 0f else ((time - lastFrame) / 1e9f).coerceAtLeast(0f)
-        // 30fps cap with slack: vsync timestamps jitter, and a strict 33.3ms gate skips every other frame (20fps at 60Hz).
         if (lastFrame != 0L && time - lastFrame < 30_000_000L) { schedule(); return }
         lastFrame = time
         clipTime += dt; transitionTime += dt; motionInputAge += dt
@@ -314,15 +300,11 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
             a.releaseSourceData()
         }
         val animator = a.instance.animator
-        // Export optimizes constant channels out of some clips. Restore rest first,
-        // otherwise an interrupted tap can leave MotionRoot rotated during a hold.
         val tm = e.transformManager
         for (i in poseEntities.indices) tm.setTransform(tm.getInstance(poseEntities[i]), restPose[i])
         val sample = sampleSpiritClip(state.clip, clipTime, state.reducedMotion)
         val index = animationIndex[sample.name]
         if (index != null) animator.applyAnimation(index, sample.seconds)
-        // Snapshot the actually displayed authored pose, including an interrupted blend.
-        // This avoids a snap when a fast drag-release interrupts an earlier transition.
         val alpha = (transitionTime / .12f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         val previousPose = transitionPose
         for (i in poseEntities.indices) {
@@ -348,7 +330,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         Matrix.rotateM(leanTransform, 0, yaw, 0f, 1f, 0f)
         Matrix.rotateM(leanTransform, 0, pitch, 1f, 0f, 0f)
         tm.setTransform(tm.getInstance(a.root), leanTransform)
-        // Eye overrides happen AFTER clip evaluation. No TRS crossfade can corrupt aperture weights.
         val targetAperture = SpiritEyes.aperture(sample, state.reducedMotion)
         displayedAperture = if (state.reducedMotion) targetAperture else
             transitionAperture * (1f - alpha) + targetAperture * alpha
@@ -368,7 +349,6 @@ private class SpiritTexture(context: Context, private val model: SpiritModel, pr
         if (swap != null && helper?.isReadyToRender == true) {
             if (renderer!!.beginFrame(swap, time)) { renderer!!.render(view!!); renderer!!.endFrame(); dirty = false }
         }
-        // Reduced motion has no continuous render loop after the requested static frame.
         if (!state.reducedMotion || dirty) schedule()
     }
 

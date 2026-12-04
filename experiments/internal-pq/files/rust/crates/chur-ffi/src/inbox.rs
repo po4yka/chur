@@ -1,6 +1,3 @@
-//! Fixed-size key envelopes for the iOS App Group transfer. The extension
-//! needs only the public recipient and the seal operation.
-
 use chur_crypto::{Key, post_quantum as pq};
 
 use crate::buffers::{read_request, write_out, write_secret};
@@ -9,10 +6,6 @@ use crate::panic::guard_status;
 const INFO: &[u8] = b"CHUR\0INBOX\0KEY\0V2";
 const HEADER: &[u8] = b"CHURIN02";
 
-/// Expands the app's private seed into the public key for the extension.
-///
-/// # Safety
-/// The input and output must be null or point to disjoint buffers of the sizes in the signature.
 #[expect(unsafe_code, reason = "fixed-size buffers at the Apple inbox C ABI")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn chur_inbox_public(
@@ -25,10 +18,6 @@ pub unsafe extern "C" fn chur_inbox_public(
     })
 }
 
-/// Wraps the per-file AES key for one recipient.
-///
-/// # Safety
-/// The input and output must be null or point to disjoint buffers of the sizes in the signature.
 #[expect(unsafe_code, reason = "fixed-size buffers at the Apple inbox C ABI")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn chur_inbox_seal(
@@ -50,11 +39,6 @@ pub unsafe extern "C" fn chur_inbox_seal(
     })
 }
 
-/// Authenticates and unwraps a file key in the main app.
-///
-/// # Safety
-/// The inputs must be null or readable for their declared lengths. Output must
-/// be null or writable for 32 bytes. All buffers must be disjoint.
 #[expect(unsafe_code, reason = "fixed-size buffers at the Apple inbox C ABI")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn chur_inbox_open(

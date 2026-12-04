@@ -1,11 +1,3 @@
-// The shared contract module.
-//
-// It holds the error taxonomy that crosses the FFI boundary and the vector
-// loader that proves Android, iOS, and the CLI read one set of bytes. It holds
-// no encoder: `docs/format/CANONICAL_ENCODING_V1.md` section 13 says Kotlin and
-// Swift consume Rust-produced records and never define an alternate canonical
-// encoder for a private format.
-
 import java.security.MessageDigest
 
 plugins {
@@ -22,8 +14,6 @@ kotlin {
         namespace = "dev.po4yka.chur.core.model"
         compileSdk = libs.versions.androidCompileSdk.get().toInt()
         minSdk = libs.versions.androidMinSdk.get().toInt()
-        // The vector suite and the error mapping are host tests: they need no
-        // device, and TEST_VECTORS.md section 7 wants them running on Android.
         withHostTest {}
     }
     iosArm64()
@@ -39,20 +29,6 @@ kotlin {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Vector fixtures
-// ---------------------------------------------------------------------------
-
-/**
- * Embeds the checked-in vector set into a generated Kotlin source.
- *
- * `docs/format/TEST_VECTORS.md` section 7 requires the same suite to run in
- * Rust, the CLI, Android, and iOS. Reading files from a test differs per
- * platform and would make the iOS side read something else; generating one
- * Kotlin source from the repository files makes every target consume the same
- * bytes, and the manifest digest below makes a divergence a compile-time
- * change rather than a silent one.
- */
 abstract class GenerateVectorFixtures : DefaultTask() {
     @get:InputDirectory
     abstract val vectorDirectory: DirectoryProperty
@@ -74,10 +50,6 @@ abstract class GenerateVectorFixtures : DefaultTask() {
 
         val out = outputDirectory.get().asFile.resolve("dev/po4yka/chur/core/model/VectorFixtures.kt")
         out.parentFile.mkdirs()
-        // A JVM class file caps one string constant at 65535 UTF-8 bytes and the
-        // manifest is larger, so it is emitted as chunks that are joined at run
-        // time. Concatenating them with `+` would be folded back into one
-        // constant and hit the same cap.
         val chunks = manifest.readText().chunked(CHUNK_LENGTH)
         out.writeText(
             buildString {
@@ -137,8 +109,6 @@ abstract class GenerateVectorFixtures : DefaultTask() {
             .joinToString("") { byte -> "%02x".format(byte) }
 
     private companion object {
-        // Well under the 65535-byte constant cap even when every character
-        // escapes to two bytes.
         const val CHUNK_LENGTH = 8000
     }
 }
@@ -155,13 +125,6 @@ kotlin.sourceSets.named("commonTest") {
     kotlin.srcDir(generateVectorFixtures)
 }
 
-// A source directory registered from a task carries the dependency for the
-// compilation that consumes it, and Android Lint's model writer is not one: it
-// reads the same directory to describe the source set and never learns who
-// produces it. Gradle rejects that as an implicit dependency, which fails any
-// build that runs lint, and the ordering it warns about is real — a lint model
-// written before the generator has run describes a source set that is missing
-// the generated file.
 tasks.matching { task -> task.name.startsWith("lint") || task.name.contains("Lint") }
     .configureEach {
         dependsOn(generateVectorFixtures)

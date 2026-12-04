@@ -2,21 +2,6 @@ package dev.po4yka.chur.ffi
 
 import java.nio.ByteBuffer
 
-/**
- * The raw JNI binding, ADR-0040.
- *
- * It is a separate object from [ChurNative] because the two cannot be one: the
- * `actual` takes the common [ChurBuffer], and JNI can only take a
- * `java.nio.ByteBuffer`. Every symbol here is
- * `Java_dev_po4yka_chur_ffi_ChurJni_<method>`, which
- * `rust/crates/chur-jni/tests/surface.rs` checks against `chur.h` in both
- * directions.
- *
- * `libchur_jni` links `chur-ffi` statically, so loading it loads the whole
- * vault. It is loaded once, in the initializer, because
- * `docs/interop/FFI_CONTRACT.md` §14 forbids duplicate Rust runtimes in one
- * process and a second load would be one.
- */
 internal object ChurJni {
     external fun playbackPositionGet(session: Long, objectId: ByteArray, outPosition: LongArray): Int
     external fun playbackPositionPut(session: Long, objectId: ByteArray, positionMs: Long, durationMs: Long): Int
@@ -549,7 +534,6 @@ internal object ChurJni {
         destination: ByteBuffer,
         outWritten: IntArray,
     ): Int
-    // Local private notes. Requests contain private text and are cleared by the caller.
     external fun contentIndexCandidates(session: Long, request: ByteArray, destination: java.nio.ByteBuffer, outWritten: IntArray): Int
     external fun contentIndexPut(session: Long, request: ByteArray, destination: java.nio.ByteBuffer, outWritten: IntArray): Int
     external fun contentIndexClear(session: Long, request: ByteArray, destination: java.nio.ByteBuffer, outWritten: IntArray): Int

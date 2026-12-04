@@ -68,7 +68,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                      showFirstWriteDisclosure: Boolean, onAcknowledgeDisclosure: () -> Unit) {
     val guide = LocalGuide.current
     val guideToken = guide?.session?.collectAsState()?.value?.token
-    val size = 144.dp // Gesture coordinates use the original play area.
+    val size = 144.dp
     val density = LocalDensity.current
     val sizePx = with(density) { size.toPx() }
     val reduced = LocalChurMotion.current.reducedMotion
@@ -97,7 +97,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
     val focused = LocalWindowInfo.current.isWindowFocused
     var timerOpen by remember(inputEpoch) { mutableStateOf(false) }
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    // Only the activity is read at this level, so drags and toy steps recompose the scene, not the whole screen.
     val activity by remember { derivedStateOf { pet.activity } }
     val disposition by remember { derivedStateOf { pet.disposition } }
     val sleeping = activity == PetActivity.SLEEP
@@ -138,7 +137,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         }
         if (canSave) apply() else pendingSleep = ::apply
     }
-    // The clock is checked again on focus. The app does not schedule an alarm or service.
     LaunchedEffect(store, focused, canSave, rest.wakeAtMs, inputEpoch) {
         if (!focused) return@LaunchedEffect
         val now = Clock.System.now().toEpochMilliseconds()
@@ -170,7 +168,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         var previous = 0f
         animate(0f, 1f, animationSpec = tween(duration, easing = LinearEasing)) { t, _ ->
             val progress = t * t * (3f - 2f * t)
-            // This pulse starts and ends at zero speed, even on a playful overshoot.
             val u = ((t - .64f) / .36f).coerceIn(0f, 1f)
             val pulse = 4f * u * (1f - u)
             val carry = if (playful) pulse * pulse * sizePx * .13f else 0f
@@ -242,7 +239,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
             glide(end, speed, playful = mood == PetDisposition.PLAYFUL && !nuzzle)
         }
         when (request.kind) {
-            VisitKind.HAND -> Unit // Release belongs to the finger.
+            VisitKind.HAND -> Unit
             VisitKind.ACCESSIBLE_HAND -> { delay(1_600); releaseHand() }
             else -> {
                 if (request.kind == VisitKind.CALL) event(GuideStep.PET_MOVE)
@@ -267,7 +264,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         if (!mayOffer || offered || reduced) return@LaunchedEffect
         delay(if (justPlaced) Random.nextLong(16_000, 21_000) else Random.nextLong(5_000, 9_000))
         val i = pet.interaction
-        // Pick a nearby point with room to travel, including in a one-pet-wide viewport.
         fun nearby(at: Float, limit: Float): Float {
             val step = sizePx * Random.nextDouble(.5, .95).toFloat()
             val sign = when {
@@ -359,7 +355,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                 call = { startVisit(it, VisitKind.CALL) }, offer = { startVisit(it, VisitKind.HAND) }, release = ::releaseHand)
                 .pointerInput(inputEpoch, sizePx) {
                 awaitEachGesture {
-                    // Read the current activity inside the gesture. Accepting an offer must keep the same drag.
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (offered && pet.activity == PetActivity.REST &&
                         abs(down.position.x - toy.x) <= 24.dp.toPx() &&
@@ -416,7 +411,6 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                                     true
                                 })
                         }
-                    // guideToken is a key: a running gesture loop otherwise keeps the token it started with.
                     }.pointerInput(activity == PetActivity.REST || activity == PetActivity.TREAT, sizePx, guideToken) {
                         if (activity == PetActivity.REST || activity == PetActivity.TREAT) awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)

@@ -53,12 +53,8 @@ class MediaPipelineTest {
 
     @Test
     fun a_derivative_preserves_orientation_and_scales_the_long_edge() {
-        // Landscape.
         assertEquals(320 to 240, MediaBounds.targetSize(StreamKind.THUMBNAIL, 4_000, 3_000))
-        // Portrait: the long edge is the height, so the height reaches the
-        // target and the width follows.
         assertEquals(240 to 320, MediaBounds.targetSize(StreamKind.THUMBNAIL, 3_000, 4_000))
-        // Square.
         assertEquals(320 to 320, MediaBounds.targetSize(StreamKind.THUMBNAIL, 1_000, 1_000))
     }
 
@@ -69,8 +65,6 @@ class MediaPipelineTest {
 
     @Test
     fun a_scaled_edge_is_never_zero() {
-        // An extreme aspect ratio would round the short edge to zero, and a
-        // zero-pixel derivative is not an image.
         val (width, height) = MediaBounds.targetSize(StreamKind.THUMBNAIL, 16_000, 3)!!
         assertEquals(320, width)
         assertTrue(height >= 1)

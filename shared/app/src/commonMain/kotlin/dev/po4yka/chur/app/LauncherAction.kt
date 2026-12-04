@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app
 
-/** Public commands only: no vault identity, query, content or credential payload. */
 enum class LauncherAction(val shortcutId: String) {
     PUBLIC_NOTES("public-notes"),
     PUBLIC_CALCULATOR("public-calculator"),
@@ -26,5 +25,4 @@ enum class LauncherAction(val shortcutId: String) {
     }
 }
 
-/** An authorized, process-local delivery; never persist it in platform saved state. */
 data class LauncherRequest(val token: Long, val action: LauncherAction, val generation: Long)

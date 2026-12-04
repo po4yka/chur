@@ -43,7 +43,6 @@ import kotlinx.coroutines.withContext
 const val PRIVATE_NOTE_TITLE_MAX_BYTES = 256
 const val PRIVATE_NOTE_BODY_MAX_BYTES = 262_144
 
-/** No serializer or saver: this value exists only in its unlocked route. */
 data class PrivateNoteEditorState(
     val saved: PrivateNote? = null,
     val title: String = saved?.title.orEmpty(),
@@ -85,10 +84,8 @@ data class PrivateNotesUiState(
     override fun toString(): String = "PrivateNotesUiState(<redacted>)"
 }
 
-/** Every storage method must validate [generation] while holding the repository mutex. */
 internal interface PrivateNotesAccess {
     suspend fun load(generation: Long, id: ByteArray): PrivateNote
-    /** [proceed] is checked under the repository mutex just before the native call. */
     suspend fun save(generation: Long, saved: PrivateNote?, title: String, body: String, pinned: Boolean, format: PrivateNoteFormat, proceed: () -> Boolean = { true }): PrivateNote
     suspend fun readDraft(generation: Long): PrivateNoteDraft? = null
     suspend fun writeDraft(generation: Long, draft: PrivateNoteDraft?) {}
@@ -140,13 +137,6 @@ private class VaultPrivateNotesAccess(private val vault: VaultRepository) : Priv
         vault.importPrivateNotePackage(generation, title, body, format, attachments)
 }
 
-/**
- * Saves are explicit, with one exception: an ordinary lock saves unsaved text
- * as a new revision through [captureForLock] and [LockDrafts], with the same
- * expected-revision check. Panic, disposal, and identity change cancel work
- * and drop UI text; they never write. Native generation and revision guards
- * are the write boundary.
- */
 class PrivateNotesController internal constructor(
     private val generation: Long,
     private val vaultState: StateFlow<VaultState>,
@@ -170,7 +160,6 @@ class PrivateNotesController internal constructor(
     private val mutableState = MutableStateFlow(PrivateNotesUiState())
     val state: StateFlow<PrivateNotesUiState> = mutableState.asStateFlow()
     private var closed = false
-    /** Set by [captureForLock]: the capture is the editor's last action. */
     private var lockCaptured = false
     private var request = 0L
     private var listing: Job? = null
@@ -408,7 +397,6 @@ class PrivateNotesController internal constructor(
                 access.putAttachment(generation, editor.saved, PrivateNoteAttachmentData(id.fromHex(), name, mime, bytes))
             }
             val attachments = withContext(dispatcher) { access.attachments(generation, saved.noteId) }
-            // Attaching is an explicit durable action. Inserting a reference remains an unsaved text edit.
             val image = attachments.first { it.id == id }.mimeType.startsWith("image/")
             val body = if (editor.format == PrivateNoteFormat.MARKDOWN) editor.body +
                 (if (editor.body.isEmpty()) "" else "\n\n") + attachmentMarkdownReference(name, id, image) else editor.body
@@ -503,17 +491,8 @@ class PrivateNotesController internal constructor(
     }
     private fun leaveEditor() {
         update { it.copy(editor = null, history = null, historical = null, confirmation = null, error = null) }
-        // A saved or trashed note changes the native cursor generation.
         loadPage(reset = true)
     }
-    /**
-     * The save that a lock runs before the session closes, or `null` when
-     * nothing is unsaved. The lock conceals the editor next, so the capture
-     * is its last action: no later edit, Save, or capture follows, and a
-     * never-saved note gets one save with one owner, never a copy. An action
-     * in flight owns its write, so a busy editor captures nothing. A stale
-     * revision fails as a conflict and the newer revision stays.
-     */
     internal fun captureForLock(): LockDrafts.Save? {
         if (!current()) return null
         lockCaptured = true
@@ -643,7 +622,6 @@ class PrivateNotesController internal constructor(
     }
 }
 
-/** Counts without allocating another complete plaintext byte array on each key press. */
 internal fun utf8Size(text: String): Int {
     var size = 0
     var index = 0
@@ -653,7 +631,7 @@ internal fun utf8Size(text: String): Int {
             c.code <= 0x7f -> 1
             c.code <= 0x7ff -> 2
             c.isHighSurrogate() && index < text.length && text[index].isLowSurrogate() -> { index++; 4 }
-            c.isSurrogate() -> 3 // A conservative replacement-character bound on every host.
+            c.isSurrogate() -> 3
             else -> 3
         }
     }

@@ -19,7 +19,6 @@ import dev.po4yka.chur.app.PublicShell
 import dev.po4yka.chur.app.publicshell.*
 import dev.po4yka.chur.app.theme.BackGlyph
 
-/** Ordinary utility settings. Recovery still uses the normal authentication gate. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublicSettingsScreen(
@@ -66,7 +65,6 @@ fun PublicSettingsScreen(
             Text(utilityText("Data storage", "Хранение данных"), style = MaterialTheme.typography.titleMedium)
             Text(Disclosure.storage(selectedShell))
             if (!discreet) {
-                // Existing installations keep their entry until the user tests and enables discreet mode.
                 onEncryptExternalFiles?.let { encrypt ->
                     TextButton(onClick = encrypt) { Text(utilityText("Encrypt external files", "Зашифровать внешние файлы")) }
                 }

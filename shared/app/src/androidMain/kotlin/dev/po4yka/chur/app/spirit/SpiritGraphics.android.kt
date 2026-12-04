@@ -18,12 +18,9 @@ internal fun spiritBackend(context: Context): Engine.Backend? {
 
 internal data class SpiritGlDriver(val renderer: String, val version: String, val vertexUniformVectors: Int) {
     fun spiritBackend(vulkan11: Boolean): Engine.Backend? {
-        // SwiftShader 4 rejects base_lit_opaque at link time, on Filament's native render thread.
-        // The same uniform limit is valid on other drivers; the shader uses uniform blocks.
         val rejectsMaterial = "SwiftShader 4." in version && vertexUniformVectors == 256
         val angleOverSwiftShader = "ANGLE" in renderer && "Vulkan" in renderer && "SwiftShader" in renderer
         return when {
-            // With ANGLE over SwiftShader, use its Vulkan driver directly.
             vulkan11 && (rejectsMaterial || angleOverSwiftShader) -> Engine.Backend.VULKAN
             rejectsMaterial -> null
             else -> Engine.Backend.OPENGL

@@ -31,7 +31,6 @@ import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.ffi.AlbumSummary
 
-/** Full names stay available to accessibility and horizontal scrolling, even for deep paths. */
 @Composable
 fun AlbumBreadcrumbs(
     path: List<AlbumSummary>,
@@ -41,11 +40,8 @@ fun AlbumBreadcrumbs(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // A host may still hold an album projection while a catalog refresh runs.
-    // Show only that leaf when the path is invalid; never invent its ancestors.
     val shownPath = path.ifEmpty { listOf(current) }
     val pathIds = shownPath.map { it.id }
-    // Scroll positions belong to this composition, not Android saved state.
     val scroll = remember(pathIds) { LazyListState(firstVisibleItemIndex = shownPath.lastIndex) }
     val colors = LocalChurColors.current
     Row(modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +72,6 @@ fun AlbumBreadcrumbs(
     }
 }
 
-/** Only immediate children are shown; the media grid keeps the remaining vertical space. */
 @Composable
 fun AlbumChildren(
     children: List<AlbumSummary>,

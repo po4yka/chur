@@ -12,7 +12,6 @@ internal object PublicLauncherPresentation {
         ?: ComponentName(context.packageName, "${MainActivity::class.java.name.substringBeforeLast('.')}.DefaultLauncher")
     fun apply(context: Context, enabled: Boolean, shell: String) {
         val selected = if (!enabled) "DefaultLauncher" else when (shell) { "calculator" -> "CalculatorLauncher"; "camera" -> "CameraLauncher"; "pet" -> "PetLauncher"; else -> "NotesLauncher" }
-        // Enable the replacement first: an interrupted switch always leaves a launcher entry.
         val target = ComponentName(context.packageName, "${MainActivity::class.java.name.substringBeforeLast('.')}.$selected")
         if (context.packageManager.getComponentEnabledSetting(target) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
             context.packageManager.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)

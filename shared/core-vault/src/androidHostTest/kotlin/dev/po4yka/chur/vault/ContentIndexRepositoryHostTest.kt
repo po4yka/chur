@@ -22,7 +22,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Actual JNI and SQLCipher, with public test content only. */
 class ContentIndexRepositoryHostTest {
     private val roots = mutableListOf<File>()
     private val repositories = mutableListOf<VaultRepository>()

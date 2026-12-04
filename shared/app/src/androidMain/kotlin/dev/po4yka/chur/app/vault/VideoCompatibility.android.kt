@@ -53,7 +53,6 @@ actual fun rememberVideoCompatibilityEncoder(): VideoCompatibilityEncoder {
     return remember(context) { AndroidVideoCompatibilityEncoder(context) }
 }
 
-/** Explicit viewing copy. Input is authenticated ranges; output is a bounded RAM-backed descriptor. */
 class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoCompatibilityEncoder {
     override suspend fun encode(
         source: PlaybackSource,
@@ -94,7 +93,7 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
         var cached = ByteArray(0)
         fun input() = object : MediaDataSource() {
             override fun getSize(): Long = source.length
-            override fun close() = Unit // The operation, not an extractor, owns the lease.
+            override fun close() = Unit
             override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
                 try {
                     checkActive()
@@ -175,13 +174,9 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
             videoEncoder.start()
             val surfaceBridge = EncoderSurfaceBridge(requireNotNull(encoderSurface), outputWidth, outputHeight, Handler(worker.looper), ::checkActive)
             bridge = surfaceBridge
-            // Preserve the original display matrix once, in the MP4 track.
             video.setInteger(MediaFormat.KEY_ROTATION, 0)
             if (hdr) video.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             val videoDecoder = if (hdr) {
-                // Tone mapping is optional and findDecoderForFormat selects only
-                // by coded format. Try each native component, keeping the one
-                // that acknowledges this operation's actual request.
                 var accepted: MediaCodec? = null
                 val mime = requireNotNull(video.getString(MediaFormat.KEY_MIME))
                 val candidates = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {
@@ -201,9 +196,7 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
                             break
                         }
                     } catch (_: MediaCodec.CodecException) {
-                        // A native component may reject the coded profile.
                     } catch (_: IllegalArgumentException) {
-                        // Try the next component without changing the request.
                     } finally {
                         if (codec !== accepted) {
                             if (started) runCatching { codec?.stop() }
@@ -231,9 +224,6 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
             val muxedAudio = audioTracks.associateWith { videoMuxer.addTrack(extractor.getTrackFormat(it)) }
             extractor.selectTrack(videoTrack)
             val fallbackTimes = if (videoDecoder == null) {
-                // Use the platform retriever's native SDR capture path when
-                // codecs cannot acknowledge optional surface tone mapping.
-                // Each selected source PTS stays on its original timeline.
                 val times = mutableListOf<Long>()
                 while (extractor.sampleTrackIndex >= 0) {
                     checkActive()
@@ -311,9 +301,6 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
                     ) ?: unsupported("compatible video native SDR frame")
                     try {
                         checkActive()
-                        // Native capture can retain ten-bit storage even
-                        // after tone mapping to SDR sRGB. Canvas below does
-                        // the actual eight-bit raster conversion.
                         val nativeSdrConfig = frame.config == Bitmap.Config.ARGB_8888 ||
                             (Build.VERSION.SDK_INT >= 33 && frame.config == Bitmap.Config.RGBA_1010102 && frame.colorSpace?.isSrgb == true)
                         if (!nativeSdrConfig || frame.colorSpace == null ||
@@ -324,8 +311,6 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
                         val sdr = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888, false,
                             ColorSpace.get(ColorSpace.Named.SRGB))
                         try {
-                            // Retriever applies the display rotation. Restore
-                            // coded orientation here; the muxer retains it once.
                             val transform = Matrix().apply { setRotate(-rotation.toFloat()) }
                             val bounds = RectF(0f, 0f, frame.width.toFloat(), frame.height.toFloat())
                             transform.mapRect(bounds)
@@ -374,8 +359,6 @@ class AndroidVideoCompatibilityEncoder(private val context: Context) : VideoComp
                 if (System.nanoTime() - started > 300_000_000_000L) throw ChurFailure(ChurStatus.RESOURCE_LIMIT_EXCEEDED, "compatible video runtime")
             }
             if (renderedFrames == 0) unsupported("compatible video frames")
-            // AAC packets retain their original timeline, including any offset
-            // relative to video. A source with no audio remains silent.
             if (audioTracks.isNotEmpty()) {
                 val audio = MediaExtractor()
                 val bytes = ByteBuffer.allocateDirect(1024 * 1024)
@@ -443,7 +426,6 @@ private fun requireSdr709(format: MediaFormat) {
     }
 }
 
-/** FUSE callbacks reject growth before allocation or a write, including muxer headers. */
 private class BoundedVideoOutput(
     private val limit: Int,
     private val failure: AtomicReference<Throwable?>,
@@ -501,7 +483,6 @@ private class BoundedVideoOutput(
     private companion object { const val CHUNK = 256 * 1024 }
 }
 
-/** Samples only acknowledged SDR decoder frames; this shader does no HDR retagging or tone map. */
 private class EncoderSurfaceBridge(
     encoderSurface: Surface,
     private val width: Int,

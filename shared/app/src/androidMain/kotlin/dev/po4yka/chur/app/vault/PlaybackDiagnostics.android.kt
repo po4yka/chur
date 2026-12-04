@@ -8,7 +8,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import dev.po4yka.chur.ffi.ChurFailure
 
-/** Classifies typed failures only. Error messages, renderer names and paths are never displayed. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun androidPlaybackDiagnostic(error: PlaybackException?, tracks: Tracks = Tracks.EMPTY): PlaybackDiagnostic? {
     var cause: Throwable? = error
@@ -32,8 +31,6 @@ internal fun androidPlaybackDiagnostic(error: PlaybackException?, tracks: Tracks
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> return PlaybackDiagnostic(PlaybackProblem.UNSUPPORTED_CONTAINER)
         }
         val renderer = error as? ExoPlaybackException
-        // Media3 can try a track that exceeds the advertised capabilities. When the
-        // decoder then fails, the format is beyond this device, not transiently busy.
         val unsupportedFormat = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
             renderer?.rendererFormatSupport in listOf(C.FORMAT_UNSUPPORTED_TYPE, C.FORMAT_UNSUPPORTED_SUBTYPE,
@@ -42,11 +39,7 @@ internal fun androidPlaybackDiagnostic(error: PlaybackException?, tracks: Tracks
             return unsupportedDiagnostic(renderer?.rendererFormat) ?: unsupportedTrackDiagnostic(tracks)
                 ?: PlaybackDiagnostic(PlaybackProblem.UNSUPPORTED)
         }
-        // A track played beyond the advertised capabilities can fail without a renderer
-        // format, for example when API 35 releases the failed codec during surface setup.
         exceededTrackDiagnostic(tracks)?.let { return it }
-        // A decoder can fail because resources were reclaimed or are temporarily busy.
-        // It does not prove invalid input, an unsupported profile, or failed authentication.
         return PlaybackDiagnostic(PlaybackProblem.UNAVAILABLE)
     }
     return unsupportedTrackDiagnostic(tracks)
@@ -55,7 +48,7 @@ internal fun androidPlaybackDiagnostic(error: PlaybackException?, tracks: Tracks
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun unsupportedTrackDiagnostic(tracks: Tracks): PlaybackDiagnostic? {
     for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
-        if (tracks.containsType(type) && !tracks.isTypeSupported(type, /* allowExceedsCapabilities = */ true)) {
+        if (tracks.containsType(type) && !tracks.isTypeSupported(type, true)) {
             val format = tracks.groups.firstOrNull { it.type == type && it.length > 0 }?.getTrackFormat(0)
             return unsupportedDiagnostic(format) ?: PlaybackDiagnostic(
                 if (type == C.TRACK_TYPE_VIDEO) PlaybackProblem.UNSUPPORTED_VIDEO else PlaybackProblem.UNSUPPORTED_AUDIO,

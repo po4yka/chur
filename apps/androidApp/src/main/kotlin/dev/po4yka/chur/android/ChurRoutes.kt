@@ -147,23 +147,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * The route table.
- *
- * `docs/security/PROVISIONING.md` §2 fixes the first route: the public shell,
- * with the route to the vault a visible settings entry. Nothing here can reach
- * a private route without passing through [AppRoute.Unlock] or
- * [AppRoute.CreateVault], because those are the only two that call into the
- * application's unlock and create.
- *
- * System Back does what the screen's own back or cancel control does, and a
- * screen without one returns to where it is entered from. A screen that must
- * not be left (the recovery phrase, a creation or a restore in progress) holds
- * Back. Without a handler Back is the platform's back-to-home, and the
- * background lock of `MainActivity.onPause` then closes the vault and drops
- * whatever the screen held. Only the roots let it through: the public shell,
- * the app gate, and the vault's Library.
- */
 @Composable
 fun ChurRoutes(controller: ChurController, route: AppRoute, vaultState: VaultState) {
     dev.po4yka.chur.app.onboarding.GuideHost(controller, route) { ChurRoutesGuided(controller, route, vaultState) }
@@ -186,16 +169,8 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
     val formError by controller.formError.collectAsState()
     val unlocking by controller.unlocking.collectAsState()
 
-    // The phrase is shown once and takes precedence over every route, because
-    // `RECOVERY.md` §2 shows it exactly once and a navigation that skipped it
-    // would be that once spent. Back is held for the same reason: leaving
-    // would run the background lock, which clears the phrase for good.
     phrase?.let { value ->
         BackHandler {}
-        // Copying 24 words by hand, `RECOVERY.md` §2.3, outlasts the screen
-        // timeout, and the pause that follows it used to lock and drop the
-        // phrase mid-copy. The repository's phrase window bounds how long the
-        // display stays awake.
         val view = LocalView.current
         DisposableEffect(view) {
             view.keepScreenOn = true
@@ -213,11 +188,6 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
     when (route) {
         AppRoute.PublicShell, AppRoute.PublicSettings -> PublicShellRoute(controller, route)
         AppRoute.CreateVault -> {
-            // A second identity is created from an open session, `DECOY_VAULT.md`
-            // §3, so leaving returns to that vault and never shows the public
-            // shell over it: a vault entry from there would open a second
-            // session beside the first. During creation, Back hides immediately
-            // and invalidates the pending result instead of waiting for key derivation.
             val leave = {
                 when (controller.vaultState.value) {
                     is VaultState.Creating -> controller.panic()
@@ -232,10 +202,6 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
                 onCreate = controller::create,
                 onHide = { controller.panic() },
                 onCancel = leave,
-                // The offer exists only where no identity does. `DECOY_VAULT.md`
-                // §8 and §10: this screen is also where a second identity is
-                // created, and a restore offered there would reach for a registry
-                // that already holds one.
                 onRestore = if (vaultState is VaultState.NoVault) {
                     { controller.goTo(AppRoute.RestoreBackup) }
                 } else {
@@ -246,7 +212,6 @@ private fun ChurRoutesContent(controller: ChurController, route: AppRoute, vault
         AppRoute.RestoreBackup -> RestoreRoute(controller)
         AppRoute.EncryptFiles -> ExternalArchiveRoute(controller)
         AppRoute.Unlock -> {
-            // Cancel invalidates pending credentials before returning to the public shell.
             BackHandler { controller.panic() }
             UnlockScreen(
                 busy = unlocking,
@@ -301,7 +266,6 @@ private fun PublicShellRoute(controller: ChurController, route: AppRoute) {
     }
 }
 
-/** Restore the current system theme when the surface that owns the bars leaves. */
 @Composable
 private fun SystemBarIcons(darkIcons: Boolean) {
     val window = LocalActivity.current?.window
@@ -311,8 +275,6 @@ private fun SystemBarIcons(darkIcons: Boolean) {
         bars?.isAppearanceLightStatusBars = darkIcons
         bars?.isAppearanceLightNavigationBars = darkIcons
         onDispose {
-            // What `enableEdgeToEdge`'s automatic style picks: dark icons on
-            // the light theme, light icons on the dark one.
             val night = window?.context?.resources?.configuration?.uiMode
                 ?.and(Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             bars?.isAppearanceLightStatusBars = !night
@@ -376,8 +338,6 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
     val writeFailureId by controller.publicNoteWriteFailureId.collectAsState()
     val disclosureDue by controller.disclosureDue.collectAsState()
     var query by remember { mutableStateOf("") }
-    // Saved state, so a recreation or a process restart reopens the note being
-    // written; the editor saves its own draft whenever it leaves.
     var editing by rememberOpenNote()
     val newNoteRequest by controller.publicNoteRequest.collectAsState()
     LaunchedEffect(newNoteRequest) { controller.takePublicNoteRequest()?.let { editing = OpenNote(it, isNew = true) } }
@@ -447,12 +407,6 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
                 isNew = true,
             )
         },
-        // §2: the route to the vault is a visible settings entry.
-        // `DISCREET_MODE.md` "The v1 decision" makes it the session gate, and
-        // it now opens the public shell's own settings, where the permanent
-        // disclosure sits beside the vault row. The search field stays
-        // composed under them, so it gives up the keyboard first: an open IME
-        // would take keystrokes meant for nothing and the first Back.
         onOpenSettings = {
             focusManager.clearFocus()
             onOpenSettings()
@@ -462,18 +416,6 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
     )
 }
 
-/**
- * The restore route, `docs/format/BACKUP_FORMAT_V1.md` §8.
- *
- * The picker is `OpenDocument` and its filter is unrestricted: a package has no
- * registered media type, and one copied from another device carries whatever
- * type the provider that holds it reports.
- *
- * The bracket around the launch is the media picker's, for the media picker's
- * reason. The platform stops this activity while the documents UI is up, and
- * the background transition would move the shell back to the public route and
- * take this screen with it.
- */
 @Composable
 private fun RestoreRoute(controller: ChurController) {
     val formError by controller.formError.collectAsState()
@@ -571,7 +513,6 @@ private fun RestoreRoute(controller: ChurController) {
     )
 }
 
-/** Picked URIs stay in this route's memory and are opened only for encryption. */
 @Composable
 private fun ExternalArchiveRoute(controller: ChurController) {
     val context = LocalContext.current
@@ -589,7 +530,6 @@ private fun ExternalArchiveRoute(controller: ChurController) {
     }
     lateinit var files: ManagedActivityResultLauncher<Array<String>, List<Uri>>
     lateinit var destination: ManagedActivityResultLauncher<String, Uri?>
-    // Restored activity results cannot attach to a new screen owner.
     key(pickerOwner) {
         CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
             files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -707,7 +647,6 @@ private fun VaultRoute(controller: ChurController) {
     LaunchedEffect(tags) {
         openTag = openTag?.let { current -> tags.firstOrNull { it.id == current.id } }
     }
-    // The item on screen in the viewer; a swipe moves it through the page.
     var viewing by remember(generation) { mutableStateOf<ObjectProjection?>(null) }
     var visibleMediaIds by remember(generation) { mutableStateOf(emptySet<String>()) }
     var selection by remember(generation) { mutableStateOf(setOf<String>()) }
@@ -775,8 +714,6 @@ private fun VaultRoute(controller: ChurController) {
     }
     var choosingImport by remember { mutableStateOf(false) }
     var importAlbumId by remember { mutableStateOf<ByteArray?>(null) }
-    // The picked items whose import committed, until the user answers the
-    // step of `DESIGN.md` §15.3. A lock disposes of the route and of them.
     var originals by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val launcherRequest by controller.launcherRequest.collectAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -829,17 +766,13 @@ private fun VaultRoute(controller: ChurController) {
                 showingPrivateNotes = true
             }
             LauncherAction.PUBLIC_NOTES, LauncherAction.PUBLIC_CALCULATOR, LauncherAction.PUBLIC_CAMERA, LauncherAction.PUBLIC_PET -> Unit
-            LauncherAction.LOCK_AND_HIDE -> Unit // Handled synchronously by the controller.
+            LauncherAction.LOCK_AND_HIDE -> Unit
         }
     }
     val deleteOriginals = rememberOriginalDeletion(controller)
     val localNetwork = rememberLocalNetworkAccess(controller)
     val pairingFiles = rememberPairingApprovalFiles(controller)
-    // Request local-network access only when the user starts a peer connection.
 
-    // `ANDROID.md` §25.1: the levels are read when Settings opens, over IPC
-    // only. The published check is the user's tap, and a lock disposes of its
-    // result with the route.
     val inSettings = destination == VaultDestination.SETTINGS
     val patchLevels by produceState<SystemPatchLevels?>(null, inSettings) {
         if (inSettings) value = readSystemPatchLevels(context)
@@ -855,10 +788,6 @@ private fun VaultRoute(controller: ChurController) {
         }
     }
 
-    // The cache is the controller's: its lock transitions clear it whether
-    // or not this screen is composed, §4 of `PLAINTEXT_LIFECYCLE.md`. The
-    // session generation in the key is what makes a stale entry unreachable
-    // after a new session opens.
     val cache = controller.thumbnailCache
     LaunchedEffect(generation) {
         if (vaultState is VaultState.Unlocked) controller.loadAlbums()
@@ -868,13 +797,9 @@ private fun VaultRoute(controller: ChurController) {
     val importer = remember { MediaImporter(codec) }
     val onPicked: (List<Uri>) -> Unit = fun(uris: List<Uri>) {
         if ((controller.vaultState.value as? VaultState.Unlocked)?.generation != generation) return
-        // The picker is an activity of ours, so the vault stayed open while it
-        // ran. It ends here whether the user chose something or dismissed it.
         controller.endHostActivity()
         val albumId = importAlbumId
         importAlbumId = null
-        // The grants live in this list for the one batch and its §15.3 step,
-        // and never reach saved state, `ANDROID.md` §14.2.
         if (uris.isNotEmpty()) {
             scope.launch {
                 val outcomes = controller.importAll(importer, uris.size, albumId) { index, _ -> codec.open(uris[index]) }
@@ -882,9 +807,6 @@ private fun VaultRoute(controller: ChurController) {
             }
         }
     }
-    // Both pickers take many items in one session. The photo picker keeps
-    // its platform limit, and on API levels without it the contract falls
-    // back to a document picker that allows multiple selection (§14.1).
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), onPicked)
     val mediaFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
@@ -901,7 +823,6 @@ private fun VaultRoute(controller: ChurController) {
     }
     lateinit var archiveExportPicker: ManagedActivityResultLauncher<String, Uri?>
     lateinit var archiveImportPicker: ManagedActivityResultLauncher<Array<String>, Uri?>
-    // A new session gets new launcher keys. A stale result cannot consume a new session's credential.
     key(archiveTransfers) {
         CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
             archiveExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -938,7 +859,6 @@ private fun VaultRoute(controller: ChurController) {
             }
             if (uri != null) controller.exportPrivateNote(request, ExportTarget.FILES, uri.toString())
         } else if (uri != null) {
-            // This launcher created the destination, even if its session ended before delivery.
             scope.launch(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
         }
     }
@@ -975,17 +895,11 @@ private fun VaultRoute(controller: ChurController) {
     val thumbnails = rememberGalleryThumbnails(
         controller.vault, cache, generation, page.objects.filter { it.id in visibleMediaIds }, thumbnailsConcealed,
     )
-    // Plain pixels are loaded separately only while the viewer is open. They
-    // never enter the gallery map, including the viewer's adjacent pages.
     val viewerThumbnails = rememberViewerThumbnails(
         controller.vault, cache, generation, page.objects, currentObjectId = viewing?.id,
     )
 
     if (choosingImport) {
-        // `DESIGN.md` §26: a sheet for a contextual choice. Each source is a
-        // row of its own, and the scrim and Back dismiss the sheet. The
-        // dialog it replaces put "Audio files" in the dismiss slot, so no
-        // button only closed it.
         ModalBottomSheet(onDismissRequest = { choosingImport = false }) {
             TextButton(onClick = { controller.panic() }, modifier = Modifier.fillMaxWidth()) {
                 Text(utilityText("Lock and hide", "Заблокировать и скрыть"))
@@ -1011,8 +925,6 @@ private fun VaultRoute(controller: ChurController) {
                     importAlbumId = openAlbum?.albumId
                     controller.beginHostActivity()
                     try {
-                        // A file provider can report a portable image codec as
-                        // generic data. The media codec confirms the bytes.
                         mediaFilePicker.launch(arrayOf("*/*"))
                     } catch (_: Exception) {
                         controller.endHostActivity()
@@ -1312,8 +1224,6 @@ private fun VaultRoute(controller: ChurController) {
         return
     }
 
-    // Callbacks can outlive this rendered selection until Compose publishes
-    // the next frame. Never let that interval retarget an old action.
     fun currentSearchScope() = browseSearchScope(destination, openAlbum, openTag,
         favoritesOnly, trashOpen, quarantineOpen, recentlyAdded)
     val renderedSearchScope = currentSearchScope()
@@ -1344,15 +1254,6 @@ private fun VaultRoute(controller: ChurController) {
             (controller.vaultState.value as? VaultState.Unlocked)?.generation == generation
         ) block()
     }
-    // The viewer is drawn over the shell rather than in its place, as on
-    // iOS: `ChurApp` stacks a route's content, so the shell stays composed and
-    // its grid and list keep their scroll positions when the viewer closes.
-    // Covered, the shell is out of a screen reader's reach, §4 of
-    // `PLAINTEXT_LIFECYCLE.md`, and the viewer's pointer input keeps touches
-    // from it. It is out of keyboard focus too, §23.3 of `DESIGN.md`: opening
-    // the viewer takes the focus from it, and a hardware keyboard cannot move
-    // the focus back in. The viewer's Back handlers are registered after the
-    // shell's, so they answer first.
     Box(
         if (viewing != null) {
             Modifier
@@ -1399,8 +1300,6 @@ private fun VaultRoute(controller: ChurController) {
                 kinds = mediaKinds,
                 albumOrder = albumOrder,
                 albumFilter = albumFilter,
-                // The viewer is drawn over the shell, so the shell leaves the
-                // notice to it while it is open rather than show it twice.
                 notice = notice.takeIf { viewing == null },
                 operation = operation,
                 selectedCount = selection.size,
@@ -1434,18 +1333,10 @@ private fun VaultRoute(controller: ChurController) {
                     destination = it
                 },
                 onOpen = open@{ projection ->
-                    // A queued tile event cannot open or select a result from the previous query.
                     if (!renderedMediaIsCurrent()) return@open
-                    // §11.4: a tap opens the viewer, unless a selection is running,
-                    // in which case it extends the selection. Selection is a mode
-                    // and an open would leave it silently.
-                    // Keep the selection while its operation or dialog owns input.
                     if (selection.isNotEmpty() && selectionCommandsBlocked()) return@open
                     if (selection.isEmpty()) {
                         controller.report(null)
-                        // A text field of the shell left focused would keep
-                        // the keyboard open over the viewer, which is edge to
-                        // edge (`ChurApp`), and take what is typed under it.
                         focusManager.clearFocus()
                         viewing = projection
                     } else {
@@ -1646,8 +1537,6 @@ private fun VaultRoute(controller: ChurController) {
             onSettled = { viewing = it },
             trashOpen = trashOpen,
             onBack = { viewing = null },
-            // Delete, restore and permanent delete reload the current query
-            // themselves, and a second load would empty the page first.
             onDeleted = { viewing = null },
         )
     }
@@ -1656,20 +1545,6 @@ private fun VaultRoute(controller: ChurController) {
 private fun Set<String>.toggle(id: String): Set<String> =
     if (id in this) this - id else this + id
 
-/**
- * The viewer, `DESIGN.md` §13.
- *
- * The thumbnail the grid already decoded shows at once, and `viewerStill`
- * replaces it with the sharpest still the object has: the screen preview, or
- * for a photograph that never needed one the decoded original, which §8 of
- * the media pipeline permits for detailed viewing and which is small enough
- * to be its own preview.
- *
- * A swipe moves through [pages], §13.1, and this route follows it:
- * [projection] is the item on screen, and its detail, its still, its player
- * and its dialogs are keyed to it, so they are made once, for that item, and
- * not for each page a swipe passes.
- */
 @Composable
 private fun ViewerRoute(
     controller: ChurController,
@@ -1701,23 +1576,13 @@ private fun ViewerRoute(
         mutableStateOf<dev.po4yka.chur.app.vault.PlaybackSource?>(null)
     }
     var pendingLiveRestore by remember(projection.id, generation) { mutableStateOf<ByteArray?>(null) }
-    // The viewer is drawn over the shell, not a back-stack entry, so Back is
-    // routed to its own Back here; a press that reached the shell would act
-    // on the screen under it, and one that reached the platform would go
-    // home and lock.
     BackHandler(onBack = onBack)
-    // Registered after the viewer's handler, so it answers first: Back closes
-    // the Info overlay before it closes the viewer. The overlay is drawn only
-    // once the detail has loaded.
     BackHandler(enabled = showDetail && detail != null) { showDetail = false }
     val window = LocalActivity.current?.window
     SystemBarIcons(darkIcons = false)
     val chrome = remember { ViewerChrome() }
     val chromePinned = projection.mediaKind == 4 || showDetail || choosingTags || choosingExport || confirmingDelete || operation != null
     val chromeVisible = chrome.visible(chromePinned)
-    // §13.1: the system bars go with the chrome, so a tap leaves the media
-    // alone on the screen. An edge swipe shows them for a moment without the
-    // chrome, and they come back for good when the viewer goes.
     DisposableEffect(window, chromeVisible) {
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1760,9 +1625,6 @@ private fun ViewerRoute(
     var zoomedPhoto by remember(projection.id, generation) { mutableStateOf(false) }
     val animation = rememberViewerAnimation(controller.vault, projection, generation, detail?.contentType)
     LaunchedEffect(projection.id, generation, zoomedPhoto) {
-        // `ANDROID.md` §16: a preview before full-resolution ranges. The
-        // cached thumbnail shows at once, and the sharper still comes last so
-        // the detail does not wait for an original to decode.
         preview = cache.load(controller.vault, generation, projection.objectId, projection.id)
         if (projection.mediaKind == MEDIA_CLASS_AUDIO) {
             waveform = controller.derivativeOf(projection.objectId, StreamKind.AUDIO_WAVEFORM)
@@ -1784,10 +1646,6 @@ private fun ViewerRoute(
         }
     }
 
-    // DESIGN.md §20.3: a quarantined object is never silently retried in a
-    // viewer, and CATALOG_SCHEMA_V1.md §5.1 says its container is absent or
-    // unreadable. A player would retry the failed lease with no sign to the
-    // user, so the viewer opens it without one.
     val playback = if (PresentedState.of(projection) == PresentedState.QUARANTINED) {
         null
     } else {
@@ -1833,8 +1691,6 @@ private fun ViewerRoute(
         onToggleDetail = { showDetail = !showDetail },
         player = playback?.let { source ->
             { modifier, controlsPadding ->
-                // `DESIGN.md` §13.1 and §13.2: the video opens on its poster,
-                // and its controls show and hide with the chrome.
                 VaultPlayer(
                     source = source,
                     modifier = modifier,
@@ -1916,7 +1772,6 @@ private fun ViewerRoute(
     }
 }
 
-/** The object identifiers the selection names, in the page's order. */
 private fun selectedObjects(
     page: ObjectPage,
     selection: Set<String>,

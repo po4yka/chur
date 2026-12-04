@@ -16,14 +16,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/**
- * `ANDROID.md` §9.3: a device-slot policy change replaces the enrolled slot.
- *
- * The toggle used to write only the setting. A convenient slot then still
- * accepted the device unlock code while the row read "biometrics only". The
- * fake records the policy each wrap ran under, which is the policy the
- * Keystore key would be generated with.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DeviceSlotPolicyHostTest {
     @Test
@@ -45,8 +37,6 @@ class DeviceSlotPolicyHostTest {
                 rootSecret: ByteArray,
             ): Pair<ByteArray, ByteArray> {
                 if (cancel) throw ChurFailure(ChurStatus.CANCELLED, "the device slot")
-                // The binding reads the policy through the setting, as the
-                // Android host does when it generates the key.
                 wrappedStrict += setting.read()
                 storedAtWrap += strict
                 return ByteArray(12) { 1 } to ByteArray(48) { 2 }
@@ -77,7 +67,6 @@ class DeviceSlotPolicyHostTest {
                 controller.slots.first { slots -> slots.any { it.slotType == 2 } }
             }.single { it.slotType == 2 }
 
-            // A cancelled prompt leaves the slot, the setting and the row as they were.
             cancel = true
             controller.toggleDeviceSlotPolicy()
             assertEquals(userCopy(ChurStatus.CANCELLED), withTimeout(10_000) { controller.notice.first { it != null } }?.text)
@@ -88,15 +77,8 @@ class DeviceSlotPolicyHostTest {
             cancel = false
             controller.toggleDeviceSlotPolicy()
             withTimeout(10_000) { controller.deviceSlotStrict.first { it } }
-            // The host JVM has no AndroidKeyStore, so deleting the old key fails
-            // after the descriptor has dropped its slot. The vault then holds only
-            // the strict slot, and the row must report that. The message this
-            // leaves is not asserted.
             val replaced = controller.vault.slots().filter { it.slotType == 2 }
             assertEquals(listOf(false, true), wrappedStrict)
-            // A kill inside the swap must not leave strict stored while the
-            // convenient slot can still exist, so nothing strict is stored
-            // until the swap is over.
             assertEquals(listOf(false, false), storedAtWrap)
             assertEquals(1, replaced.size)
             assertNotEquals(convenient, replaced.single())

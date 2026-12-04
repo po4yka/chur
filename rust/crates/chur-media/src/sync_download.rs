@@ -1,5 +1,3 @@
-//! Bounded ciphertext download and complete local container verification.
-
 use chur_catalog::model::{MetadataRevision, Object, Stream};
 use chur_catalog::paths::VaultRoot;
 use chur_catalog::sharing_receive::SharedObject;
@@ -18,10 +16,6 @@ use chur_sync_protocol::payload::MetadataFieldId;
 
 const RANGE_BYTES: usize = 1024 * 1024;
 
-/// Reads a durable download prefix without creating a container.
-/// A committed container from a crash before catalog activation is verified by finish.
-/// A committed container exists only after verification, so its full length means complete.
-/// Bytes damaged at rest after that are not a download fault, and the download is not restarted.
 pub fn staged_offset(
     root_dir: &VaultRoot,
     local_store_id: &Id,
@@ -64,7 +58,6 @@ pub fn staged_offset(
     })
 }
 
-/// Authenticated values carried by a committed object operation.
 pub struct Expectation {
     identity: StreamIdentity,
     container_length: u64,
@@ -72,7 +65,6 @@ pub struct Expectation {
 }
 
 impl Expectation {
-    /// Creates the immutable original-stream expectation.
     pub fn new(
         object_id: Id,
         stream_id: Id,
@@ -97,7 +89,6 @@ impl Expectation {
     }
 }
 
-/// A complete authenticated temporary container that is safe to publish locally.
 pub struct VerifiedDownload {
     container: TemporaryContainer,
     manifest: CanonicalManifest,
@@ -107,37 +98,31 @@ pub struct VerifiedDownload {
 }
 
 impl VerifiedDownload {
-    /// Authenticated sealed manifest.
     #[must_use]
     pub const fn manifest(&self) -> &CanonicalManifest {
         &self.manifest
     }
 
-    /// Authenticated final commit.
     #[must_use]
     pub const fn final_commit(&self) -> &CanonicalFinalCommit {
         &self.final_commit
     }
 
-    /// Complete encoded ciphertext length.
     #[must_use]
     pub const fn ciphertext_size(&self) -> u64 {
         self.ciphertext_size
     }
 
-    /// The container version of the verified bytes.
     #[must_use]
     pub const fn container_version(&self) -> ContainerVersion {
         self.container_version
     }
 
-    /// Authenticated original plaintext length.
     #[must_use]
     pub const fn plaintext_size(&self) -> u64 {
         self.final_commit.total_plaintext_length()
     }
 
-    /// Atomically moves the verified bytes into the committed object namespace.
     pub fn commit(
         self,
         root_dir: &VaultRoot,
@@ -148,13 +133,11 @@ impl VerifiedDownload {
             .commit(root_dir, local_store_id, container_path_id)
     }
 
-    /// Deletes the temporary ciphertext without publishing it.
     pub fn discard(self) -> Result<()> {
         self.container.discard()
     }
 }
 
-/// Downloads opaque bytes into the temporary namespace and authenticates every record.
 pub fn stage(
     root_dir: &VaultRoot,
     local_store_id: &Id,
@@ -195,7 +178,6 @@ pub fn stage(
     verify_container(container, object_key, expected)
 }
 
-/// Appends one bounded server range to the private temporary namespace.
 pub fn append_range(
     root_dir: &VaultRoot,
     local_store_id: &Id,
@@ -231,7 +213,6 @@ pub fn append_range(
     container.sync()
 }
 
-/// Authenticates a fully staged shared container before its catalog activation.
 pub fn verify_staged(
     root_dir: &VaultRoot,
     local_store_id: &Id,
@@ -248,7 +229,6 @@ fn verify_container(
     object_key: &Key,
     expected: &Expectation,
 ) -> Result<VerifiedDownload> {
-    // An incomplete file stays: more ranges can still complete it.
     ensure!(
         container.length()? == expected.container_length,
         ObjectIncomplete,
@@ -271,10 +251,6 @@ fn verify_container(
                     | ChurStatus::InternalFailure
             ) =>
         {
-            // Range bytes are unauthenticated until now, so any content-derived rejection
-            // (corrupt, unsupported header field, trailing bytes) of a full-length file would
-            // make staged_offset report a complete download and block every retry. The
-            // original rejection wins over a failed delete, which the next append redoes.
             let _ = container.discard();
             Err(error)
         }
@@ -304,10 +280,7 @@ fn check_container(
     Ok((manifest, final_commit, container_version))
 }
 
-/// Verifies the signed object against its container and activates the local row.
 pub fn activate_shared(session: &mut Session, object: &SharedObject, now_ms: u64) -> Result<()> {
-    // The mutable session serializes activation through filesystem publication.
-    // A stale plan must not replace an active container before SQL rejects its ID.
     ensure!(
         !catalog_store::object_present(session.catalog_ref()?, &object.object_id)?,
         Conflict,
@@ -346,8 +319,6 @@ pub fn activate_shared(session: &mut Session, object: &SharedObject, now_ms: u64
         AuthenticationFailed,
         "received object key differs from the signed commitment"
     );
-    // A grant can be accepted before a later metadata-key epoch arrives.
-    // The signed content-key commitment stays unchanged across that rotation.
     let object_key_envelope = if object_key_envelope.collection_epoch() == collection.current_epoch
     {
         object_key_envelope
@@ -488,7 +459,6 @@ pub fn activate_shared(session: &mut Session, object: &SharedObject, now_ms: u64
                 })
         })
         .transpose()?;
-    // A received container may carry a version this store does not yet hold.
     session.admit_container_version(container_version.value())?;
     if let Some(verified) = staged {
         if store::container_exists(session.root_dir(), &local_store_id, &object.object_id) {

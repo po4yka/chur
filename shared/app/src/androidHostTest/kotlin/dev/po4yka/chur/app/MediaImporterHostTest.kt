@@ -42,7 +42,6 @@ import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlin.time.ExperimentalTime::class)
 class MediaImporterHostTest {
-    /** The clock of the controller [withVault] makes, which a case may move. */
     @Volatile
     private var now = 1_700_000_000_000L
 
@@ -108,7 +107,6 @@ class MediaImporterHostTest {
                 attempted += kind
                 return when (kind) {
                     StreamKind.AUDIO_WAVEFORM -> Derivative(kind, waveform.copyOf(), 0, 0)
-                    // Exercise the real native size refusal after the original and waveform commit.
                     else -> Derivative(kind, coverOutput, 321, 160)
                 }
             }
@@ -369,8 +367,6 @@ class MediaImporterHostTest {
                 cancelRequested: () -> Boolean,
             ): Derivative {
                 attempts += 1
-                // The original is already committed. Refuse creation of the
-                // next temporary container, without touching its original.
                 val incoming = root.walkTopDown().first { it.isDirectory && it.name == "incoming" }
                 assertTrue(incoming.renameTo(File(incoming.parentFile, "saved-incoming")))
                 incoming.writeText("the volume cannot create another container")
@@ -418,8 +414,6 @@ class MediaImporterHostTest {
                 time += 30.seconds
                 assertTrue(cancelRequested(), "the deadline reaches the platform decoder")
                 decoding = false
-                // A decoder can finish at its deadline. Its late output must
-                // not be saved as a completed preview.
                 return Derivative(kind, bytes, 320, 240)
             }
         }
@@ -498,9 +492,6 @@ class MediaImporterHostTest {
 
     @Test
     fun a_refusal_carries_its_status_rather_than_its_name() = withVault { controller, root ->
-        // Import first binds a live session. The host then distinguishes a
-        // cancellation from an unsupported source by its code, never by
-        // text, `ERROR_MODEL.md` "Layer mapping".
         val unidentified = object : MediaCodec {
             override fun probe(media: PickedMedia): ProbedMedia? = null
 
@@ -530,7 +521,6 @@ class MediaImporterHostTest {
         val album = withTimeout(10_000) { controller.albums.first { it.isNotEmpty() } }.single()
         val seen = mutableListOf<ActiveOperation?>()
 
-        // The second item cannot be opened, and the batch goes on past it.
         val outcomes = controller.importAll(MediaImporter(Previewless), 3, album.albumId) { index, _ ->
             seen += controller.activeOperation.value
             if (index == 1) null else picked(root, index)
@@ -540,7 +530,6 @@ class MediaImporterHostTest {
         assertIs<MediaImporter.Outcome.Imported>(outcomes[0])
         assertEquals(MediaImporter.Outcome.Unreadable, outcomes[1])
         assertIs<MediaImporter.Outcome.Imported>(outcomes[2])
-        // One operation carries the whole pick, and it counts the items.
         assertNotNull(seen.first())
         assertEquals(listOf(seen.first()?.id), seen.map { it?.id }.distinct())
         assertEquals(listOf(1, 2, 3), seen.map { it?.item })
@@ -554,8 +543,6 @@ class MediaImporterHostTest {
 
     @Test
     fun an_unsupported_item_in_a_pick_remains_exportable_and_the_rest_go_on() = withVault { controller, root ->
-        // No codec identifies the second item, as with audio whose probe
-        // finds no decoder.
         val codec = object : MediaCodec by Previewless {
             override fun probe(media: PickedMedia): ProbedMedia? =
                 if (media.originalFilename == "IMG_0001.jpg") null else Previewless.probe(media)
@@ -614,9 +601,6 @@ class MediaImporterHostTest {
 
     @Test
     fun an_item_that_fails_to_read_does_not_stop_the_pick() = withVault { controller, root ->
-        // `ANDROID.md` §27 maps a failed read of the picked item to
-        // IO_FAILURE, as when a cloud-backed item loses its network. The
-        // cause is that item, not the vault, so the rest of the pick goes on.
         val opened = mutableListOf<Int>()
         val codec = object : MediaCodec by Previewless {
             override fun probe(media: PickedMedia): ProbedMedia? =
@@ -644,8 +628,6 @@ class MediaImporterHostTest {
 
     @Test
     fun a_single_import_reads_in_phases_and_not_in_bytes() = withVault { controller, root ->
-        // The computer-control import runs one item through importMedia, and
-        // its card reads as a pick of one does, `DESIGN.md` §15.2.
         var seen: ActiveOperation? = null
 
         val outcome = controller.importMedia(MediaImporter(Previewless)) {
@@ -679,10 +661,6 @@ class MediaImporterHostTest {
 
     @Test
     fun a_cancel_while_an_item_is_fetched_stops_before_its_import() = withVault { controller, root ->
-        // iOS fetches an iCloud original before it can open it, and the card
-        // shows the fetch as "Preparing" with a bar, `IOS.md` §15.2. A cancel
-        // reaches the host through the fetch report, and the host stops the
-        // fetch and opens nothing, so no native import of that item begins.
         val closed = mutableListOf<Int>()
         var fetching: ActiveOperation? = null
 
@@ -701,17 +679,15 @@ class MediaImporterHostTest {
         }
 
         assertEquals("Importing item 2 of 3 · Preparing", fetching?.description)
-        assertEquals(0.46666667f, fetching?.fraction) // item 2 of 3, 40 percent into it
+        assertEquals(0.46666667f, fetching?.fraction)
         assertIs<MediaImporter.Outcome.Imported>(outcomes[0])
         assertEquals(listOf(outcomes[0], MediaImporter.Outcome.Refused(ChurStatus.CANCELLED)), outcomes)
-        // The first item's copy was released, and the second was never opened.
         assertEquals(listOf(0), closed)
         assertEquals(
             "1 imported, 2 cancelled; some previews could not be decoded.",
             withTimeout(10_000) { controller.notice.filterNotNull().first { "imported" in it.text } }.text,
         )
         assertEquals(1, controller.vault.page(ObjectQuery()).objects.size)
-        // The name the host gave the item is what a search finds.
         assertEquals(1, controller.vault.page(ObjectQuery(QueryScope.SEARCH, terms = "IMG_0000")).objects.size)
     }
 
@@ -734,10 +710,6 @@ class MediaImporterHostTest {
 
     @Test
     fun work_on_the_host_holds_the_auto_lock_off_until_the_pick_ends() = withVault { controller, root ->
-        // Nothing in the iOS fetch of an iCloud original, or in the opening of
-        // a picked item, calls the vault. Each fetch here outlasts the
-        // two-minute limit, and it used to lock the vault in the middle of the
-        // pick and drop the rest, `DESIGN.md` §14.4.
         val outcomes = controller.importAll(MediaImporter(Previewless), 2, null) { index, prepare ->
             now += 3 * 60_000
             assertTrue(prepare(50, 100))
@@ -748,9 +720,7 @@ class MediaImporterHostTest {
 
         assertEquals(listOf(true, true), outcomes.map { it is MediaImporter.Outcome.Imported })
         withTimeout(10_000) { controller.notice.filterNotNull().first { "imported" in it.text } }
-        // The loads the summary starts refresh the clock too; let them end.
         delay(500)
-        // The limit counts from the end of the work.
         now += 3 * 60_000
         controller.checkIdle()
         assertIs<VaultState.Locked>(controller.vaultState.value)
@@ -758,9 +728,6 @@ class MediaImporterHostTest {
 
     @Test
     fun a_cancelled_pick_no_longer_holds_the_auto_lock_off() = withVault { controller, root ->
-        // A cancel is the user giving the work up, so a fetch that has not
-        // stopped yet does not keep the vault open past the limit. The loads
-        // the open started refresh the clock too; let them end first.
         delay(500)
         controller.importAll(MediaImporter(Previewless), 2, null) { index, prepare ->
             controller.cancelActiveOperation()
@@ -771,7 +738,6 @@ class MediaImporterHostTest {
         }
     }
 
-    /** Runs [test] against a controller whose new vault is open. */
     private fun withVault(test: suspend (ChurController, File) -> Unit): Unit = runBlocking {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val root = File(System.getProperty("java.io.tmpdir"), "chur-batch-${System.nanoTime()}")
@@ -795,7 +761,6 @@ class MediaImporterHostTest {
         }
     }
 
-    /** A picture of its own bytes, whose descriptor stays open until the importer closes it. */
     private fun picked(root: File, index: Int): PickedMedia {
         val source = File(root, "picked-$index.jpg").apply { writeBytes(ByteArray(2_048) { index.toByte() }) }
         val file = RandomAccessFile(source, "r")
@@ -811,7 +776,6 @@ class MediaImporterHostTest {
         )
     }
 
-    /** A codec that identifies a picture and makes no previews of it. */
     private object Previewless : MediaCodec {
         override fun probe(media: PickedMedia) = ProbedMedia(MediaBounds.CLASS_IMAGE, 1_200, 900, 0, "image/jpeg")
 

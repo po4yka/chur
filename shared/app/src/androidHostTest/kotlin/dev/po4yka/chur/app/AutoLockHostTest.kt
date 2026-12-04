@@ -16,10 +16,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-/**
- * The auto-lock choice of `DESIGN.md` §14.4, against a real controller and
- * vault with a clock the test moves.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AutoLockHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-auto-lock-${System.nanoTime()}")
@@ -27,11 +23,9 @@ class AutoLockHostTest {
     @Volatile
     private var now = 1_700_000_000_000L
 
-    /** The public file the Android host keeps the choice in. */
     private var stored: String? = null
     private val setting = AutoLockSetting({ stored }, { stored = it })
 
-    /** Every controller a case made, shut down after it whatever happened. */
     private val made = mutableListOf<ChurController>()
 
     private fun controller() = ChurController(
@@ -67,19 +61,10 @@ class AutoLockHostTest {
         assertEquals("30", stored)
         stored = "When device locks"
         assertEquals(AutoLock.AFTER_30_SECONDS, setting.read())
-        // A zero limit is no choice: it would lock the vault on the next tick,
-        // so it reads as the shortest choice there is.
         stored = "0"
         assertEquals(AutoLock.AFTER_30_SECONDS, setting.read())
     }
 
-    /**
-     * No choice locks the vault before the user can use it. The idle timer
-     * checks every second while the vault is open, and `setAutoLock` needs an
-     * open vault, so a choice that locked within a few seconds could never be
-     * undone; a running import or export, whose progress polls refresh the
-     * idle clock, would stop at the first check as well.
-     */
     @Test
     fun every_choice_keeps_a_vault_idle_for_ten_seconds_open(): Unit = runBlocking {
         val controller = open(PASSWORD)
@@ -98,9 +83,6 @@ class AutoLockHostTest {
         val first = open(PASSWORD)
         assertEquals(AutoLock.DEFAULT, first.autoLock.value)
 
-        // Forty idle seconds keep the vault open under the two-minute default.
-        // The choice counts as use, so they do not lock it the moment the
-        // shorter limit applies.
         now += 40_000
         first.setAutoLock(AutoLock.AFTER_30_SECONDS)
         withTimeout(10_000) { first.autoLock.first { it == AutoLock.AFTER_30_SECONDS } }
@@ -114,7 +96,6 @@ class AutoLockHostTest {
         withTimeout(10_000) { first.route.first { it == AppRoute.PublicShell } }
         first.vault.shutdown()
 
-        // A relaunch applies the stored choice before anything is unlocked.
         val relaunched = controller()
         assertEquals(AutoLock.AFTER_30_SECONDS, relaunched.autoLock.value)
         unlocked(relaunched, PASSWORD)
@@ -138,13 +119,6 @@ class AutoLockHostTest {
         assertIs<VaultState.Locked>(controller.vaultState.value)
     }
 
-    /**
-     * A controller over a new vault, open on the Library.
-     *
-     * A repository of its own makes the vault, because a creation through the
-     * controller tells nothing when its last load ends, and the controller
-     * then opens it with [unlocked], which can wait for that.
-     */
     private suspend fun open(password: String): ChurController {
         val setup = VaultRepository(root.absolutePath, { now })
         try {
@@ -156,16 +130,6 @@ class AutoLockHostTest {
         return unlocked(controller(), password)
     }
 
-    /**
-     * Starts [controller] and unlocks it with [password], and returns when the
-     * unlock has ended.
-     *
-     * Each load an unlock starts is a vault call that refreshes the idle
-     * clock, and one that ran after the case moved the clock would restart
-     * the idle time the case measures. [ChurController.unlocking] clears only
-     * after the unlock opened the Library and loaded its first page, the last
-     * of those calls, so no wall-clock wait is needed.
-     */
     private suspend fun unlocked(controller: ChurController, password: String): ChurController {
         controller.start()
         controller.openVaultEntry()

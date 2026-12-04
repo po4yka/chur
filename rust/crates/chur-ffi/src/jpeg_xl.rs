@@ -1,5 +1,3 @@
-//! Portable JPEG XL data plane. All input pointers are borrowed for the call.
-
 #![expect(
     unsafe_code,
     reason = "the additive C ABI borrows validated pointers and writes caller-owned output"
@@ -10,17 +8,12 @@ use crate::registry::{self, Entry, Handle, Kind};
 use chur_core::{ChurStatus, Error, Result};
 use chur_media::jpeg_xl::Decoder;
 
-/// Width, height, displayed keyframes, and repeat count, in that order.
 #[repr(C)]
 #[derive(Default)]
 pub struct ChurJpegXlInfoV1 {
-    /// Oriented width.
     pub width: u32,
-    /// Oriented height.
     pub height: u32,
-    /// Displayed keyframe count.
     pub frame_count: u32,
-    /// Repeat count; zero means infinite.
     pub loop_count: u32,
 }
 
@@ -54,7 +47,6 @@ unsafe fn publish(
     Ok(())
 }
 
-/// Opens an encoded direct buffer. No input pointer is retained.
 /// # Safety
 /// Input covers `length` initialized bytes. Both output pointers are writable.
 #[unsafe(no_mangle)]
@@ -82,7 +74,6 @@ pub unsafe extern "C" fn chur_jpeg_xl_open(
     })
 }
 
-/// Opens a borrowed source FD without changing its offset. Rust closes only its duplicate.
 /// # Safety
 /// Output pointers are writable records for the call.
 #[unsafe(no_mangle)]
@@ -118,7 +109,6 @@ pub unsafe extern "C" fn chur_jpeg_xl_open_fd(
     })
 }
 
-/// Renders RGBA8 sRGB straight alpha at dimensions derived from source info and max_edge.
 /// # Safety
 /// Destination covers capacity writable bytes; duration points to a writable u32.
 #[unsafe(no_mangle)]
@@ -152,7 +142,6 @@ pub unsafe extern "C" fn chur_jpeg_xl_render(
     })
 }
 
-/// Closes a decoder. Repeated close is idempotent.
 #[unsafe(no_mangle)]
 pub extern "C" fn chur_jpeg_xl_close(handle: Handle) -> i32 {
     guard_status_for(handle, || match registry::get(handle, Kind::JpegXl) {

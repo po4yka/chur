@@ -5,13 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * A security setting that cannot be read is the stricter choice.
- *
- * The files used to be written with a truncate first, so a power loss could
- * leave them empty, and an empty file read as the convenient policy, the
- * vault-only lock and the default auto-lock, with no word to the user.
- */
 class SettingTextTest {
     @Test
     fun a_missing_file_is_the_documented_default() {

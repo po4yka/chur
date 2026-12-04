@@ -1,5 +1,3 @@
-//! Cross-vault acceptance checks for the collection-scoped operation log.
-
 #![allow(clippy::expect_used, clippy::panic)]
 
 use chur_core::{ChurStatus, Id};
@@ -307,9 +305,6 @@ fn contributor_cannot_purge_source_media_even_with_a_valid_signed_chain() {
     );
 }
 
-/// `COLLECTION_MEMBERSHIP.md` §2 downgrades with a same-epoch `UPSERT`, so the
-/// contributor's earlier operations stay in this epoch's stream. Replaying them
-/// against the downgraded state used to report the whole log `CatalogCorrupt`.
 #[test]
 fn downgraded_contributor_history_replays_but_cannot_grow() {
     let mut fixture = fixture(PermissionProfile::Contribute);

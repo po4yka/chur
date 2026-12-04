@@ -38,27 +38,14 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-# Every path fragment that names vault storage. docs/ARCHITECTURE.md section
-# 14.4 fixes the layout, and these are the directories that hold ciphertext,
-# descriptors, and plaintext scratch.
 FORBIDDEN_PATHS = ("vaults", "registry", "incoming", "quarantine", "scratch", "chur")
 
-# Domains that reach outside the application's own files, whatever path they
-# name. Section 13.4 names both; device_root is the same reach in
-# device-protected storage.
 FORBIDDEN_DOMAINS = ("root", "external", "device_root")
 
-# Chur keeps nothing for a backup in device-protected storage, so no
-# device_* domain may be included at all.
 DEVICE_DOMAIN_PREFIX = "device_"
 
-# What the public shell needs, from DISCREET_MODE.md.
 REQUIRED = {("file", "public/"), ("sharedpref", "public_shell.xml")}
 
-# Each rule file, its root element, and the sections that must each hold the
-# required includes. A data-extraction section that is absent, or that has no
-# <include>, backs up every file of the application, so each one is checked
-# on its own rather than the file as a whole.
 RULE_FILES = {
     "apps/androidApp/src/main/res/xml/data_extraction_rules.xml":
         ("data-extraction-rules", ("cloud-backup", "device-transfer")),
@@ -68,7 +55,6 @@ RULE_FILES = {
 
 MANIFEST = "apps/androidApp/src/main/AndroidManifest.xml"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
-# The manifest attributes that make the platform read the two files above.
 WIRING = {
     "dataExtractionRules": "@xml/data_extraction_rules",
     "fullBackupContent": "@xml/backup_rules",
@@ -87,13 +73,6 @@ def check_rule(path: Path, element: ElementTree.Element) -> tuple[list[str], tup
         return [f"{where} reaches outside the application's files"], None
     if domain.startswith(DEVICE_DOMAIN_PREFIX):
         return [f"{where} includes device-protected storage"], None
-    # "." names the same directory, so "./." and "public/./" normalize like
-    # the platform does. An include whose normalized path is empty names no
-    # directory of its own and therefore covers every file of the domain,
-    # which is how vault storage enters an archive without any fragment of
-    # its path appearing in the rule. Section 13.4 makes that a release
-    # blocker by the same reasoning as a literal vault path. ".." leaves the
-    # named directory, so it is refused anywhere in the path.
     fragments = [part for part in rule_path.split("/") if part and part != "."]
     if ".." in fragments:
         return [f"{where} leaves its directory with .."], None
@@ -111,10 +90,6 @@ def check_section(path: Path, name: str, section: ElementTree.Element) -> list[s
     seen: set[tuple[str, str]] = set()
     includes = 0
     for element in section:
-        # Only plain <include> and <exclude> may appear. A namespaced or
-        # unknown element is one this check cannot read, and the platform
-        # parser may read it differently, so it fails rather than being
-        # skipped.
         if element.tag not in ("include", "exclude"):
             failures.append(f"{path}: <{element.tag}> in <{name}> is not a rule this check knows")
             continue
@@ -179,8 +154,6 @@ def check_manifest(path: Path) -> list[str]:
     return failures
 
 
-# Where a debug build writes the merged manifest. Library and variant manifests
-# are merged into it, so it is what the platform actually reads.
 MERGED_MANIFESTS = (
     "apps/androidApp/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml",
     "apps/androidApp/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml",

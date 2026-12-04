@@ -1,14 +1,3 @@
-//! Decoding a catalog row back into a model type.
-//!
-//! Every function here fails closed. A column whose stored value is outside the
-//! vocabulary the specification allocates is `CATALOG_CORRUPT` and never a
-//! default, because a default would present a row the catalog cannot describe
-//! as an ordinary one.
-//!
-//! The functions return `rusqlite::Result<Result<T>>`: the outer result is the
-//! column read, the inner one is the validation. Flattening them would make a
-//! validation failure look like a database failure at the call site.
-
 use chur_core::{ChurStatus, Error, Id, Result, limits::ID_LEN};
 use chur_format::constants::{IntegritySummary, MediaClass, ObjectState, StreamKind};
 use rusqlite::Row;
@@ -16,7 +5,6 @@ use rusqlite::Row;
 use crate::db::from_sqlite_integer;
 use crate::model::{MetadataRevision, Object, Stream};
 
-/// Reads a 16-byte identifier from a column.
 pub(crate) fn id(bytes: &[u8], context: &'static str) -> Result<Id> {
     let array: [u8; ID_LEN] = bytes
         .try_into()
@@ -24,7 +12,6 @@ pub(crate) fn id(bytes: &[u8], context: &'static str) -> Result<Id> {
     Id::new(array).map_err(|_| Error::new(ChurStatus::CatalogCorrupt, context))
 }
 
-/// Reads a boolean column, rejecting a value that is neither 0 nor 1.
 pub(crate) fn flag(value: i64, context: &'static str) -> Result<bool> {
     match value {
         0 => Ok(false),
@@ -41,7 +28,6 @@ fn discriminant(value: i64, context: &'static str) -> Result<u8> {
     u8::try_from(value).map_err(|_| Error::new(ChurStatus::CatalogCorrupt, context))
 }
 
-/// Decodes an object row.
 pub(crate) fn object(object_id: &Id, row: &Row<'_>) -> rusqlite::Result<Result<Object>> {
     let generation: i64 = row.get(0)?;
     let collection: Vec<u8> = row.get(1)?;
@@ -103,7 +89,6 @@ pub(crate) fn object(object_id: &Id, row: &Row<'_>) -> rusqlite::Result<Result<O
     })())
 }
 
-/// Decodes a stream row.
 pub(crate) fn stream(object_id: &Id, row: &Row<'_>) -> rusqlite::Result<Result<Stream>> {
     let stream_id: Vec<u8> = row.get(0)?;
     let kind: i64 = row.get(1)?;
@@ -155,7 +140,6 @@ pub(crate) fn stream(object_id: &Id, row: &Row<'_>) -> rusqlite::Result<Result<S
     })())
 }
 
-/// Decodes a metadata revision row.
 pub(crate) fn metadata(
     object_id: &Id,
     row: &Row<'_>,

@@ -26,7 +26,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** The production Recent query against real encrypted catalog imports and keyset pages. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RecentlyAddedHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-recent-${System.nanoTime()}")
@@ -52,7 +51,6 @@ class RecentlyAddedHostTest {
 
     @Test
     fun import_order_is_independent_of_capture_date_and_pages_without_gaps(): Unit = runBlocking {
-        // Deliberately reverse capture dates: the last import is an old photograph.
         importOne(1, captureTime = 4_000_000)
         importOne(2, captureTime = 3_000_000)
         importOne(3, captureTime = 2_000_000)

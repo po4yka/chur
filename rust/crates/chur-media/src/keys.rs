@@ -1,18 +1,9 @@
-//! Resolving the keys one object's containers are written and read under.
-//!
-//! `docs/security/KEY_HIERARCHY.md` §3 gives the chain: the root derives the
-//! collection-envelope key, that opens the collection key, the collection key
-//! derives the object-envelope key, and that opens the object key. Every step
-//! is a derivation or an AEAD open, and none of the results leaves this crate
-//! or `chur-catalog`.
-
 use chur_catalog::db::CatalogDb;
 use chur_catalog::vault::Session;
 use chur_core::{Id, Result, ensure};
 use chur_crypto::{Key, Nonce, random};
 use chur_format::envelope::{CollectionKeyEnvelope, ObjectKeyEnvelope};
 
-/// Opens the collection key of one collection epoch.
 pub fn collection_key(session: &Session, collection_id: &Id, epoch: u64) -> Result<Key> {
     let body = chur_catalog::store::active_collection_envelope(
         session.catalog_ref()?,
@@ -22,12 +13,10 @@ pub fn collection_key(session: &Session, collection_id: &Id, epoch: u64) -> Resu
     CollectionKeyEnvelope::decode(&body)?.open(session.root_secret()?)
 }
 
-/// Opens the object key of one object.
 pub fn object_key(session: &Session, object_id: &Id) -> Result<Key> {
     object_key_from_catalog(session.catalog_ref()?, session.root_secret()?, object_id)
 }
 
-/// Opens an object key while a restored catalog has not yet become a session.
 pub(crate) fn object_key_from_catalog(
     catalog: &CatalogDb,
     root_secret: &Key,
@@ -53,10 +42,6 @@ pub(crate) fn object_key_from_catalog(
     object_envelope.open(&collection_key)
 }
 
-/// Seals a fresh object key under a collection key.
-///
-/// The object key is drawn here and never leaves this call except inside the
-/// envelope and as the value the caller writes the container with.
 pub fn seal_object_key(
     vault_id: &Id,
     collection_id: &Id,
@@ -79,10 +64,6 @@ pub fn seal_object_key(
     Ok((object_key, envelope.encode()))
 }
 
-/// Creates the collection every object of a single-vault install belongs to.
-///
-/// It is idempotent, so the first unlock of a vault created by an older build
-/// reaches the same state as one created by this build.
 pub fn ensure_default_collection(session: &mut Session) -> Result<Id> {
     if let Some(existing) = chur_catalog::store::default_collection(session.catalog_ref()?)? {
         return Ok(existing);

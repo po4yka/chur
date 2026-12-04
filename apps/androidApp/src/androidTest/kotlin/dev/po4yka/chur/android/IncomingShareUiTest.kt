@@ -62,7 +62,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** Production share confirmation at 320 dp and double font. Every displayed value is a public fixture. */
 @RunWith(AndroidJUnit4::class)
 class IncomingShareUiTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -279,7 +278,6 @@ class IncomingShareUiTest {
             assertTrue(ready.await(5, TimeUnit.SECONDS)); instrumentation.waitForIdleSync()
         }
         fun capture(name: String) {
-            // Wait for the platform dialog enter animation as well as Compose.
             frames(20)
             val bounds = Rect()
             main {
@@ -313,8 +311,6 @@ class IncomingShareUiTest {
         override suspend fun open(index: Int, prepare: (Long, Long) -> Boolean): PickedMedia? {
             if (!prepare(0, 0)) return null
             opened++
-            // Force a busy recomposition before the source arrives. Hiding the
-            // dialog must not dispose the scope that owns this import.
             delay(250)
             if (!prepare(0, 0)) return null
             val fd = ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY)

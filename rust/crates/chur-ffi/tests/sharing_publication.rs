@@ -1,5 +1,3 @@
-//! Source publication of objects imported before sharing was provisioned.
-
 #![allow(clippy::expect_used)]
 #![expect(unsafe_code, reason = "the test drives the C ABI pointer contract")]
 

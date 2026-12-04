@@ -1,4 +1,3 @@
-//! Durable fair dispatch of pending media, independent of key custody.
 use crate::{
     CatalogDb,
     db::{as_sqlite_integer, from_sqlite_integer, map_sqlite},
@@ -6,7 +5,6 @@ use crate::{
 use chur_core::{Id, Result, ensure};
 use rusqlite::params;
 use std::collections::BTreeMap;
-/// The ABI download plan limit, distinct from transport page sizes.
 pub(crate) const PAGE_MAX: usize = 256;
 pub(crate) fn tickets(db: &CatalogDb, collection: &Id) -> Result<BTreeMap<Id, u64>> {
     let mut statement = db
@@ -40,9 +38,6 @@ pub(crate) fn dispatched(db: &mut CatalogDb, collection: &Id, objects: &[Id]) ->
     db.transaction(|tx| {
         let mut ticket:i64=tx.query_row("SELECT coalesce(max(ticket),0) FROM object_receive_dispatch WHERE collection_id = ?1",
             [collection.as_bytes().as_slice()],|row|row.get(0)).map_err(|error|map_sqlite(error,"receive dispatch counter could not be read"))?;
-        // Move every returned object behind undispatched objects. Place this
-        // batch's first item last, so an abort on its download cannot keep the
-        // same object at the head on every later visit to the batch.
         for object in objects.iter().skip(1).chain(objects.first()) {
             ticket=as_sqlite_integer(from_sqlite_integer(ticket,"receive dispatch counter is negative")?.checked_add(1)
                 .ok_or_else(||chur_core::err!(ResourceLimitExceeded,"receive dispatch counter overflowed"))?,"receive dispatch counter overflowed")?;
@@ -83,9 +78,6 @@ mod tests {
         crate::sharing::provision(&mut db, object(1), collection, 1)
             .expect("collection authorization");
         DurableCollectionOperationLog::provision(&mut db, collection, 1, selector).expect("stream");
-        // This fixture tests the durable dispatch table and SQL frontier, not
-        // operation authentication. The shared 66-object test authenticates
-        // real signed content and accepts asynchronous HPKE grants.
         db.transaction(|tx| {
             tx.execute("UPDATE sharing_operation_streams SET object_index_ready = 1 WHERE key_selector = ?1",[selector.as_bytes().as_slice()]).expect("projection ready");
             for index in 1..=4097 { tx.execute("INSERT INTO sharing_object_projection(key_selector, object_id, revision, dirty) VALUES (?1, ?2, 1, 1)",

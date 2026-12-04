@@ -1,4 +1,3 @@
-//! Activation of a verified pending grant across a later metadata-key epoch.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chur_catalog::{paths::VaultRoot, sharing_publication, sharing_receive::SharedObject, vault};
 use chur_crypto::{Key, Nonce, random};
@@ -102,8 +101,6 @@ fn shared_pending_key_accepted_before_metadata_rotation_activates_under_current_
         &content,
     )
     .unwrap();
-    // This is the trusted projection left by grant acceptance. Authority and
-    // HPKE acceptance are covered by the separate sharing-surface tests.
     target
         .catalog()
         .unwrap()

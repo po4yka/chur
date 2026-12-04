@@ -1,5 +1,3 @@
-//! Ciphertext-only sync download validation before local publication.
-
 #![allow(clippy::expect_used, clippy::panic)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -143,9 +141,6 @@ fn only_a_complete_authentic_download_can_be_published() {
         bytes
     );
 
-    // Every content-derived rejection of a full-length file must leave nothing to resume from,
-    // so the next sync restarts at offset 0 instead of re-verifying the same bad bytes.
-    // Header offsets: magic 0..8, version 8..10, encoding profile 10..12, suite 12..14.
     let middle = bytes.len() / 2;
     for (case, (position, status)) in [
         (middle, None),

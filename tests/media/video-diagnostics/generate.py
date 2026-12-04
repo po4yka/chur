@@ -54,7 +54,6 @@ def main():
             "role": "device-dependent-unsupported-audio", "ffprobe": probe,
             "provenance": "Unchanged synthetic Main10 video plus real FFmpeg dca-encoded DTS core sine audio. Not guaranteed unsupported on every device."})
         malformed = directory / "truncated-container.mp4"
-        # The source is a real fast-start MP4. Keep ftyp but omit its required moov box.
         moov = source.find(b"moov")
         assert 4 <= moov <= 128 and moov + 100 < len(source)
         malformed.write_bytes(source[:moov - 4])

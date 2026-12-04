@@ -1,8 +1,3 @@
-//! All four key-slot bodies over arbitrary bytes.
-//!
-//! No derivation runs here. `FUZZING.md` §3 fuzzes parameter validation
-//! separately from the KDF, which `password_parameter_validation` does.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

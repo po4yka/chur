@@ -1,10 +1,3 @@
-//! The Phase-1 product surface of `docs/interop/FFI_CONTRACT.md` §6.5, driven
-//! through the exported symbols.
-//!
-//! One test walks the whole product flow: create a vault, offer the recovery
-//! slot, import, favourite, album, tag, read the detail record, store and read
-//! a thumbnail, and delete. The other tests are the refusals each export owes.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![expect(
     unsafe_code,
@@ -234,12 +227,10 @@ fn the_whole_product_flow_runs_through_the_boundary() {
     let root = scratch();
     let runtime = open_runtime(&root);
 
-    // PROVISIONING §2: first launch finds no vault.
     let mut present = 9u8;
     assert_eq!(unsafe { chur_vault_present(runtime, &mut present) }, OK);
     assert_eq!(present, 0);
 
-    // §3 steps 3 to 6, with the recovery offer of step 5 in its place.
     let request = create_request(PASSWORD);
     let mut creation = 0u64;
     assert_eq!(
@@ -269,7 +260,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
     assert_eq!(unsafe { chur_vault_present(runtime, &mut present) }, OK);
     assert_eq!(present, 1);
 
-    // §6.5: the slot list carries the two slots and no body.
     let mut slots = vec![0u8; 1_024];
     assert_eq!(
         unsafe { chur_vault_slots(session, slots.as_mut_ptr(), slots.len(), &mut written) },
@@ -277,7 +267,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
     );
     assert_eq!(written, 4 + 2 * 25, "two slots at 25 bytes each");
 
-    // Import, then every library mutation the four destinations need.
     let bytes: Vec<u8> = (0..40_000u32).map(|value| (value % 253) as u8).collect();
     let object_id = import(session, &bytes, "Bäckerei.jpg".as_bytes());
     let reference = ChurObjectRefV1 { object_id };
@@ -452,11 +441,9 @@ fn the_whole_product_flow_runs_through_the_boundary() {
         OK
     );
     assert_eq!(page(session, 4, tag_id, b"").objects.len(), 1);
-    // §16.4: a tag is indexed, and the tokenizer folds the diacritic.
     assert_eq!(page(session, 5, [0; 16], b"sommer").objects.len(), 1);
     assert_eq!(page(session, 5, [0; 16], b"backerei").objects.len(), 1);
 
-    // §6.5: the detail record, which is the only record carrying private text.
     let mut detail = vec![0u8; 8_192];
     assert_eq!(
         unsafe {
@@ -541,7 +528,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
     );
     assert_eq!(page(session, 5, zero, b"trips").objects.len(), 0);
 
-    // MEDIA_PIPELINE §6: the platform hands over a thumbnail and reads it back.
     let thumbnail: Vec<u8> = (0..3_000u32).map(|value| (value % 97) as u8).collect();
     assert_eq!(
         unsafe {
@@ -574,7 +560,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
     );
     assert_eq!(&read[..written], thumbnail.as_slice());
 
-    // Trash keeps the key, preview, and organization until restore or purge.
     assert_eq!(
         unsafe { chur_trash_set(session, object_id.as_ptr(), 1, 0) },
         OK
@@ -607,7 +592,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
         OK
     );
 
-    // Deletion runs the whole §14.1 transaction.
     assert_eq!(unsafe { chur_object_delete(session, &reference) }, OK);
     assert!(page(session, 7, [0; 16], b"").objects.is_empty());
     assert!(page(session, 1, [0; 16], b"").objects.is_empty());
@@ -626,7 +610,6 @@ fn the_whole_product_flow_runs_through_the_boundary() {
         ChurStatus::NotFound
     );
 
-    // The recovery phrase from step 5 still opens the vault.
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
     let runtime = open_runtime(&root);
     let unlock = ChurUnlockRequestV1 {
@@ -661,9 +644,6 @@ fn an_abandoned_creation_leaves_no_vault() {
     assert_eq!(unsafe { chur_vault_present(runtime, &mut present) }, OK);
     assert_eq!(present, 0);
 
-    // §3: the abandon closed the handle, so a later call on it is
-    // SESSION_EXPIRED rather than a second creation. INVALID_INPUT is reserved
-    // for a value this process never issued, and this one was issued.
     let mut session = 0u64;
     assert_eq!(
         status(unsafe { chur_vault_creation_activate(creation, &mut session) }),
@@ -719,8 +699,6 @@ fn the_last_portable_slot_cannot_be_removed_through_the_boundary() {
         unsafe { chur_vault_slots(session, slots.as_mut_ptr(), slots.len(), &mut written) },
         OK
     );
-    // One slot: the password. Its identifier is the first 16 bytes after the
-    // count.
     assert_eq!(written, 4 + 25);
     let slot_id: [u8; 16] = slots[4..20].try_into().unwrap();
     assert_eq!(
@@ -729,10 +707,6 @@ fn the_last_portable_slot_cannot_be_removed_through_the_boundary() {
         "KEY_SLOTS.md §9 keeps a verified recovery path through every update"
     );
 
-    // A destination smaller than the contract's bound is refused before the
-    // slot is committed: a caller that cannot receive the phrase must find
-    // the descriptor as it was, and the successful call below proves the
-    // refused one added nothing.
     let mut short = [0u8; 8];
     assert_eq!(
         status(unsafe {
@@ -741,7 +715,6 @@ fn the_last_portable_slot_cannot_be_removed_through_the_boundary() {
         ChurStatus::ResourceLimitExceeded
     );
 
-    // With a recovery slot present it becomes removable.
     let mut phrase = vec![0u8; RECOVERY_PHRASE_MAX];
     assert_eq!(
         unsafe {
@@ -908,7 +881,6 @@ fn a_derivative_above_its_long_edge_is_refused_at_the_boundary() {
         status(unsafe { chur_derived_put(session, &reference, 2, 321, 240, bytes.as_ptr(), 64) }),
         ChurStatus::ResourceLimitExceeded
     );
-    // The original kind is not a derived asset.
     assert_eq!(
         status(unsafe { chur_derived_put(session, &reference, 1, 320, 240, bytes.as_ptr(), 64) }),
         ChurStatus::InvalidInput
@@ -916,11 +888,6 @@ fn a_derivative_above_its_long_edge_is_refused_at_the_boundary() {
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
 }
 
-/// A stand-in for the Keystore cipher, as in `chur-catalog`'s vault tests.
-///
-/// Rust neither performs nor verifies this AEAD, so what these tests check is
-/// that the alias, the nonce, the wrapped bytes, and the AAD cross the boundary
-/// unchanged and that the unwrapped root opens the vault.
 fn keystore_wrap(aad: &[u8], root: &[u8; 32]) -> ([u8; 12], [u8; 48]) {
     let nonce = chur_crypto::random::array::<12>().unwrap();
     let mask = chur_crypto::commit::commit(b"chur/test/keystore-stand-in", &[&nonce, aad]);
@@ -942,7 +909,6 @@ fn keystore_unwrap(gcm_nonce: &[u8], aad: &[u8], wrapped: &[u8]) -> [u8; 32] {
     root
 }
 
-/// Reads a big-endian `u32` and the bytes it counts.
 fn take_bounded<'a>(bytes: &'a [u8], at: &mut usize) -> &'a [u8] {
     let length = u32::from_be_bytes(bytes[*at..*at + 4].try_into().unwrap()) as usize;
     *at += 4;
@@ -951,7 +917,6 @@ fn take_bounded<'a>(bytes: &'a [u8], at: &mut usize) -> &'a [u8] {
     value
 }
 
-/// Enrolls a Keystore slot on an open session and returns the alias.
 fn enroll_keystore(session: u64) -> Vec<u8> {
     let mut buffer = [0u8; 512];
     let mut written = 0usize;
@@ -974,7 +939,6 @@ fn enroll_keystore(session: u64) -> Vec<u8> {
     alias
 }
 
-/// Opens a session on a fresh vault.
 fn fresh_session(runtime: u64) -> u64 {
     let request = create_request(PASSWORD);
     let mut creation = 0u64;
@@ -1000,8 +964,6 @@ fn the_keystore_slot_enrolls_and_unlocks_through_the_boundary() {
     assert_eq!(unsafe { chur_vault_lock(session, 1) }, OK);
     assert_eq!(unsafe { chur_session_close(session) }, OK);
 
-    // The material is readable while the vault is locked, which is what a host
-    // needs: it cannot ask the Keystore before it has the alias and the nonce.
     let mut buffer = [0u8; 512];
     let mut written = 0usize;
     assert_eq!(
@@ -1114,7 +1076,7 @@ fn private_note_output_preflight_cannot_commit_a_failed_create_or_change() {
     let mut save = vec![0; 16];
     save.extend_from_slice(&0u64.to_be_bytes());
     save.push(0);
-    save.push(1); // Markdown body format
+    save.push(1);
     save.extend_from_slice(&1u32.to_be_bytes());
     save.push(b't');
     save.extend_from_slice(&1u32.to_be_bytes());
@@ -1165,7 +1127,7 @@ fn private_note_output_preflight_cannot_commit_a_failed_create_or_change() {
         OK
     );
     assert_eq!(&output[..4], &[0; 4]);
-    save[25] = 2; // Unknown format must not commit even with sufficient output capacity.
+    save[25] = 2;
     assert_eq!(
         unsafe {
             chur_private_note_save(
@@ -1481,9 +1443,6 @@ fn malformed_content_controls_preserve_the_existing_index_and_authenticated_orig
         },
         OK
     );
-    // Close the C session before reading the encrypted storage through native
-    // APIs. Search hits alone cannot detect a bad write of the same text, a
-    // changed source/status, or a hidden row belonging to another object.
     let persisted = |session: &mut u64| {
         assert_eq!(unsafe { chur_session_close(*session) }, OK);
         let mut native = chur_catalog::vault::unlock_with_password(
@@ -1609,7 +1568,6 @@ fn malformed_content_controls_preserve_the_existing_index_and_authenticated_orig
     );
     assert_eq!(written, 0);
     assert_eq!(persisted(&mut session), before);
-    // A null count/output must be refused before the otherwise valid mutation.
     assert_eq!(
         status(unsafe {
             chur_content_index_clear(
@@ -1757,8 +1715,8 @@ fn an_encrypted_note_draft_reopens_only_after_unlock_and_panic_clears_it() {
     );
 
     let mut request = vec![14];
-    request.extend_from_slice(&[0; 24]); // New note.
-    request.extend_from_slice(&[0, 1]); // Unpinned Markdown.
+    request.extend_from_slice(&[0; 24]);
+    request.extend_from_slice(&[0, 1]);
     request.extend_from_slice(&0u32.to_be_bytes());
     let body = b"unsaved private note";
     request.extend_from_slice(&(body.len() as u32).to_be_bytes());
@@ -1921,7 +1879,6 @@ fn private_workspace_commands_are_bounded_cas_and_restore_saved_source() {
     get.extend_from_slice(&id);
     assert_eq!(call(session, &get, &mut output), (OK, 8));
     assert_eq!(&output[..8], &[0; 8]);
-    // A file above the 64 KiB control-plane bound still fits the 16 MiB request bound.
     let file = vec![0xA5u8; 100_000];
     let mut put = vec![2];
     put.extend_from_slice(&id);
@@ -1950,7 +1907,6 @@ fn private_workspace_commands_are_bounded_cas_and_restore_saved_source() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// The one vault directory a fresh root holds.
 fn only_vault_directory(root: &std::path::Path) -> std::path::PathBuf {
     let mut vaults = std::fs::read_dir(root.join("vaults"))
         .unwrap()
@@ -1975,8 +1931,6 @@ fn unlock_with_password(runtime: u64) -> u64 {
     session
 }
 
-/// A backup that is killed keeps its encrypted catalog snapshot in
-/// `incoming/`. The next unlock removes it before the session is returned.
 #[test]
 fn an_unlock_removes_the_catalog_snapshot_a_killed_backup_left() {
     let root = scratch();
@@ -1998,10 +1952,6 @@ fn an_unlock_removes_the_catalog_snapshot_a_killed_backup_left() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// `OBJECT_CONTAINER_V1.md` §14.4: a temporary container with no journal
-/// record is dead. An import that dies after it writes the container and
-/// before it writes the record leaves one; the next unlock deletes it, and
-/// leaves an entry that is not a container name alone.
 #[test]
 fn an_unlock_deletes_a_temporary_container_with_no_journal_record() {
     let root = scratch();
@@ -2024,9 +1974,6 @@ fn an_unlock_deletes_a_temporary_container_with_no_journal_record() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A failed startup sweep still runs the lock. The lock removes the whole
-/// scratch directory, so the entry the sweep could not delete is gone, and
-/// the next unlock succeeds rather than failing on the same entry again.
 #[test]
 fn a_failed_scratch_sweep_at_unlock_still_locks_the_session() {
     let root = scratch();
@@ -2035,7 +1982,6 @@ fn a_failed_scratch_sweep_at_unlock_still_locks_the_session() {
     assert_eq!(unsafe { chur_vault_lock(session, 1) }, OK);
     assert_eq!(unsafe { chur_session_close(session) }, OK);
 
-    // `remove_file` cannot delete a directory, so the sweep fails on it.
     let stuck = only_vault_directory(&root).join("scratch").join("stuck");
     std::fs::create_dir_all(stuck.join("inner")).unwrap();
     let unlock = ChurUnlockRequestV1 {

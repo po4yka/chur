@@ -3,7 +3,6 @@ package dev.po4yka.chur.app.notes
 import dev.po4yka.chur.app.PublicShell
 import dev.po4yka.chur.app.publicshell.utilityText
 
-/** Public storage is not encrypted and enters system backup. */
 object Disclosure {
     private const val FIRST_WRITE = "Notes are not encrypted by this app. Anyone with this unlocked phone can read them. A system backup can include them."
     const val EMPTY_STATE = "Write something down."

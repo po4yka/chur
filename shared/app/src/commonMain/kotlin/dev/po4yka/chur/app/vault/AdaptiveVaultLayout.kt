@@ -1,20 +1,13 @@
 package dev.po4yka.chur.app.vault
 
-/** Container-local logical points, shared by UIKit geometry and layout policy. */
 data class AdaptiveRegion(val x: Double, val y: Double, val width: Double, val height: Double) {
     val right: Double get() = x + width
     val bottom: Double get() = y + height
     internal val area: Double get() = width * height
 }
 
-/** A null viewer keeps the existing compact navigation stack in [library]. */
 data class AdaptiveVaultLayout(val library: AdaptiveRegion, val viewer: AdaptiveRegion?)
 
-/**
- * DESIGN §8.4–8.5: add context when both panes fit, and never bridge a fold.
- * This changes frames only; the route, scene leases and media owners survive resizing.
- * Divisions are boundaries even when their width/height is zero. Occlusions have area.
- */
 fun adaptiveVaultLayout(
     width: Double,
     height: Double,
@@ -26,7 +19,6 @@ fun adaptiveVaultLayout(
     val region = regions.maxByOrNull { it.area } ?: AdaptiveRegion(0.0, 0.0, 0.0, 0.0)
     if (!allowSplit) return AdaptiveVaultLayout(region, null)
 
-    // An actual vertical boundary takes precedence over an arbitrary proportional split.
     val paired = regions.flatMap { left ->
         regions.mapNotNull { right ->
             val top = maxOf(left.y, right.y)
@@ -51,7 +43,6 @@ fun adaptiveVaultLayout(
         ?: AdaptiveVaultLayout(region, null)
 }
 
-/** A readable form/root stays inside the largest uninterrupted usable rectangle. */
 fun adaptiveContentRegion(
     width: Double,
     height: Double,
@@ -71,8 +62,6 @@ private fun adaptiveSafeRegions(
         divisions.filter { it.valid() && (it.width > 0 || it.height > 0) }
     return cuts.fold(listOf(bounds)) { remaining, cut ->
         val candidates = remaining.flatMap { it.excluding(cut) }.distinct()
-        // Overlapping candidates preserve full-width space below a camera cutout.
-        // Remove contained rectangles to bound the set across multiple native cuts.
         candidates.filter { candidate -> candidates.none { other ->
             other != candidate && other.x <= candidate.x && other.y <= candidate.y &&
                 other.right >= candidate.right && other.bottom >= candidate.bottom
@@ -85,7 +74,6 @@ private fun Double.finiteLength(): Double = if (isFinite()) coerceAtLeast(0.0) e
 private fun AdaptiveRegion.valid(): Boolean = x.isFinite() && y.isFinite() && width.isFinite() &&
     height.isFinite() && right.isFinite() && bottom.isFinite() && width >= 0 && height >= 0
 
-/** Maximal usable rectangles around an obstacle, including zero-area fold lines. */
 private fun AdaptiveRegion.excluding(cut: AdaptiveRegion): List<AdaptiveRegion> {
     if (cut.right <= x || cut.x >= right || cut.bottom <= y || cut.y >= bottom) return listOf(this)
     val left = maxOf(x, cut.x)

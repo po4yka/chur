@@ -4,7 +4,6 @@ import dev.po4yka.chur.imports.LivePhotoBundle
 import dev.po4yka.chur.imports.LivePhotoBundleException
 import dev.po4yka.chur.vault.VaultRepository
 
-/** Reads only the bounded authenticated resource table. Native integrity still protects each range. */
 suspend fun readVaultLivePhoto(vault: VaultRepository, objectId: ByteArray): LivePhotoBundle? {
     val reader = vault.leaseReader(objectId)
     try {
@@ -21,7 +20,6 @@ suspend fun readVaultLivePhoto(vault: VaultRepository, objectId: ByteArray): Liv
     } finally { vault.releaseReader(reader) }
 }
 
-/** One selected movie range. The movie retains its original audio tracks. */
 suspend fun livePhotoPlaybackFor(
     vault: VaultRepository,
     objectId: ByteArray,

@@ -2,7 +2,6 @@ package dev.po4yka.chur.app.publicshell
 
 import kotlin.math.*
 
-/** A bounded expression parser. No scripting engine, identifiers or executable input. */
 object ScientificCalculator {
     private val trailingAtom = Regex("""(?:[0-9.,]+(?:e[+−-]?[0-9]*)?|[a-zA-Zπ]+)$""")
 

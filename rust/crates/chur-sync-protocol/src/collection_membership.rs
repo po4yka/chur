@@ -1,6 +1,3 @@
-//! The signed collection membership record of
-//! `docs/sync/COLLECTION_MEMBERSHIP.md`.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -18,16 +15,12 @@ const SIGNATURE_LEN: usize = 64;
 const UPSERT_ACTION: u8 = 1;
 const REVOKE_ACTION: u8 = 2;
 
-/// Verdict on an authenticated collection operation that needs no further evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollectionAuthorization {
-    /// The issuer may author the operation.
     Authorized,
-    /// The issuer can never author the operation. The reason names the rule.
     Forbidden(&'static str),
 }
 
-/// Only a source-vault device issues object-key grants and owns object lifecycle roots.
 fn requires_source_vault(body: &PayloadBody) -> bool {
     matches!(
         body,
@@ -38,12 +31,9 @@ fn requires_source_vault(body: &PayloadBody) -> bool {
     )
 }
 
-/// One collection membership action.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CollectionMembershipAction {
-    /// Add a recipient device or replace its permission profile.
     Upsert(PermissionProfile),
-    /// Remove one recipient device and advance the collection epoch.
     Revoke,
 }
 
@@ -71,7 +61,6 @@ impl CollectionMembershipAction {
     }
 }
 
-/// One fixed signed collection membership change.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CollectionMembershipRecord {
     source_vault_id: Id,
@@ -91,25 +80,18 @@ pub struct CollectionMembershipRecord {
     issuer_signature: [u8; SIGNATURE_LEN],
 }
 
-/// Result of applying one collection membership record.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CollectionMembershipOutcome {
-    /// The membership chain advanced.
     Applied,
-    /// The exact current record was already applied.
     Duplicate,
 }
 
-/// How one recipient key pair was accepted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RecipientVerification {
-    /// The first observed key pair was pinned on first use.
     TrustOnFirstUse,
-    /// The user explicitly verified this key pair.
     Verified,
 }
 
-/// One pinned recipient key pair and its local verification state.
 #[derive(Clone)]
 pub struct RecipientPin {
     signing_public_key: [u8; PUBLIC_KEY_LEN],
@@ -118,19 +100,16 @@ pub struct RecipientPin {
 }
 
 impl RecipientPin {
-    /// Pinned recipient signing key.
     #[must_use]
     pub const fn signing_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.signing_public_key
     }
 
-    /// Pinned recipient HPKE key.
     #[must_use]
     pub const fn hpke_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.hpke_public_key
     }
 
-    /// Whether this pin was accepted on first use or explicitly verified.
     #[must_use]
     pub const fn verification(&self) -> RecipientVerification {
         self.verification
@@ -138,7 +117,6 @@ impl RecipientPin {
 }
 
 #[derive(Clone)]
-/// One current or historical recipient-device membership entry.
 pub struct CollectionMember {
     signing_public_key: [u8; PUBLIC_KEY_LEN],
     hpke_public_key: [u8; PUBLIC_KEY_LEN],
@@ -148,38 +126,32 @@ pub struct CollectionMember {
 }
 
 impl CollectionMember {
-    /// Recipient signing key accepted for shared operations.
     #[must_use]
     pub const fn signing_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.signing_public_key
     }
 
-    /// Recipient HPKE key accepted for grants.
     #[must_use]
     pub const fn hpke_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.hpke_public_key
     }
 
-    /// Current cumulative permission profile.
     #[must_use]
     pub const fn permissions(&self) -> PermissionProfile {
         self.permissions
     }
 
-    /// Generation that last changed this recipient device.
     #[must_use]
     pub const fn membership_generation(&self) -> u64 {
         self.membership_generation
     }
 
-    /// Whether this recipient can author or receive current state.
     #[must_use]
     pub const fn is_active(&self) -> bool {
         self.active
     }
 }
 
-/// Accepted member, permission, epoch, and recipient-pin state for one collection.
 #[derive(Clone)]
 pub struct CollectionMembershipState {
     source_vault_id: Id,
@@ -193,7 +165,6 @@ pub struct CollectionMembershipState {
 }
 
 impl CollectionMembershipState {
-    /// Creates the empty generation-zero state for one existing collection epoch.
     pub fn new(source_vault_id: Id, collection_id: Id, collection_epoch: u64) -> Result<Self> {
         validate_counter(collection_epoch, "initial collection epoch is invalid")?;
         Ok(Self {
@@ -208,7 +179,6 @@ impl CollectionMembershipState {
         })
     }
 
-    /// Verifies and atomically applies one successor record.
     pub fn accept(
         &mut self,
         record: &CollectionMembershipRecord,
@@ -259,7 +229,6 @@ impl CollectionMembershipState {
         self.apply_verified(record, encoded)
     }
 
-    /// Replays one record already accepted into the protected local catalog.
     pub fn restore_accepted(
         &mut self,
         record: &CollectionMembershipRecord,
@@ -298,7 +267,6 @@ impl CollectionMembershipState {
         self.apply_verified(record, encoded)
     }
 
-    /// Advances the collection epoch by one or accepts the same epoch idempotently.
     pub fn advance_collection_epoch(&mut self, target_epoch: u64) -> Result<bool> {
         validate_counter(target_epoch, "collection epoch is invalid")?;
         if target_epoch == self.collection_epoch {
@@ -315,7 +283,6 @@ impl CollectionMembershipState {
         Ok(true)
     }
 
-    /// Restores a durable collection epoch that can be ahead of membership records.
     pub fn restore_collection_epoch(&mut self, target_epoch: u64) -> Result<()> {
         validate_counter(target_epoch, "restored collection epoch is invalid")?;
         ensure!(
@@ -387,13 +354,6 @@ impl CollectionMembershipState {
 
         match record.action {
             CollectionMembershipAction::Upsert(permissions) => {
-                // The record carries the issuer's current epoch. A recipient
-                // that does not hold the source vault's operation log — every
-                // external recipient — never observes the
-                // `CreateCollectionEpoch` operation a source-device-loss
-                // rotation publishes, so an epoch above the locally accepted
-                // one is the authenticated evidence of that advance and the
-                // replay follows it. Anything below is a rollback.
                 ensure!(
                     record.collection_epoch >= candidate.collection_epoch,
                     SyncHeadRollback,
@@ -437,10 +397,6 @@ impl CollectionMembershipState {
                 );
             }
             CollectionMembershipAction::Revoke => {
-                // The issuer advances the epoch by exactly one from its own
-                // current epoch, which a recipient that missed an out-of-chain
-                // rotation may sit below; any forward epoch is followable and
-                // anything at or below the local epoch is not.
                 ensure!(
                     record.collection_epoch > candidate.collection_epoch,
                     SyncHeadRollback,
@@ -471,7 +427,6 @@ impl CollectionMembershipState {
         Ok(CollectionMembershipOutcome::Applied)
     }
 
-    /// Whether a recipient device has the required cumulative permission.
     #[must_use]
     pub fn is_authorized(
         &self,
@@ -486,7 +441,6 @@ impl CollectionMembershipState {
             })
     }
 
-    /// Active recipient-device memberships in canonical identity order.
     pub fn active_members(&self) -> impl Iterator<Item = (&Id, &Id, &CollectionMember)> {
         self.members
             .iter()
@@ -495,7 +449,6 @@ impl CollectionMembershipState {
             })
     }
 
-    /// Validates one grant against current sender and recipient membership.
     pub fn validate_grant(
         &self,
         grant: &CollectionGrant,
@@ -570,18 +523,12 @@ impl CollectionMembershipState {
         grant.verify_sender_signature(sender.signing_public_key())
     }
 
-    /// Authorizes one already-opened shared operation against current permissions.
     pub fn authorize_operation(
         &self,
         operation: &Operation,
         payload: &OperationPayload,
         issuer_membership: &MembershipState,
     ) -> Result<()> {
-        // The payload names the issuer's current epoch. A recipient that never
-        // observes the source vault's own operation log — every external
-        // recipient — can be behind it after a source-device-loss rotation
-        // (COLLECTION_MEMBERSHIP.md §2), so the epoch is a forward bound here
-        // rather than an equality; the equality is the author-side check.
         payload.validate_for_operation(
             operation,
             &self.collection_id,
@@ -652,10 +599,6 @@ impl CollectionMembershipState {
         Ok(())
     }
 
-    /// Authenticates the issuer of a collection-scoped record against current membership.
-    ///
-    /// Every failure depends on membership evidence or the signature, so a caller
-    /// that holds fresher evidence can succeed on retry. The payload is not read.
     pub fn authenticate_collection_issuer(
         &self,
         operation: &CollectionOperation,
@@ -702,11 +645,6 @@ impl CollectionMembershipState {
         Ok(())
     }
 
-    /// Decides whether an authenticated issuer may author one collection operation.
-    ///
-    /// `Err` is an authentication failure that membership evidence can still change.
-    /// `Forbidden` depends only on the signed record and the issuer's accepted
-    /// permission, so the record can never be accepted and a receiver may skip it.
     pub fn classify_collection_operation(
         &self,
         operation: &CollectionOperation,
@@ -741,7 +679,6 @@ impl CollectionMembershipState {
         })
     }
 
-    /// Authorizes one content operation from a collection-scoped stream.
     pub fn authorize_collection_operation(
         &self,
         operation: &CollectionOperation,
@@ -756,7 +693,6 @@ impl CollectionMembershipState {
         }
     }
 
-    /// Explicitly verifies or replaces one recipient key pin.
     pub fn verify_recipient_keys(
         &mut self,
         identity_vault_id: Id,
@@ -780,8 +716,6 @@ impl CollectionMembershipState {
         Ok(())
     }
 
-    /// Replaces a pin after the caller authenticates this device's identity
-    /// membership rotation. A rotation does not upgrade TOFU to user verification.
     pub fn rotate_recipient_keys(
         &mut self,
         identity_vault_id: Id,
@@ -803,7 +737,6 @@ impl CollectionMembershipState {
         Ok(())
     }
 
-    /// Restores a pin from the protected catalog after its accepted chain is replayed.
     pub fn restore_recipient_keys(
         &mut self,
         identity_vault_id: Id,
@@ -824,7 +757,6 @@ impl CollectionMembershipState {
         Ok(())
     }
 
-    /// How one recipient key pair was accepted.
     #[must_use]
     pub fn recipient_verification(
         &self,
@@ -836,50 +768,42 @@ impl CollectionMembershipState {
             .map(|pin| pin.verification)
     }
 
-    /// Pinned keys and verification state for one recipient device.
     #[must_use]
     pub fn recipient_pin(&self, identity_vault_id: &Id, device_id: &Id) -> Option<&RecipientPin> {
         self.pins.get(&(*identity_vault_id, *device_id))
     }
 
-    /// Accepted recipient entry, including historical revoked entries.
     #[must_use]
     pub fn member(&self, identity_vault_id: &Id, device_id: &Id) -> Option<&CollectionMember> {
         self.members.get(&(*identity_vault_id, *device_id))
     }
 
-    /// Current and historical recipient devices in canonical identifier order.
     pub fn members(&self) -> impl Iterator<Item = (&Id, &Id, &CollectionMember)> {
         self.members
             .iter()
             .map(|((vault_id, device_id), member)| (vault_id, device_id, member))
     }
 
-    /// Latest accepted collection membership generation.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Latest accepted collection membership commitment.
     #[must_use]
     pub const fn commitment(&self) -> &Commitment {
         &self.commitment
     }
 
-    /// Current collection epoch.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// Source vault that owns this collection.
     #[must_use]
     pub const fn source_vault_id(&self) -> &Id {
         &self.source_vault_id
     }
 
-    /// Collection governed by this state.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
@@ -887,10 +811,8 @@ impl CollectionMembershipState {
 }
 
 impl CollectionMembershipRecord {
-    /// Exact canonical encoded length.
     pub const LEN: usize = 292;
 
-    /// Builds one unsigned collection membership change.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields"
@@ -930,14 +852,12 @@ impl CollectionMembershipRecord {
         )
     }
 
-    /// Signs the canonical record with its issuer key.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.issuer_signature = key.sign_bytes(&self.signing_bytes());
         self
     }
 
-    /// Encodes the canonical record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let (action, permission) = self.action.encode();
@@ -963,7 +883,6 @@ impl CollectionMembershipRecord {
         writer.finish()
     }
 
-    /// Decodes one canonical membership record.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -1008,96 +927,80 @@ impl CollectionMembershipRecord {
         )
     }
 
-    /// Verifies the issuer signature.
     pub fn verify_signature(&self, key: &[u8; PUBLIC_KEY_LEN]) -> Result<()> {
         verify_ed25519(key, &self.issuer_signature, &self.signing_bytes())
     }
 
-    /// The membership-chain head after this record.
     #[must_use]
     pub fn commitment(&self) -> Commitment {
         commit::commit(tag::SHARING_MEMBERSHIP_CHAIN, &[&self.encode()])
     }
 
-    /// Source vault that owns the collection.
     #[must_use]
     pub const fn source_vault_id(&self) -> &Id {
         &self.source_vault_id
     }
 
-    /// Security collection whose membership changes.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// Generation created by this record.
     #[must_use]
     pub const fn collection_membership_generation(&self) -> u64 {
         self.collection_membership_generation
     }
 
-    /// Previous membership-chain head.
     #[must_use]
     pub const fn previous_membership_commitment(&self) -> &Commitment {
         &self.previous_membership_commitment
     }
 
-    /// Membership action.
     #[must_use]
     pub const fn action(&self) -> CollectionMembershipAction {
         self.action
     }
 
-    /// Recipient identity vault.
     #[must_use]
     pub const fn recipient_identity_vault_id(&self) -> &Id {
         &self.recipient_identity_vault_id
     }
 
-    /// Recipient device.
     #[must_use]
     pub const fn recipient_device_id(&self) -> &Id {
         &self.recipient_device_id
     }
 
-    /// Recipient signing public key.
     #[must_use]
     pub const fn recipient_signing_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.recipient_signing_public_key
     }
 
-    /// Recipient HPKE public key.
     #[must_use]
     pub const fn recipient_hpke_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.recipient_hpke_public_key
     }
 
-    /// Collection epoch after this record.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// Issuer identity vault.
     #[must_use]
     pub const fn issuer_identity_vault_id(&self) -> &Id {
         &self.issuer_identity_vault_id
     }
 
-    /// Issuer device.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
 
-    /// Issuer's authenticated identity-membership generation.
     #[must_use]
     pub const fn issuer_membership_generation(&self) -> u64 {
         self.issuer_membership_generation
     }
 
-    /// Containing operation sequence.
     #[must_use]
     pub const fn created_sequence(&self) -> u64 {
         self.created_sequence
@@ -1342,7 +1245,6 @@ mod tests {
                 .sign(&source_key);
         let source_membership =
             MembershipState::bootstrap(&source_enrollment).expect("source membership");
-        // The recipient accepted epoch 3 and one member.
         let mut state = CollectionMembershipState::new(id(1), id(6), 3).expect("state");
         let first = CollectionMembershipRecord::new(
             id(1),
@@ -1367,9 +1269,6 @@ mod tests {
         );
         assert_eq!(state.collection_epoch(), 3);
 
-        // The source loses a device and rotates to epoch 5 through a
-        // `CreateCollectionEpoch` operation this recipient never receives; the
-        // next membership record is the authenticated evidence of the advance.
         let after_rotation = CollectionMembershipRecord::new(
             id(1),
             id(6),
@@ -1395,8 +1294,6 @@ mod tests {
         assert_eq!(state.collection_epoch(), 5);
         assert!(state.is_authorized(&id(4), &id(5), PermissionProfile::Contribute));
 
-        // A later revocation advances the issuer's epoch again, two above the
-        // epoch the recipient last saw in a record, and still follows.
         let revoke = CollectionMembershipRecord::new(
             id(1),
             id(6),
@@ -1420,7 +1317,6 @@ mod tests {
         );
         assert_eq!(state.collection_epoch(), 6);
 
-        // An epoch below the locally accepted one stays a rollback.
         let stale = CollectionMembershipRecord::new(
             id(1),
             id(6),

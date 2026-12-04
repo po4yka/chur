@@ -1,5 +1,3 @@
-//! The shared-collection operation of `docs/sync/COLLECTION_OPERATION_LOG.md`.
-
 use chur_core::limits::{COMMITMENT_LEN, ID_LEN, sync as bounds};
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::tuple::tag;
@@ -12,7 +10,6 @@ use crate::operation::{DeviceSigningKey, PROTOCOL_VERSION_V1, verify_ed25519};
 const SIGNATURE_LEN: usize = 64;
 const FIXED_FIELDS_LEN: usize = 2 + (ID_LEN * 4) + 8 + COMMITMENT_LEN + 4 + 4 + SIGNATURE_LEN;
 
-/// One participant head observed by a collection operation's author.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CollectionObservedHead {
     issuer_identity_vault_id: Id,
@@ -21,7 +18,6 @@ pub struct CollectionObservedHead {
 }
 
 impl CollectionObservedHead {
-    /// Builds an observed collection head.
     #[must_use]
     pub const fn new(
         issuer_identity_vault_id: Id,
@@ -35,26 +31,22 @@ impl CollectionObservedHead {
         }
     }
 
-    /// Identity vault that owns the observed device.
     #[must_use]
     pub const fn issuer_identity_vault_id(&self) -> &Id {
         &self.issuer_identity_vault_id
     }
 
-    /// Observed device.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
 
-    /// Highest accepted sequence for the observed participant.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
 }
 
-/// One signed, encrypted shared-collection operation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CollectionOperation {
     operation_id: Id,
@@ -69,7 +61,6 @@ pub struct CollectionOperation {
 }
 
 impl CollectionOperation {
-    /// Seals a private payload under the clear collection routing fields.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields plus encryption inputs"
@@ -124,7 +115,6 @@ impl CollectionOperation {
         Ok(operation)
     }
 
-    /// Builds an operation. Validation is shared with [`Self::decode`].
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields"
@@ -155,7 +145,6 @@ impl CollectionOperation {
         Ok(operation)
     }
 
-    /// Encodes the canonical wire record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(
@@ -175,19 +164,16 @@ impl CollectionOperation {
         writer.finish()
     }
 
-    /// Replaces the signature with one made by `key` over the frozen input.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.issuer_signature = key.sign_bytes(&self.signing_bytes());
         self
     }
 
-    /// Verifies the operation against one enrolled device key.
     pub fn verify_signature(&self, verifying_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(verifying_key, &self.issuer_signature, &self.signing_bytes())
     }
 
-    /// Opens and authenticates the private payload.
     pub fn open_payload(&self, key: &Key) -> Result<Zeroizing<Vec<u8>>> {
         self.validate()?;
         let (nonce, sealed) = self
@@ -196,49 +182,41 @@ impl CollectionOperation {
         aead::open(key, &Nonce::from_slice(nonce)?, sealed, &self.aad())
     }
 
-    /// Hash-chain digest of the complete signed wire record.
     #[must_use]
     pub fn digest(&self) -> Commitment {
         commit::commit(tag::SHARING_COLLECTION_OPERATION_CHAIN, &[&self.encode()])
     }
 
-    /// Stable idempotency identifier.
     #[must_use]
     pub const fn operation_id(&self) -> &Id {
         &self.operation_id
     }
 
-    /// Identity vault that owns the authoring device.
     #[must_use]
     pub const fn issuer_identity_vault_id(&self) -> &Id {
         &self.issuer_identity_vault_id
     }
 
-    /// Authoring device.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
 
-    /// Epoch-scoped per-device sequence.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
 
-    /// Digest of the preceding operation in this participant stream.
     #[must_use]
     pub const fn previous_operation_hash(&self) -> &Commitment {
         &self.previous_operation_hash
     }
 
-    /// Cross-vault causal heads observed by the author.
     #[must_use]
     pub fn observed_heads(&self) -> &[CollectionObservedHead] {
         &self.observed_heads
     }
 
-    /// Opaque collection epoch selector.
     #[must_use]
     pub const fn key_selector(&self) -> &Id {
         &self.key_selector
@@ -286,7 +264,6 @@ impl CollectionOperation {
         bytes
     }
 
-    /// Decodes one canonical wire record.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(

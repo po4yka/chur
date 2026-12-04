@@ -45,7 +45,6 @@ import org.junit.Before
 import org.junit.After
 import org.junit.runner.RunWith
 
-/** Real platform transcode, RAM-backed muxing, and encrypted derived-video storage. */
 @RunWith(AndroidJUnit4::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 class VideoCompatibilityAndroidTest {
@@ -123,8 +122,6 @@ class VideoCompatibilityAndroidTest {
             assertTrue("lock must close the operation's callback worker", encoderThreads().subtract(before).isEmpty())
             vault.unlock(password.encodeToByteArray())
             assertNoCopy(vault, source)
-            // The raw encoder must reject lock/cancel from its completion
-            // callback too, before its caller can receive plaintext bytes.
             val completionCancelled = AtomicBoolean(false)
             try {
                 val returned = encoder.encode(source, completionCancelled::get) { if (it == 1.0) completionCancelled.set(true) }
@@ -343,7 +340,6 @@ class VideoCompatibilityAndroidTest {
         ))) as MediaImporter.Outcome.Imported
         return PlaybackSource(vault, result.objectId, vault.detail(result.objectId).contentType, bytes.size.toLong()) to bytes
     }
-    // Keep platform operation state internal to the shared module's public API.
     private fun PlaybackSource.objectIdForTest(): ByteArray = javaClass.getDeclaredField("objectId").apply { isAccessible = true }.get(this) as ByteArray
     private suspend fun assertNoCopy(vault: VaultRepository, source: PlaybackSource) {
         try { vault.readDerived(source.objectIdForTest(), StreamKind.COMPATIBLE_VIDEO); fail("partial copy became readable") }

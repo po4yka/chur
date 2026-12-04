@@ -302,8 +302,6 @@ class LauncherActionHostTest {
             if (start) fixture.controller.start()
             fixture.test()
         } finally {
-            // Locked is published before the cleanup coroutine returns. Join it
-            // before replacing Main, including the concurrent-unlock test.
             val cleanup = fixture.controller.javaClass.getDeclaredField("pendingLock")
                 .apply { isAccessible = true }.get(fixture.controller) as? Job
             withTimeout(10_000) { cleanup?.join() }
@@ -322,8 +320,6 @@ class LauncherActionHostTest {
 
         suspend fun lock() {
             controller.lock()
-            // Locked is published by the repository before Main finishes projection
-            // cleanup and reopens launcher admission. Await that operation, not its first state.
             val cleanup = checkNotNull(controller.javaClass.getDeclaredField("pendingLock")
                 .apply { isAccessible = true }.get(controller) as? Job)
             withTimeout(10_000) { cleanup.join() }

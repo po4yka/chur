@@ -1,6 +1,3 @@
-//! Recoverable local deletion. Objects retain their keys and containers until
-//! explicitly purged or their thirty-day retention period expires.
-
 use chur_core::{Id, Result, ensure};
 use chur_format::constants::ObjectState;
 use rusqlite::params;
@@ -9,10 +6,8 @@ use crate::db::{CatalogDb, as_sqlite_integer, map_sqlite};
 use crate::schema::bump_generation;
 use crate::store;
 
-/// Retention period for recoverable local deletion.
 pub const RETENTION_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
-/// Moves one selection to trash, or restores it, atomically.
 pub fn set(db: &mut CatalogDb, ids: &[Id], restore: bool, now_ms: u64) -> Result<()> {
     ensure!(!ids.is_empty(), InvalidInput, "the selection is empty");
     let now = as_sqlite_integer(now_ms, "the time is out of range")?;
@@ -55,7 +50,6 @@ pub fn set(db: &mut CatalogDb, ids: &[Id], restore: bool, now_ms: u64) -> Result
     })
 }
 
-/// IDs awaiting final deletion, oldest first. `None` selects all entries.
 pub fn pending(db: &CatalogDb, expired_at_ms: Option<u64>) -> Result<Vec<Id>> {
     let limit = expired_at_ms
         .map(|time| as_sqlite_integer(time, "the time is out of range"))

@@ -1,17 +1,3 @@
-//! Every reject vector of `test-vectors/v1`, run through the reader.
-//!
-//! `vectors verify` proves that the generator still produces the recorded
-//! bytes. It does not prove that the reader still refuses them: a format change
-//! can make a reader accept an input that a frozen vector says it rejects. This
-//! test reads the manifest from disk and runs each reject vector's inputs
-//! through the parser its owning specification names, then compares the status
-//! with the vector's `error_code`.
-//!
-//! A vector marked `superseded_by` keeps its bytes under
-//! `docs/format/TEST_VECTORS.md` §8 and is skipped; the vector it names is run
-//! instead. A reject vector with no reader case here fails the test, so a new
-//! negative vector cannot be added without a reader check.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
@@ -93,7 +79,6 @@ impl ChunkSource for OneChunk {
     }
 }
 
-/// The identity every container vector is sealed for.
 fn container_identity() -> StreamIdentity {
     StreamIdentity {
         object_id: Id::new([0x33; 16]).unwrap(),
@@ -109,7 +94,6 @@ fn open_container(container: &[u8], object_key: &Key) -> Result<()> {
         .map(|_| ())
 }
 
-/// Runs one reject vector and returns what the reader said.
 fn run(vector_id: &str, case: &Case<'_>) -> Result<()> {
     let unused_key = Key::new([0x77; 32]);
     match vector_id {
@@ -163,8 +147,6 @@ fn run(vector_id: &str, case: &Case<'_>) -> Result<()> {
         | "object-v2-padding-short-of-bucket" => {
             open_container(&case.bytes("container"), &case.key("object_key"))
         }
-        // The key is never reached: each of these fails the keyless walk of
-        // the record headers first.
         "object-v1-trailing-byte-after-final-commit"
         | "object-v1-non-zero-preamble-reserved"
         | "object-v1-forged-chunk-plaintext-length"
@@ -181,7 +163,6 @@ fn run(vector_id: &str, case: &Case<'_>) -> Result<()> {
         "backup-v1-unallocated-record-type" | "backup-v1-unsupported-record-version" => {
             RecordHeader::decode(&case.bytes("header")).map(|_| ())
         }
-        // The vector's package is version 1, which its identifier names.
         "backup-v1-manifest-contradicts-the-preamble" => {
             BackupManifest::decode_in_package(&case.bytes("manifest_plaintext"), BACKUP_VERSION_V1)
                 .map(|_| ())

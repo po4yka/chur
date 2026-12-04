@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Run in its own instrumentation process, before any test that creates a host. */
 @RunWith(AndroidJUnit4::class)
 class ChurLockTileColdStartTest {
     @Test

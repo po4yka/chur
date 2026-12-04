@@ -6,16 +6,9 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.security.MessageDigest
 
-/**
- * Runs only in the OCR child, which the parent owns through completion or cancellation.
- *
- * It receives decoded pixels only. Image and PDF parsing stay in the isolated
- * decoder; Tesseract reads only the two pinned public models.
- */
 internal class AndroidOfflineOcr(private val context: Context) : AutoCloseable {
     private var api: TessBaseAPI? = null
 
-    /** Returns UTF-8 text, or null when the engine cannot start. The caller clears it. */
     fun recognize(bitmap: Bitmap): ByteArray? {
         val engine = api ?: start() ?: return null
         try {
@@ -43,7 +36,6 @@ internal class AndroidOfflineOcr(private val context: Context) : AutoCloseable {
         api = null
     }
 
-    /** Only public, pinned language models are written. Originals and recognized text stay in memory. */
     private fun prepareModels(): File {
         val root = File(context.noBackupFilesDir, "ocr")
         val directory = File(root, "tessdata")
@@ -72,7 +64,6 @@ internal class AndroidOfflineOcr(private val context: Context) : AutoCloseable {
     }
 
     companion object {
-        // tessdata_fast at 87416418657359cb625c412a48b6e1d6d41c29bd (Apache-2.0).
         private val MODEL_DIGESTS = mapOf(
             "eng" to "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
             "rus" to "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",

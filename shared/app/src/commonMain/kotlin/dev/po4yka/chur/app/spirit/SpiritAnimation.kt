@@ -1,7 +1,6 @@
 package dev.po4yka.chur.app.spirit
 
 
-/** Eye targets are surface-conforming silhouettes, not scaled black discs. */
 object SpiritEyes {
     private val levels = floatArrayOf(0f, .0025f, .005f, .01f, .025f, .075f, .15f, .3f, .5f, .7f, .85f, 1f)
     fun weights(aperture: Float): FloatArray {
@@ -54,7 +53,6 @@ object SpiritEyes {
     }
 }
 
-/** Native clocks pause with the host; no coroutine keeps an invisible mascot alive. */
 data class SpiritClipSample(val name: String, val seconds: Float)
 fun sampleSpiritClip(requested: String, elapsed: Float, reduced: Boolean): SpiritClipSample {
     if (reduced) return when (requested) {

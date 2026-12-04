@@ -6,17 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * The viewer's decode of an original on iOS, `MEDIA_PIPELINE.md` §11: an
- * original has not had its orientation normalized, so the decoder must apply
- * the EXIF orientation itself. It reads the original from a native buffer.
- */
 class DecodeForDisplayIosTest {
     @Test
     fun an_original_is_decoded_upright_and_scaled_to_its_bound() {
         val image = assertNotNull(decode(ROTATED, 2_048))
         assertEquals(2 to 6, image.width to image.height)
-        // The pixels were drawn, not left as allocated: a JPEG is opaque.
         val pixel = IntArray(1).also { image.readPixels(it, 0, 0, 1, 1) }[0]
         assertEquals(0xFF, pixel ushr 24)
         val scaled = assertNotNull(decode(ROTATED, 3))
@@ -29,7 +23,6 @@ class DecodeForDisplayIosTest {
         val frame = (0 until oversized.size - 8).first {
             oversized[it] == 0xff.toByte() && oversized[it + 1] == 0xc0.toByte()
         }
-        // SOF0: marker, length, precision, height, width. Both become 32767.
         oversized[frame + 5] = 0x7f; oversized[frame + 6] = 0xff.toByte()
         oversized[frame + 7] = 0x7f; oversized[frame + 8] = 0xff.toByte()
         assertNull(decode(oversized, 2_048))
@@ -45,7 +38,6 @@ class DecodeForDisplayIosTest {
     }
 
     private companion object {
-        /** A 6 by 2 px baseline JPEG whose EXIF orientation 6 turns it upright to 2 by 6. */
         val ROTATED: ByteArray = (
             "ffd8ffe000104a46494600010100000100010000ffe100224578696600004d4d002a0000000800010112000300000001" +
                 "0006000000000000ffdb004300100b0c0e0c0a100e0d0e1211101318281a181616183123251d283a333d3c3933383740" +

@@ -14,7 +14,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Reservations include unpublished files and are made before Rust receives a descriptor. */
 @RunWith(AndroidJUnit4::class)
 class ExportScratchBudgetTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext

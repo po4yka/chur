@@ -1,9 +1,3 @@
-// The session and lock policy.
-//
-// `docs/interop/FFI_CONTRACT.md` §14 permits one runtime per process, so this
-// module holds the one repository the composition root creates and every
-// feature asks. Nothing above it ever sees a handle.
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)

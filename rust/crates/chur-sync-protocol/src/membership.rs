@@ -1,5 +1,3 @@
-//! The membership records of `docs/sync/DEVICE_IDENTITY.md` §4 and §9.
-
 use chur_core::limits::COMMITMENT_LEN;
 use chur_core::{ChurStatus, Id, Result, ensure};
 use chur_crypto::{Commitment, commit, tuple::tag};
@@ -17,7 +15,6 @@ const REVOCATION_LEN: usize = 194;
 const ENROLLMENT_KIND: u8 = 1;
 const REVOCATION_KIND: u8 = 2;
 
-/// One signed device enrollment.
 #[derive(Clone, PartialEq, Eq)]
 pub struct EnrollmentRecord {
     vault_id: Id,
@@ -33,10 +30,8 @@ pub struct EnrollmentRecord {
 }
 
 impl EnrollmentRecord {
-    /// Exact canonical encoded length.
     pub const LEN: usize = ENROLLMENT_LEN;
 
-    /// Builds generation-1 self-enrollment.
     pub fn initial(
         vault_id: Id,
         device_id: Id,
@@ -57,7 +52,6 @@ impl EnrollmentRecord {
         )
     }
 
-    /// Builds a later enrollment.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields"
@@ -119,14 +113,12 @@ impl EnrollmentRecord {
         Ok(record)
     }
 
-    /// Signs the canonical enrollment with its issuer key.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.signature = key.sign_bytes(&signing_bytes(tag::SYNC_ENROLLMENT, &self.encode()));
         self
     }
 
-    /// Verifies the issuer signature.
     pub fn verify_signature(&self, key: &[u8; PUBLIC_KEY_LEN]) -> Result<()> {
         verify_ed25519(
             key,
@@ -135,7 +127,6 @@ impl EnrollmentRecord {
         )
     }
 
-    /// Encodes the fixed 270-byte record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(ENROLLMENT_LEN);
@@ -157,7 +148,6 @@ impl EnrollmentRecord {
         writer.finish()
     }
 
-    /// Decodes a canonical enrollment.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -205,53 +195,43 @@ impl EnrollmentRecord {
         )
     }
 
-    /// The membership-chain head after this record.
     #[must_use]
     pub fn commitment(&self) -> Commitment {
         membership_commitment(ENROLLMENT_KIND, &self.encode())
     }
 
-    /// Enrolled device identifier.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
-    /// Vault whose membership changes.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
-    /// Issuer device identifier.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
-    /// Enrolled signing key.
     #[must_use]
     pub const fn signing_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.signing_public_key
     }
-    /// Enrolled HPKE public key.
     #[must_use]
     pub const fn hpke_public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.hpke_public_key
     }
-    /// Issuer operation sequence that carries this record.
     #[must_use]
     pub const fn created_sequence(&self) -> u64 {
         self.created_sequence
     }
-    /// Membership generation created by this record.
     #[must_use]
     pub const fn membership_generation(&self) -> u64 {
         self.membership_generation
     }
-    /// Previous membership-chain head.
     #[must_use]
     pub const fn previous_membership_commitment(&self) -> &Commitment {
         &self.previous_membership_commitment
     }
-    /// Checkpoint floor attested for the new device.
     #[must_use]
     pub const fn bootstrap_checkpoint_commitment(&self) -> &Commitment {
         &self.bootstrap_checkpoint_commitment
@@ -297,7 +277,6 @@ impl EnrollmentRecord {
     }
 }
 
-/// One signed device revocation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RevocationRecord {
     vault_id: Id,
@@ -311,10 +290,8 @@ pub struct RevocationRecord {
 }
 
 impl RevocationRecord {
-    /// Exact canonical encoded length.
     pub const LEN: usize = REVOCATION_LEN;
 
-    /// Builds an unsigned revocation record.
     pub fn new(
         vault_id: Id,
         revoked_device_id: Id,
@@ -338,14 +315,12 @@ impl RevocationRecord {
         Ok(record)
     }
 
-    /// Signs the canonical revocation with its issuer key.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.signature = key.sign_bytes(&signing_bytes(tag::SYNC_REVOCATION, &self.encode()));
         self
     }
 
-    /// Verifies the issuer signature.
     pub fn verify_signature(&self, key: &[u8; PUBLIC_KEY_LEN]) -> Result<()> {
         verify_ed25519(
             key,
@@ -354,7 +329,6 @@ impl RevocationRecord {
         )
     }
 
-    /// Encodes the fixed 194-byte record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(REVOCATION_LEN);
@@ -371,7 +345,6 @@ impl RevocationRecord {
         writer.finish()
     }
 
-    /// Decodes a canonical revocation.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -394,42 +367,34 @@ impl RevocationRecord {
         Ok(record)
     }
 
-    /// The membership-chain head after this record.
     #[must_use]
     pub fn commitment(&self) -> Commitment {
         membership_commitment(REVOCATION_KIND, &self.encode())
     }
-    /// Removed device identifier.
     #[must_use]
     pub const fn revoked_device_id(&self) -> &Id {
         &self.revoked_device_id
     }
-    /// Vault whose membership changes.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
-    /// Issuer device identifier.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
-    /// Membership generation created by this record.
     #[must_use]
     pub const fn membership_generation(&self) -> u64 {
         self.membership_generation
     }
-    /// Previous membership-chain head.
     #[must_use]
     pub const fn previous_membership_commitment(&self) -> &Commitment {
         &self.previous_membership_commitment
     }
-    /// Highest accepted sequence from the revoked device.
     #[must_use]
     pub const fn final_accepted_device_sequence(&self) -> u64 {
         self.final_accepted_device_sequence
     }
-    /// Branch digest pinned at the revocation point.
     #[must_use]
     pub const fn final_accepted_operation_digest(&self) -> &Commitment {
         &self.final_accepted_operation_digest

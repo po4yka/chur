@@ -1,5 +1,3 @@
-//! Cross-device sync key-domain behavior.
-
 #![allow(clippy::unwrap_used)]
 
 use chur_core::Id;

@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  A bare theme.
-
-  The application's colour is Compose's, from DESIGN.md sections 6 and 7. This
-  theme exists only so the window has a background before the first frame, and
-  it is the neutral canvas of section 6.2 rather than a platform default that
-  would flash a different colour.
--->
 <resources>
     <bool name="window_light_bars">true</bool>
 

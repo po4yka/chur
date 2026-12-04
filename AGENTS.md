@@ -90,6 +90,10 @@ DietrichGebert: see .agents/NOTICE.md. Update: npx skills add DietrichGebert/pon
 - Push earlier only for a concrete need: a collaborator needs the branch, or the check runs only in CI. Fix all actionable CI findings before the next push. Re-run a CI job only for a stated cause, such as an infrastructure failure, never unchanged to reconfirm.
 - A new push to a pull request cancels its running build. Do not use `[skip ci]`, and do not rewrite pushed history to reduce runs. Comment `@dependabot rebase` only on a pull request that conflicts or lacks a fix it needs; each rebase reruns the full build.
 
+# Chur comments
+
+- Source files carry no comments: [ADR-0074](docs/adr/0074-code-carries-no-comments.md). This overrides Ponytail's "comment only the why": a decision goes into an ADR or the owning spec, a workaround becomes a GitHub issue, and `scripts/check-comments.py` fails CI on any new comment line. `SAFETY:`, `shortcut:`, and tool directives stay. `/delete-comment` repeats the sweep.
+
 # Chur tests
 
 - Add a test only for a behavior or regression that no existing test fails on. Search the module's tests first and extend the nearest one. This is how Ponytail's "one small test or an assert-based self-check" for new non-trivial logic applies: an existing test that fails when the logic breaks satisfies it, a trivial change or a deletion needs none, and the test is part of the change, not the extra harness that Benjamin-Plus forbids.

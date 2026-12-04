@@ -41,7 +41,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Records frame completion latency and PSS. Timings have no pass threshold. */
 @RunWith(AndroidJUnit4::class)
 class ThumbnailPerformanceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -288,7 +287,6 @@ class ThumbnailPerformanceTest {
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .bufferedReader().use { it.readText() }
 
-    /** Completion minus intended vsync is latency, not the interval between presented frames. */
     private fun frameCompletionLatenciesNs(framestats: String): List<Long> {
         var flags = -1
         var intended = -1
@@ -312,7 +310,6 @@ class ThumbnailPerformanceTest {
     }
 
     private companion object {
-        // Shares only the synthetic fixture credential with the navigation suite.
         const val PASSWORD = "BackNavigationTest-password"
     }
 }

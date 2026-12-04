@@ -25,7 +25,6 @@ import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.notes.NoteOrganization
 
-/** Callers provide the privacy boundary and persistence; these fields retain no saved state. */
 @Composable
 fun NoteOrganizationFields(folder: String, tags: List<String>, enabled: Boolean, private: Boolean = false,
     onActivity: () -> Unit = {}, onApply: (String, List<String>) -> Unit) {

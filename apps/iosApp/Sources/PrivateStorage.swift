@@ -1,9 +1,7 @@
 import Darwin
 import Foundation
 
-/// Prepare the app-private vault before Rust opens it. The Share Extension has a separate container.
 enum PrivateStorage {
-    // Apple File System Reference, "Protection Classes": PROTECTION_CLASS_A is FileProtectionType.complete.
     private static let complete: Int32 = 1
     private static let migrated = "dev.po4yka.chur.private-storage.class-a.v1"
 
@@ -20,7 +18,6 @@ enum PrivateStorage {
         if count == 1, version == 1, fcntl(fd, F_GETPROTECTIONCLASS) == complete { return }
 
         try protectTree(fd)
-        // A failure or interrupted upgrade leaves the tree eligible for a complete retry.
         version = 1
         guard fsetxattr(fd, migrated, &version, 1, 0, 0) == 0 else { throw failure() }
     }
@@ -36,12 +33,10 @@ enum PrivateStorage {
             guard fcntl(fd, F_SETPROTECTIONCLASS, complete) == 0 else { throw failure() }
             let observed = fcntl(fd, F_GETPROTECTIONCLASS)
             guard observed >= 0 else { throw failure() }
-            // A successful read with a different class does not set errno.
             guard observed == complete else { throw POSIXError(.ENOTSUP) }
         }
         guard kind == S_IFDIR else { return }
 
-        // fdopendir takes ownership. Keep the original open for relative, no-follow child opens.
         let copy = dup(fd)
         guard copy >= 0 else { throw failure() }
         guard let directory = fdopendir(copy) else {

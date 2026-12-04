@@ -94,39 +94,6 @@ import dev.po4yka.chur.ffi.ObjectDetail
 import dev.po4yka.chur.ffi.ObjectProjection
 import kotlin.math.min
 
-/**
- * The media viewer, `DESIGN.md` §13.
- *
- * The viewer has its own ladder, §6.2: a black canvas, a scrim for the chrome,
- * and white content. It does not use the application surfaces, because media is
- * the subject and a light surface behind a photograph changes how the
- * photograph reads.
- *
- * The detail sheet is where the private text lives, and only there: §16.1 of
- * `CATALOG_SCHEMA_V1.md` keeps a filename out of the grid so a page of two
- * hundred rows never carries two hundred filenames, and this screen fetches one
- * object's record.
- *
- * [onLock] and [onPanic] have no defaults. The viewer is a private screen
- * that draws its own chrome over the shell's, so `DISCREET_MODE.md` "The
- * panic gesture" holds here only if this screen carries the lock control,
- * and a host that does not bind both does not compile.
- *
- * [chromeVisible] belongs to the route, which keeps it in a [ViewerChrome]:
- * the Android route hides the system bars with the chrome, and the iOS route
- * hides the status bar with it.
- *
- * [projection] is the item on screen, one of [pages], and everything else
- * here is its own: [preview], [player] and [detail] are the route's for that
- * item alone. A swipe moves to the adjacent page, and [onSettled] tells the
- * route which item it landed on, [ViewerPager].
- *
- * [player] is given the padding that keeps a player's own controls between
- * the chrome rows, [VaultPlayer]. [onTouch] reports each touch on the viewer,
- * a chrome control's too, which a player counts as activity. With
- * [nativeControls], the host supplies both action rows and the always-available
- * Lock/Panic escape. Media and detail controls use its actual safe areas.
- */
 @Composable
 fun ViewerScreen(
     projection: ObjectProjection,
@@ -164,51 +131,25 @@ fun ViewerScreen(
     animation: (@Composable (Modifier) -> Unit)? = null,
     nativeControls: Boolean = false,
 ) {
-    // §25.5: the canvas and the scrims run edge to edge, and what is read or
-    // pressed keeps clear of the system bars, the cutout, and the gesture
-    // area. A Back drawn under the status bar is visible but cannot be
-    // pressed, because the bar's window takes the touch first.
     val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     val bottomInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-    // §13.1: a tap toggles the chrome. The detectors are on the root, so a
-    // tap or a drag anywhere on the viewer stays in the viewer: a root without
-    // one lets the event through to the screen drawn under it. A chrome
-    // control takes its own tap first. The pager takes a horizontal drag and
-    // the drag detector a vertical one before the tap detector sees either,
-    // so a drag is not a tap. The detector is vertical only: one that took a
-    // drag in any direction would pass its slop first on a swipe that is not
-    // quite level and take it from the pager.
     val toggleChrome by rememberUpdatedState(onToggleChrome)
     val touch by rememberUpdatedState(onTouch)
-    // §13.1: a photo zooms and pans, [ViewerZoom]. The zoom is the item's on
-    // screen, so a swipe lands on the next one at 1x. A video or a recording
-    // does not zoom: its player has gestures of its own. While the photo is
-    // zoomed the pager does not swipe, and one finger pans the photo instead.
     val zoom = remember(projection.id) { mutableStateOf(ViewerZoom()) }
     val zoomed by remember(zoom) { derivedStateOf { zoom.value.zoomed } }
     LaunchedEffect(zoomed) { onZoomChanged(zoomed) }
     val photo = projection.mediaKind == MEDIA_CLASS_IMAGE
-    // A preserved Live Photo can have a playable video even when its still
-    // format has no decoder and the catalog stores it as a file.
     val documentMode = projection.mediaKind == MEDIA_CLASS_FILE && player == null
     val visibleChrome = chromeVisible || documentMode
     val chromeFadeMillis = LocalChurMotion.current.stateDurationMillis
     val mediaDurationMillis = LocalChurMotion.current.mediaDurationMillis
-    // One incoming opacity for this viewer. Page settlement and sharper previews
-    // never restart it, and no outgoing bitmap or player is kept for a transition.
     val mediaOpacity = remember { Animatable(0f) }
     LaunchedEffect(mediaDurationMillis) {
         mediaOpacity.animateTo(1f, tween(mediaDurationMillis))
     }
     val still by rememberUpdatedState(preview ?: thumbnails[projection.id])
-    // §13.2 and §25.5: a player's controls sit between the chrome rows and
-    // clear of the cutout, so its time and its settings are not under the
-    // actions. The rows keep their last height while hidden, and so do the
-    // controls, which hide with them.
     var chromeTop by remember { mutableIntStateOf(0) }
     var chromeBottom by remember { mutableIntStateOf(0) }
-    // UIKit supplies its actual navigation/toolbar safe areas. Only the common
-    // controls need their measured rows added to the platform's system insets.
     val controlsPadding = if (nativeControls) WindowInsets.safeDrawing.asPaddingValues() else
         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
             .add(WindowInsets(top = chromeTop, bottom = chromeBottom))
@@ -218,19 +159,12 @@ fun ViewerScreen(
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(ViewerColors.canvas)
             .pointerInput(Unit) {
-                // §13.4: the chrome hides after inactivity, and a touch
-                // anywhere on the viewer is activity, a chrome control's too.
-                // The root sees each touch first and consumes nothing.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     touch()
                 }
             }
             .then(if (documentMode) Modifier else Modifier.pointerInput(zoom, photo) {
-                // The pager's pages fill this box, so a tap here is where it
-                // lands on the photo. On a photo a tap waits out the double-tap
-                // timeout before it toggles the chrome, as a platform viewer's
-                // does.
                 val zoomAt: (Offset) -> Unit = { tap ->
                     still?.let { zoom.value = zoom.value.doubleTapped(tap, it.size(), size.toSize()) }
                 }
@@ -238,8 +172,6 @@ fun ViewerScreen(
             }
             .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume() } }),
     ) {
-        // The same toggle for TalkBack and VoiceOver, which activate the
-        // focused element rather than tap where a finger is.
         Box(
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mediaOpacity.value }
                 .then(if (documentMode) Modifier else Modifier.semantics {
@@ -259,10 +191,6 @@ fun ViewerScreen(
                 userScrollEnabled = !zoomed && !documentMode,
                 modifier = Modifier.fillMaxSize(),
             ) { page, settled ->
-                // The page a swipe brings in shows the grid's thumbnail until
-                // it lands; only then does the route decrypt its full still or
-                // open its player. Without a thumbnail it shows the canvas, as
-                // nothing is being decrypted for it.
                 if (settled && documentMode) {
                     if (document != null) document(Modifier.fillMaxSize(), controlsPadding)
                     else DocumentFallback(page, detail, utilityText("This file has no internal preview.", "Предпросмотр этого файла недоступен."), Modifier.fillMaxSize(), controlsPadding)
@@ -277,10 +205,6 @@ fun ViewerScreen(
             }
         }
 
-        // §13: the chrome sits over a scrim so controls stay legible against
-        // both bright and dark media, which §6.4 requires them to be tested on.
-        // §22.2 gives a simple state change 120-180 ms, and a fade is also
-        // what §22.3 keeps under reduced motion.
         if (!nativeControls) AnimatedVisibility(
             visible = visibleChrome,
             modifier = Modifier.align(Alignment.TopStart),
@@ -309,8 +233,6 @@ fun ViewerScreen(
                 }
             }
         }
-        // Privacy controls do not participate in chrome auto-hide or its fade.
-        // A single tap must work even while video/photo controls are hidden.
         if (!nativeControls) Box(
             Modifier.align(Alignment.TopEnd).windowInsetsPadding(topInsets)
                 .padding(ChurSpacing.two).background(ViewerColors.chromeScrim),
@@ -366,8 +288,6 @@ fun ViewerScreen(
                     .heightIn(max = (maxHeight - detailTop - detailBottom).coerceAtLeast(0.dp)),
             )
         }
-        // `DESIGN.md` §26: an outcome is the shell's snackbar, drawn above
-        // the progress of a running operation rather than over it.
         Column(
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(bottomInsets)
                 .padding(horizontal = ChurSpacing.gutter)
@@ -382,10 +302,6 @@ fun ViewerScreen(
     }
 }
 
-/**
- * One page's media: its player, its waveform over the player, or its still,
- * which a pinch zooms when the page is given a [zoom].
- */
 @Composable
 private fun ViewerMedia(
     preview: ImageBitmap?,
@@ -401,14 +317,7 @@ private fun ViewerMedia(
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (player != null) {
-            // A video or a recording is played rather than shown. The player is
-            // a slot rather than a call, because it is the one part of this
-            // screen that reads a repository, and this file's rule is that a
-            // screen is a pure function of a state value.
             player(Modifier.fillMaxSize(), controlsPadding)
-            // The platform keeps audio artwork beneath its transport controls.
-            // A waveform supplements the cover in the upper safe area, away
-            // from the player's central Play/Pause and lower seek controls.
             if (audio && waveform != null) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(controlsPadding).padding(top = ChurSpacing.two),
@@ -448,12 +357,6 @@ private fun ViewerMedia(
     }
 }
 
-/**
- * A photo that a pinch zooms and, while it is zoomed, one finger pans,
- * [ViewerZoom]. The detector is on the page, inside the pager, so it sees a
- * two-finger gesture before the pager does. At 1x one finger is not a pan,
- * and the pager keeps it as a swipe.
- */
 @Composable
 private fun ZoomableStill(
     still: ImageBitmap,
@@ -517,8 +420,6 @@ private fun ZoomableStill(
                 }
             }
             .transformable(transform, canPan = { zoom.value.zoomed })
-            // Read in the layer, so a pinch redraws the photo and composes
-            // nothing.
             .graphicsLayer {
                 val now = zoom.value
                 scaleX = now.scale
@@ -532,33 +433,17 @@ private fun ZoomableStill(
 
 private fun ImageBitmap.size() = Size(width.toFloat(), height.toFloat())
 
-/**
- * How far the photo on screen is zoomed, `DESIGN.md` §13.1: zoom and pan
- * follow platform expectations. A pinch zooms about the fingers, from 1x to
- * [MAX_ZOOM]. A double tap zooms to [DOUBLE_TAP_ZOOM] with the tapped point
- * kept under the finger, and a double tap on a zoomed photo returns it to 1x.
- * While the photo is [zoomed], one finger pans it and the pager does not
- * swipe.
- *
- * [offset] moves the photo from the centre of the viewer after [scale]. The
- * viewer fits the photo and centres it, so a pan stops where an edge of the
- * photo meets the edge of the viewer, and along a side that the photo does
- * not fill, the photo stays centred. `still` is the photo's size in pixels
- * and `viewer` is the viewer's.
- */
 @Immutable
 internal data class ViewerZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
     val zoomed: Boolean get() = scale > 1f
 
     fun transformed(centroid: Offset, zoomChange: Float, pan: Offset, still: Size, viewer: Size): ViewerZoom {
         val next = (scale * zoomChange).coerceIn(1f, MAX_ZOOM)
-        // The point of the photo under the fingers stays under them.
         val focus = centroid - viewer.center
         val moved = (offset - focus) * (next / scale) + focus + pan
         return ViewerZoom(next, moved).normalized(still, viewer)
     }
 
-    /** Clamp again when the viewport or the decoded preview changes. */
     fun normalized(still: Size, viewer: Size): ViewerZoom {
         if (still.width <= 0f || still.height <= 0f || viewer.width <= 0f || viewer.height <= 0f ||
             !scale.isFinite() || !offset.x.isFinite() || !offset.y.isFinite()
@@ -578,17 +463,6 @@ internal data class ViewerZoom(val scale: Float = 1f, val offset: Offset = Offse
 internal const val MAX_ZOOM = 5f
 internal const val DOUBLE_TAP_ZOOM = 2.5f
 
-/**
- * Whether the viewer shows its chrome, `DESIGN.md` §13.1: a tap on the media
- * hides it, and the next tap brings it back.
- *
- * §13.4 names when chrome must not hide by itself. Nothing here hides it on a
- * timer; a player's controls hide after a time of playback with no touch, and
- * the chrome follows them, [follow]. While the route says it is pinned,
- * because the Info sheet, a dialog, a confirmation or an operation is open, it
- * stays shown and a tap leaves it as it is, and the player holds its controls
- * with it. Both hosts keep one, so they follow the same rule.
- */
 @Stable
 class ViewerChrome {
     private var hidden by mutableStateOf(false)
@@ -599,22 +473,10 @@ class ViewerChrome {
         if (!pinned) hidden = !hidden
     }
 
-    /**
-     * A player's own controls showed or hid, as a tap on a video does, or
-     * hid after a time of playback with no touch, [VaultPlayer]. The chrome
-     * goes with them, so one tap shows or hides both, and a pinned chrome
-     * stays.
-     */
     fun follow(visible: Boolean, pinned: Boolean) {
         if (!pinned) hidden = !visible
     }
 
-    /**
-     * How many touches the viewer has had, [touched]. A player's controls,
-     * and the chrome with them, hide after a time of playback with no touch,
-     * and a touch on a chrome control that leaves the chrome as it is, as
-     * Favourite does, starts that time again, [VaultPlayer].
-     */
     var touches by mutableIntStateOf(0)
         private set
 
@@ -623,12 +485,6 @@ class ViewerChrome {
     }
 }
 
-/**
- * The one place a filename, a caption, and a tag reach the screen, shared with native Info.
- *
- * §16.1 of the catalog is the reason it is one place: a caller that fetched
- * this record per row would be defeating the rule the projection exists for.
- */
 @Composable
 fun ViewerDetailContent(
     detail: ObjectDetail,
@@ -681,10 +537,6 @@ fun ViewerDetailContent(
     }
 }
 
-/**
- * The facts line of the detail sheet: the type, the dimensions, the length
- * of a video or a recording in the grid's "1:05" form, and the size.
- */
 internal fun detailFacts(detail: ObjectDetail): String = buildList {
     add(detail.contentType)
     if (detail.width > 0 && detail.height > 0) add("${detail.width} × ${detail.height}")
@@ -692,30 +544,14 @@ internal fun detailFacts(detail: ObjectDetail): String = buildList {
     add(humanSize(detail.plaintextSize))
 }.joinToString("  ·  ")
 
-/**
- * When the item was captured, in the reader's own date and time format.
- *
- * §8.1 of the catalog: a substituted capture time is not a capture time, and
- * the interface declines to present one it does not have. The viewer is a
- * private screen, so the exact time `DESIGN.md` §11.2 keeps off public
- * surfaces is shown here.
- */
 internal fun captureLine(detail: ObjectDetail, format: (Long) -> String = ::formatCaptureDate): String =
     if (detail.captureTimeSubstituted) utilityText("No capture date recorded", "Дата съёмки не указана") else {
         val date = format(detail.captureTimeMs)
         utilityText("Captured $date", "Дата съёмки: $date")
     }
 
-/** A date and time in milliseconds since the epoch, in the device's zone and locale. */
 internal expect fun formatCaptureDate(epochMs: Long): String
 
-/**
- * A size a person reads.
- *
- * It is deliberately coarse: the exact byte count of a private object is a
- * value `DISCREET_MODE.md` §30 would rather not have on a screenshot, and a
- * reader does not need it.
- */
 fun humanSize(bytes: Long): String {
     val units = listOf(utilityText("B", "Б"), utilityText("kB", "кБ"), utilityText("MB", "МБ"),
         utilityText("GB", "ГБ"), utilityText("TB", "ТБ"))

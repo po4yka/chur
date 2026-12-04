@@ -22,7 +22,6 @@ class JpegXlDisplayIosTest {
     fun static_codestream_container_and_oriented_originals_decode_into_owned_upright_pixels() {
         for (name in listOf("still-codestream.jxl", "still-container.jxl", "oriented.jxl")) {
             val image = withFixture(name) { assertNotNull(decodeForDisplay(it, 2048)) }
-            // The native source is cleared and freed before these pixels are read.
             assertEquals(96 to 48, image.width to image.height, name)
             val pixels = IntArray(image.width * image.height)
             image.readPixels(pixels)

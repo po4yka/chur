@@ -38,7 +38,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real application, native vault and platform chrome; run on a synthetic test device. */
 @RunWith(AndroidJUnit4::class)
 class GlassChromeIntegrationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -105,7 +104,6 @@ class GlassChromeIntegrationTest {
         val previousGeneration = (controller.vaultState.value as VaultState.Unlocked).generation
         main {
             assertEquals(AppRoute.Vault, controller.route.value)
-            // A controller caller may replace a session without leaving this route.
             controller.unlock(PASSWORD)
         }
         assertTrue("a fresh JNI session reloads the imported object on the same route", await(60_000) {
@@ -139,7 +137,6 @@ class GlassChromeIntegrationTest {
             val previous = tiles.first { it.config.getOrNull(SemanticsProperties.Selected) == true }
             val next = tiles.first { it.config.getOrNull(SemanticsProperties.Selected) == false }
             replacement = next.id
-            // A → A+B → B keeps the count while all events precede composition.
             assertTrue(next.config[SemanticsActions.OnClick].action?.invoke() == true)
             assertTrue(previous.config[SemanticsActions.OnClick].action?.invoke() == true)
             assertTrue(retainedExport())
@@ -156,7 +153,6 @@ class GlassChromeIntegrationTest {
             val other = nodes().first { "Photo" in it.labels && SemanticsActions.OnLongClick in it.config &&
                 it.config.getOrNull(SemanticsProperties.Selected) == false }
             assertTrue(export.config[SemanticsActions.OnClick].action?.invoke() == true)
-            // The dialog owns input immediately, before its window is rendered.
             assertTrue(other.config[SemanticsActions.OnClick].action?.invoke() == true)
             assertTrue(add.config[SemanticsActions.OnClick].action?.invoke() == true)
         }
@@ -200,8 +196,6 @@ class GlassChromeIntegrationTest {
         val opening = CountDownLatch(1)
         val release = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
-        // Hold an actual source open at the platform boundary, then let the
-        // real PNG/native import complete. No operation state is fabricated.
         val importer = thread(name = "selection-real-import") {
             try {
                 importPhoto {
@@ -332,9 +326,6 @@ class GlassChromeIntegrationTest {
         main { controller.placeObjectsInAlbum(album.albumId, listOf(inside, other)) }
         assertTrue(await { controller.albums.value.any { it.name == name && it.memberCount == 2L } })
         click("Albums")
-        // The real vault retains earlier synthetic albums between device runs.
-        // Find this destination through its visible organizer filter instead
-        // of assuming its lazy row is already in the large-text viewport.
         setSearch("Find album", name)
         click(name)
         assertTrue(await { has("Search album") })
@@ -378,8 +369,6 @@ class GlassChromeIntegrationTest {
         main { assertTrue(activity.moveTaskToBack(true)) }
         assertTrue(await { controller.vaultState.value !is VaultState.Unlocked && controller.route.value != AppRoute.Vault })
         assertSecure()
-        // singleTask resumes this instance through onNewIntent; there is no new
-        // Activity creation for startActivitySync's launch monitor to observe.
         main {
             activity.startActivity(Intent(instrumentation.targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -451,8 +440,6 @@ class GlassChromeIntegrationTest {
     }
 
     private fun assertSelectionPanel() {
-        // Controller completion can precede the Compose frame that releases
-        // input. Wait for the rendered controls, including selection exit.
         assertTrue("the idle selection panel publishes enabled actions", await {
             var ready = false
             main {

@@ -74,18 +74,14 @@ struct SpiritScene::Impl {
     bool ready() const { return failure.empty() && animator && swapChain; }
     void transition(std::string clip) {
         if (clips.find(clip) == clips.end()) clip = "idle_soft";
-        // Snapshot the displayed pose, including an interrupted crossfade.
-        // Re-sampling only the previous requested clip would cause a jump.
         fadeFrom = displayedPose;
         fromOpening = lastOpening;
         current = std::move(clip);
         time = 0.f;
-        // Nothing displayed yet: start on the clip, as Android does, instead of fading in from the bind pose.
         fade = fadeFrom.size() == rest.size() ? 0.f : 1.f;
     }
     ~Impl() {
         if (!engine) return;
-        // ResourceLoader retains texture callbacks; destroy it before the provider.
         resources.reset();
         delete textureProvider;
         if (asset) {
@@ -130,7 +126,6 @@ SpiritScene::SpiritScene(void* metalLayer, const uint8_t* glb, size_t bytes) : i
     s.view->setCamera(s.camera);
     s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
     s.view->setShadowingEnabled(false);
-    // Keep tone mapping enabled for the charcoal material and the transparent stage.
     const float3 ambient{1.f, 1.f, 1.f};
     s.indirect = IndirectLight::Builder().irradiance(1, &ambient).intensity(45000.f).build(*s.engine);
     s.scene->setIndirectLight(s.indirect);
@@ -174,7 +169,6 @@ SpiritScene::SpiritScene(void* metalLayer, const uint8_t* glb, size_t bytes) : i
         const auto transform = transforms.getInstance(entity);
         if (transform && entity != s.asset->getRoot()) s.rest.emplace_back(entity, transforms.getTransform(transform));
         const auto renderable = renderables.getInstance(entity);
-        // Imported bind-pose bounds can miss the animated tail and eye morphs.
         if (renderable) renderables.setCulling(renderable, false);
     }
     s.eyes = {s.asset->getFirstEntityByName("Spirit_Eye_L"), s.asset->getFirstEntityByName("Spirit_Eye_R")};
@@ -194,7 +188,6 @@ SpiritScene::SpiritScene(void* metalLayer, const uint8_t* glb, size_t bytes) : i
         if (!s.tails[i]) { s.failure = "The spirit tail contract does not match."; return; }
     }
     s.scene->addEntities(s.asset->getEntities(), s.asset->getEntityCount());
-    // Animator and morph-name metadata were resolved before releasing GLB source data.
     s.asset->releaseSourceData();
 }
 
@@ -206,7 +199,7 @@ void SpiritScene::resize(uint32_t width, uint32_t height) {
     s.width = width; s.height = height;
     if (!s.ready() || width == 0 || height == 0) return;
     const double aspect = double(width) / height;
-    const double vertical = 1.125 * std::max(1., 1. / aspect); // Preserve square safe bounds in narrow surfaces.
+    const double vertical = 1.125 * std::max(1., 1. / aspect);
     s.camera->setProjection(Camera::Projection::ORTHO, -vertical * aspect, vertical * aspect,
         -vertical, vertical, .1, 10.);
     s.view->setViewport({0, 0, width, height});
@@ -221,8 +214,6 @@ void SpiritScene::update(const std::string& clip, int32_t serial, int32_t motion
     s.reduced = reduced;
     s.lookX = boundedInput(lookX); s.lookY = boundedInput(lookY);
     s.dragX = boundedInput(x); s.dragY = boundedInput(y);
-    // Only a real reducer motion event refreshes the velocity-like input. A
-    // redraw or unrelated recomposition must not revive a stale drag delta.
     if (s.motionSerial != motionSerial) {
         s.motionSerial = motionSerial;
         s.motionInputAge = 0.f;
@@ -253,8 +244,6 @@ bool SpiritScene::render(double deltaSeconds) {
         advanceTail(s.tailSignals, 0.f, 0.f, true);
     }
     auto& transforms = s.engine->getTransformManager();
-    // Restore local transforms so partial animation channels and additive input
-    // never accumulate drift over repeated taps, interruptions, or frame drops.
     for (const auto& entry : s.rest) transforms.setTransform(transforms.getInstance(entry.first), entry.second);
     const auto sample = sampleClip(s.current, s.time, s.reduced);
     const auto index = s.clips.at(sample.name);
@@ -266,8 +255,6 @@ bool SpiritScene::render(double deltaSeconds) {
             transforms.setTransform(instance, blendPose(s.fadeFrom[i], transforms.getTransform(instance), alpha));
         }
     }
-    // Snapshot the blended AUTHORED local pose before any procedural transform.
-    // An interrupted transition must never add yesterday's tail offset twice.
     s.displayedPose.clear();
     for (const auto& entry : s.rest) {
         s.displayedPose.push_back(transforms.getTransform(transforms.getInstance(entry.first)));
@@ -295,11 +282,10 @@ bool SpiritScene::render(double deltaSeconds) {
     s.lastOpening = s.reduced ? targetOpening : s.fromOpening + (targetOpening - s.fromOpening) * smoothStep(s.fade);
     const auto weights = apertureWeights(s.lastOpening);
     auto& renderables = s.engine->getRenderableManager();
-    // Sole eye owner, deliberately AFTER clip mixing and bone updates.
     for (Entity eye : s.eyes) renderables.setMorphWeights(renderables.getInstance(eye), weights.data(), weights.size());
     if (!s.renderer->beginFrame(s.swapChain)) return false;
     s.renderer->render(s.view);
     s.renderer->endFrame();
     return true;
 }
-} // namespace chur
+}

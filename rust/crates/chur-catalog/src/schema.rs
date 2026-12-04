@@ -1,15 +1,3 @@
-//! The physical catalog schema and its migrations.
-//!
-//! `docs/format/CATALOG_SCHEMA_V1.md` §1 lists the logical entities and §18
-//! fixes how a schema version moves: versions are values of the
-//! `catalog_format_version` namespace, they begin at `0x0001`, and they
-//! increase by one with no gap and no branch. This module holds one migration
-//! step per version and applies them in order.
-//!
-//! The DDL carries no user label, which §16.5 asks for: a table or index named
-//! after an album would put a private word in a page an attacker can see the
-//! size of.
-
 use chur_core::{Id, Result, bail, ensure, err, limits::catalog as limits};
 use chur_format::{
     constants::{
@@ -27,13 +15,11 @@ use rusqlite::Connection;
 
 use crate::db::{CatalogDb, as_sqlite_integer, from_sqlite_integer, map_sqlite};
 
-/// One schema step: the version it produces and the statements that produce it.
 #[cfg(test)]
 struct Step {
     version: u16,
 }
 
-/// Every schema step, in ascending version order with no gap.
 #[cfg(test)]
 const STEPS: &[Step] = &[
     Step {
@@ -95,12 +81,6 @@ const STEPS: &[Step] = &[
     },
 ];
 
-/// The v1 schema.
-///
-/// Column widths follow the canonical model rather than SQLite's affinities: an
-/// identifier is a 16-byte `BLOB` and never text, a time is the `u64`
-/// milliseconds of `docs/format/CANONICAL_ENCODING_V1.md` §9 stored as a signed
-/// integer, and every enumerated value is the byte allocated in §15.4.
 const V1_DDL: &str = r#"
 -- §2. Exactly one row. The CHECK is what makes that structural rather than a
 -- convention a later statement can break.
@@ -407,7 +387,6 @@ CREATE VIRTUAL TABLE object_search USING fts5(
 );
 "#;
 
-/// Catalog v2 adds only encrypted synchronization state.
 const V2_DDL: &str = r#"
 CREATE TABLE sync_state (
     only_row                         INTEGER PRIMARY KEY CHECK (only_row = 1),
@@ -514,7 +493,6 @@ CREATE UNIQUE INDEX sync_active_identity_envelope
     ON sync_identity_envelopes (device_id) WHERE active = 1;
 "#;
 
-/// Catalog v3 adds only durable collection-sharing state.
 const V3_DDL: &str = r#"
 CREATE TABLE sharing_collections (
     collection_id         BLOB PRIMARY KEY CHECK (length(collection_id) = 16),
@@ -565,7 +543,6 @@ CREATE INDEX sharing_grants_by_collection
     ON sharing_grants (collection_id, membership_generation, collection_epoch, grant_id);
 "#;
 
-/// Catalog v4 adds only durable collection-operation streams.
 const V4_DDL: &str = r#"
 CREATE TABLE sharing_operation_streams (
     key_selector      BLOB PRIMARY KEY CHECK (length(key_selector) = 16),
@@ -602,21 +579,11 @@ CREATE INDEX sharing_operations_by_participant
     );
 "#;
 
-/// Catalog v5 adds only the durable grant-acceptance freeze.
-///
-/// [`COLLECTION_MEMBERSHIP.md`](../../../docs/sync/COLLECTION_MEMBERSHIP.md) §5
-/// freezes grant acceptance for a collection whose grant identifier arrives
-/// again with different bytes, and a freeze that one reopen forgets protects
-/// nobody. The column is client state about a detected security conflict; it
-/// carries no canonical meaning and never enters an authenticated record.
 const V5_DDL: &str = r#"
 ALTER TABLE sharing_collections
     ADD COLUMN grants_frozen INTEGER NOT NULL DEFAULT 0 CHECK (grants_frozen IN (0, 1));
 "#;
 
-/// Catalog v6 indexes accepted object operations without storing plaintext.
-/// Existing v5 streams stay unindexed until their accepted encrypted records
-/// are decrypted and checked after unlock. New empty streams start ready.
 const V6_DDL: &str = r#"
 ALTER TABLE sharing_operation_streams
     ADD COLUMN object_index_ready INTEGER NOT NULL DEFAULT 0
@@ -651,8 +618,6 @@ CREATE INDEX sharing_object_dirty
     ON sharing_object_projection (key_selector, dirty, object_id);
 "#;
 
-/// Logical album structure and deterministic manual order. Existing members
-/// retain capture-time order until the user rearranges them.
 const V7_DDL: &str = r#"
 ALTER TABLE albums ADD COLUMN parent_album_id BLOB;
 ALTER TABLE albums ADD COLUMN sort_position INTEGER NOT NULL DEFAULT 0;
@@ -683,7 +648,6 @@ CREATE INDEX trash_entries_expiry ON trash_entries(expires_ms, object_id);
 CREATE INDEX trash_entries_recent ON trash_entries(deleted_ms DESC, object_id DESC);
 "#;
 
-/// Private local notes; these tables are never part of media synchronization.
 const V9_DDL: &str = r#"
 CREATE TABLE private_notes (
  note_id BLOB NOT NULL UNIQUE CHECK(length(note_id)=16),
@@ -701,7 +665,6 @@ CREATE VIRTUAL TABLE private_note_search USING fts5(title,body,tokenize='unicode
 INSERT INTO private_note_search(private_note_search,rank) VALUES('secure-delete',1);
 "#;
 
-/// Local derived text and a combined metadata/content FTS index, all SQLCipher pages.
 const V10_DDL: &str = r#"
 CREATE TABLE content_index (
  object_id BLOB PRIMARY KEY REFERENCES objects(object_id) CHECK(length(object_id)=16),
@@ -722,7 +685,6 @@ INSERT INTO object_search(rowid,filename,caption,tag_names,content_body)
  FROM objects o JOIN metadata_revisions m ON m.object_id=o.object_id AND m.active=1 WHERE o.state=1;
 "#;
 
-/// Durable local additions that have not yet entered the signed operation log.
 const V11_DDL: &str = r#"
 CREATE TABLE own_sync_pending_album_memberships (
     album_id BLOB NOT NULL REFERENCES albums(album_id) ON DELETE CASCADE
@@ -737,10 +699,8 @@ INSERT INTO own_sync_pending_album_memberships(album_id, object_id)
     SELECT album_id, object_id FROM album_memberships;
 "#;
 
-/// Explicit body interpretation; all existing notes remain literal text.
 const V12_DDL: &str = "ALTER TABLE private_notes ADD COLUMN format INTEGER NOT NULL DEFAULT 0 CHECK(format IN (0,1));";
 
-/// Note-owned attachments never leave the SQLCipher catalog except explicit exports.
 const V13_DDL: &str = r#"
 CREATE TABLE private_note_attachments (
  note_id BLOB NOT NULL REFERENCES private_notes(note_id) ON DELETE CASCADE CHECK(length(note_id)=16),
@@ -751,7 +711,6 @@ CREATE TABLE private_note_attachments (
  PRIMARY KEY(note_id,attachment_id)
 ) STRICT;
 "#;
-/// Organization and bounded historical snapshots live entirely inside SQLCipher.
 const V14_DDL: &str = r#"
 CREATE TABLE private_note_organization (
  note_id BLOB PRIMARY KEY REFERENCES private_notes(note_id) ON DELETE CASCADE,
@@ -788,7 +747,6 @@ CREATE TABLE private_note_history_files (
  FOREIGN KEY(note_id,blob_id) REFERENCES private_note_history_blobs(note_id,blob_id)
 ) STRICT;
 "#;
-/// Atomically adds organization and historical recovery after descriptor authentication.
 pub fn migrate_v13_to_v14(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V13),
@@ -803,7 +761,6 @@ pub fn migrate_v13_to_v14(db: &mut CatalogDb) -> Result<()> {
  })
 }
 
-/// Adds bounded encrypted attachment storage after the authenticated descriptor transition.
 pub fn migrate_v12_to_v13(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V12),
@@ -817,7 +774,6 @@ pub fn migrate_v12_to_v13(db: &mut CatalogDb) -> Result<()> {
  })
 }
 
-/// Adds the body discriminator after an authenticated v11 transition.
 pub fn migrate_v11_to_v12(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V11),
@@ -832,12 +788,6 @@ pub fn migrate_v11_to_v12(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Retains the existing album snapshot after an authenticated v10 transition.
-///
-/// # Errors
-///
-/// Returns `MigrationRequired` if the catalog is not v10. Database errors roll
-/// back the table, pending additions, and recorded version together.
 pub fn migrate_v10_to_v11(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V10),
@@ -859,7 +809,6 @@ pub fn migrate_v10_to_v11(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Adds encrypted local content search after the authenticated v9 transition.
 pub fn migrate_v9_to_v10(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V9),
@@ -879,8 +828,6 @@ pub fn migrate_v9_to_v10(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Removes obsolete network enrollment state while preserving vault data and device membership.
-/// An authenticated migration is required; old approval payloads are intentionally invalidated.
 pub fn migrate_v14_to_v15(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V14),
@@ -900,7 +847,6 @@ pub fn migrate_v14_to_v15(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Records support for compatible-video streams without rewriting media or catalog rows.
 pub fn migrate_v15_to_v16(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V15),
@@ -928,7 +874,6 @@ CREATE TABLE playback_positions (
 ) STRICT;
 "#;
 
-/// Adds local encrypted resume positions after descriptor authentication.
 pub fn migrate_v16_to_v17(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V16),
@@ -954,7 +899,6 @@ CREATE TABLE trusted_time (
 ) STRICT;
 "#;
 
-/// Adds the persisted trusted-time mark after descriptor authentication.
 pub fn migrate_v17_to_v18(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V17),
@@ -978,8 +922,6 @@ CREATE TABLE sharing_issuer_marks (
 ) STRICT;
 "#;
 
-/// Stores the highest source membership generation accepted so far, starting
-/// from the generations that the stored collection records and grants name.
 pub fn migrate_v18_to_v19(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V18),
@@ -997,11 +939,6 @@ pub fn migrate_v18_to_v19(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Creates the current schema or opens it without performing an implicit migration.
-///
-/// `docs/format/CATALOG_SCHEMA_V1.md` §18 forbids skipping an untested step, so
-/// Existing v1 catalogs return `MigrationRequired`: the authenticated vault
-/// descriptor must enter `MIGRATING` before their pages change.
 pub fn open_at_current_version(db: &mut CatalogDb, now_ms: u64) -> Result<u16> {
     let present = recorded_version(db.connection())?;
     let Some(present) = present else {
@@ -1017,7 +954,6 @@ pub fn open_at_current_version(db: &mut CatalogDb, now_ms: u64) -> Result<u16> {
     Ok(CATALOG_FORMAT_VERSION_V19)
 }
 
-/// The version the database records, or `None` when the schema is absent.
 pub(crate) fn recorded_version(connection: &Connection) -> Result<Option<u16>> {
     let present: i64 = connection
         .query_row(
@@ -1041,13 +977,10 @@ pub(crate) fn recorded_version(connection: &Connection) -> Result<Option<u16>> {
         .map_err(|_| err!(CatalogCorrupt, "the catalog format version is out of range"))
 }
 
-/// Installs the current schema and its single `vault_state` row.
 fn install(db: &mut CatalogDb, now_ms: u64) -> Result<()> {
     install_export_version(db, CATALOG_FORMAT_VERSION_V19, now_ms)
 }
 
-/// Installs the exact known schema declared by a portable catalog export.
-/// Restore performs authenticated migrations only after it verifies these rows.
 pub(crate) fn install_export_version(db: &mut CatalogDb, version: u16, now_ms: u64) -> Result<()> {
     ensure!(
         matches!(
@@ -1137,7 +1070,6 @@ pub(crate) fn install_export_version(db: &mut CatalogDb, version: u16, now_ms: u
     })
 }
 
-/// Adds private local notes after an authenticated v8 descriptor transition.
 pub fn migrate_v8_to_v9(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V8),
@@ -1254,8 +1186,6 @@ pub(crate) fn reset_to_v3(db: &mut CatalogDb) -> Result<()> {
                  UPDATE vault_state SET catalog_format_version = 3 WHERE only_row = 1;",
             )
             .map_err(|error| map_sqlite(error, "the test catalog could not be reset to v3"))?;
-        // The v3 sharing tables come back in their canonical shape, without
-        // anything a later version added.
         transaction
             .execute_batch(V3_DDL)
             .map_err(|error| map_sqlite(error, "the v3 sharing state could not be rebuilt"))?;
@@ -1263,10 +1193,6 @@ pub(crate) fn reset_to_v3(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Applies the only supported migration after the descriptor entered `MIGRATING`.
-///
-/// The version is written in the same transaction as the step's statements, so
-/// a crash leaves the database at the version whose schema is actually present.
 pub(crate) fn migrate_v1_to_v2(db: &mut CatalogDb, vault_id: &Id) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V1),
@@ -1296,8 +1222,6 @@ pub(crate) fn migrate_v1_to_v2(db: &mut CatalogDb, vault_id: &Id) -> Result<()> 
     })
 }
 
-/// Applies the v2-to-v3 sharing-state migration after the descriptor entered
-/// `MIGRATING`.
 pub(crate) fn migrate_v2_to_v3(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V2),
@@ -1326,8 +1250,6 @@ pub(crate) fn migrate_v2_to_v3(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Applies the v3-to-v4 collection-operation migration after the descriptor
-/// entered `MIGRATING`.
 pub(crate) fn migrate_v3_to_v4(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V3),
@@ -1384,8 +1306,6 @@ pub(crate) fn migrate_v4_to_v5(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Adds the protected object-operation index. Old accepted streams are
-/// backfilled after unlock, when their collection keys are available.
 pub(crate) fn migrate_v5_to_v6(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V5),
@@ -1414,7 +1334,6 @@ pub(crate) fn migrate_v5_to_v6(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Adds album hierarchy and ordering under the authenticated migration gate.
 pub(crate) fn migrate_v6_to_v7(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V6),
@@ -1442,7 +1361,6 @@ pub(crate) fn migrate_v6_to_v7(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Adds the recoverable trash under the authenticated migration gate.
 pub(crate) fn migrate_v7_to_v8(db: &mut CatalogDb) -> Result<()> {
     ensure!(
         recorded_version(db.connection())? == Some(CATALOG_FORMAT_VERSION_V7),
@@ -1533,8 +1451,6 @@ fn backfill_object_envelope_epochs(
     Ok(())
 }
 
-/// The catalog generation, which every query page reports so a caller can tell
-/// that its cursor crossed a write.
 pub fn generation(db: &CatalogDb) -> Result<u64> {
     let value: i64 = db
         .connection()
@@ -1547,8 +1463,6 @@ pub fn generation(db: &CatalogDb) -> Result<u64> {
     from_sqlite_integer(value, "the catalog generation is negative")
 }
 
-/// Advances the catalog generation inside a transaction that already changed a
-/// row a query page can return.
 pub fn bump_generation(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
     transaction
         .execute(
@@ -1559,7 +1473,6 @@ pub fn bump_generation(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Rejects a page `limit` outside the bounds of §16.2.
 pub fn check_query_limit(limit: u32) -> Result<u32> {
     if limit == 0 {
         return Ok(limits::QUERY_LIMIT_DEFAULT);
@@ -2163,8 +2076,6 @@ mod tests {
             recorded_version(db.connection()).expect("version"),
             Some(CATALOG_FORMAT_VERSION_V5)
         );
-        // The freeze defaults to unfrozen and rejects anything else, so a
-        // collection cannot enter the state by accident.
         let outcome = db.connection().execute(
             "INSERT INTO sharing_collections (
                  collection_id, source_vault_id, initial_epoch,
@@ -2445,8 +2356,6 @@ mod tests {
                 [],
             )
             .expect("index a row");
-        // remove_diacritics 2 folds the umlaut, and the prefix index answers a
-        // two-character as-you-type query.
         for query in ["arger", "ar*", "holiday", "caption"] {
             let hits: i64 = db
                 .connection()

@@ -1,5 +1,3 @@
-//! Client behavior when an untrusted relay rewrites or withholds protocol state.
-
 #![allow(clippy::expect_used, clippy::panic)]
 
 use chur_core::{ChurStatus, Id};
@@ -91,9 +89,6 @@ fn replay_omission_key_substitution_rollback_and_equivocation_fail_closed() {
             .expect("checkpoint"),
         CheckpointOutcome::Raised
     );
-    // Building toward the floor is progress, not rollback: the floor still
-    // refuses to be lowered, and a contradicting branch at its own sequence is
-    // still fork evidence, which the rest of this test asserts.
     assert_eq!(
         rollback
             .accept(&first, &membership)
@@ -135,18 +130,6 @@ fn replay_omission_key_substitution_rollback_and_equivocation_fail_closed() {
     assert_ne!(evidence.accepted_record(), evidence.conflicting_record());
 }
 
-/// A peer checkpoint must not stop the chain it names.
-///
-/// `ROLLBACK_PROTECTION.md` §6 has a device issue a checkpoint at the end of
-/// every sync session, so a floor above the local accepted head is the ordinary
-/// case rather than an attack, and §7 has a restored device set its floor before
-/// it accepts any operation at all. The receive path offers one operation per
-/// call, so a floor that refused everything below it left the author's chain
-/// stopped for good, durably, and reported only as `pending`.
-///
-/// The second half is the property the floor exists for, and it still holds: a
-/// different branch at the floor's own sequence is fork evidence even while the
-/// history below it is incomplete.
 #[test]
 fn a_peer_checkpoint_floor_admits_the_chain_one_operation_at_a_time() {
     let owner_key = DeviceSigningKey::from_seed([5; 32]);

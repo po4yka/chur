@@ -17,9 +17,7 @@ internal actual fun rememberSensitiveCopy(): (label: String, text: String) -> Un
     }
 }
 
-/** A plain-text clip that carries the sensitive flag, which API 33 reads and earlier OEM previews honor. */
 fun sensitiveClipData(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
-    // ClipDescription.EXTRA_IS_SENSITIVE is API 33; the key is the same string before it.
     description.extras = PersistableBundle().apply { putBoolean(EXTRA_IS_SENSITIVE, true) }
 }
 

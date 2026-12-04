@@ -20,7 +20,6 @@ inline float smoothStep(float x) {
     x = std::clamp(x, 0.f, 1.f);
     return x * x * (3.f - 2.f * x);
 }
-// Targets encode absolute aperture shapes; the full-open basis has no target.
 inline std::array<float, 11> apertureWeights(float opening) {
     std::array<float, 11> weights{};
     opening = std::isfinite(opening) ? std::clamp(opening, 0.f, 1.f) : 1.f;
@@ -59,7 +58,6 @@ inline float blinkOpening(float seconds, float start, float closedFrom, float cl
     if (seconds <= closedUntil) return 0.f;
     return smoothStep((seconds - closedUntil) / (end - closedUntil));
 }
-// Fixed authored lengths, as in Kotlin SpiritEyes; exported clip lengths may round differently.
 inline float clipDuration(const std::string& clip) {
     if (clip == "idle_soft") return 4.f;
     if (clip == "notice") return .6f;
@@ -85,4 +83,4 @@ inline float eyeOpening(const std::string& clip, float clipTime) {
     else if (clip == "wake") opening = u;
     return std::clamp(opening, 0.f, 1.f);
 }
-} // namespace chur
+}

@@ -51,7 +51,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public fictional catalog through production VaultShell; no real private album names. */
 @RunWith(AndroidJUnit4::class)
 class AlbumNavigationPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -114,7 +113,6 @@ class AlbumNavigationPresentationTest {
             f.assertFullText(f.ancestorTag(f.child), f.child.name)
             f.clickTag(f.ancestorTag(f.child))
             assertTrue(f.await { f.currentId() == f.child.id })
-            // The leaf has the same name as its parent; the tag identifies the actual child.
             assertEquals(f.child.name, f.leaf.name)
             f.clickTag(f.childTag(f.leaf))
             assertTrue(f.await { f.currentId() == f.leaf.id })

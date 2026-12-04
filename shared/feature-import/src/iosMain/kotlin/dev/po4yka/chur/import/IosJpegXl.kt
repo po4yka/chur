@@ -22,7 +22,6 @@ import platform.CoreGraphics.kCGColorSpaceSRGB
 import platform.UIKit.UIImage
 import platform.posix.pread
 
-/** Read a bounded prefix without changing the descriptor's shared file position. */
 internal fun jpegXlSignature(descriptor: Int): Boolean {
     val prefix = ByteArray(12)
     return try {
@@ -37,7 +36,6 @@ internal inline fun <T> withJpegXl(descriptor: Int, block: (JpegXlDecoder) -> T)
     try { block(decoder) } finally { decoder.close() }
 } catch (_: Exception) { null }
 
-/** UIImage owns a copy of the decoded pixels; it never retains a frame's native allocation. */
 internal fun jpegXlImage(frame: JpegXlFrame): UIImage? {
     val data = CFDataCreate(null, frame.pixels.pointer.reinterpret(), frame.pixels.capacityBytes.toLong()) ?: return null
     val provider = try { CGDataProviderCreateWithCFData(data) } finally { CFRelease(data) } ?: return null

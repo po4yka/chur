@@ -36,7 +36,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real JNI, framework image decoding, and Media3 decoding of a range in one encrypted original. */
 @RunWith(AndroidJUnit4::class)
 class LivePhotoAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -200,7 +199,6 @@ class LivePhotoAndroidTest {
                 }
             })
             vault.lock(LockReason.USER)
-            // Generation invalidation must refuse further reads from an already prepared source.
             try { vault.leaseReader(objectId); fail("locked vault granted a resource reader") } catch (_: dev.po4yka.chur.ffi.ChurFailure) { }
         } finally { instrumentation.runOnMainSync { view?.disposeComposition(); activity.finish() } }
     }

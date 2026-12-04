@@ -1,5 +1,3 @@
-//! Bounded validation of the immutable Original defined by LIVE_PHOTO_BUNDLE_V1.
-
 use chur_catalog::model::is_media_type;
 use chur_core::{Error, Result, ensure, err};
 use chur_crypto::sha256::ResourceSha256;
@@ -15,8 +13,6 @@ struct Resource {
     digest: [u8; 32],
 }
 
-/// Non-bundle errors are deferred until the final MIME is known. Once the
-/// bundle magic is present, malformed data and limits stop the source stream.
 pub(crate) struct Validator {
     header: Zeroizing<Vec<u8>>,
     header_length: usize,
@@ -97,9 +93,6 @@ impl Validator {
                     InvalidInput,
                     "the Live Photo header length is invalid"
                 );
-                // The full header is reserved in a new buffer and the fixed
-                // part is moved over, so the old buffer is wiped on drop
-                // rather than released by a regrowth.
                 let mut grown = Zeroizing::new(Vec::with_capacity(self.header_length));
                 grown.extend_from_slice(&self.header);
                 self.header = grown;
@@ -266,8 +259,6 @@ mod tests {
 
     #[test]
     fn the_header_buffer_is_reserved_once_at_its_declared_length() {
-        // A regrowth would release the smaller buffer without a wipe, so the
-        // declared length is reserved as soon as the fixed part is read.
         let mut fixed = b"CHURLIVE".to_vec();
         fixed.extend_from_slice(&1u16.to_be_bytes());
         fixed.extend_from_slice(&2u16.to_be_bytes());

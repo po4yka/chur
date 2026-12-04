@@ -2,7 +2,6 @@ package dev.po4yka.chur.imports
 
 import java.io.ByteArrayOutputStream
 
-/** Clear encoder/IPC bytes, including arrays replaced when the stream grows. */
 internal class ClearingByteArrayOutputStream : ByteArrayOutputStream() {
     override fun write(value: Int) {
         val previous = buf

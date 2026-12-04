@@ -32,7 +32,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Real controller, JNI, SQLCipher, and archive files. Credentials and content are public fixtures. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SelectiveArchiveControllerHostTest {
     @Test
@@ -60,7 +59,6 @@ class SelectiveArchiveControllerHostTest {
         assertContentEquals("CHURBAK1".encodeToByteArray(), archive.file.inputStream().use { it.readNBytes(8) })
         assertEquals(listOf("publishChecked", "close"), archive.events)
 
-        // The public standalone-restore entry must close the source identity first.
         controller.restoreArchiveAsSeparateVault()
         withTimeout(TIMEOUT) { controller.route.first { it == AppRoute.RestoreBackup } }
         assertTrue(controller.vault.state.value is VaultState.Locked)
@@ -86,9 +84,6 @@ class SelectiveArchiveControllerHostTest {
 
     @Test
     fun a_restore_under_an_installed_password_says_the_creation_sentence() = scenario {
-        // An archive sealed under the vault's own password is refused by the
-        // core as a collision (`DECOY_VAULT.md` §5). The refusal must read as a
-        // refused creation, not as the sync conflict copy of `CONFLICT`.
         ArchiveTransferOwner(controller, generation).export(request, ArchiveCredential(SOURCE_PASSWORD), ExportTarget.SHARE)
         val archive = sink.closedOutput()
         withTimeout(TIMEOUT) { controller.notice.first { it?.text?.startsWith("Encrypted archive ready.") == true } }
@@ -111,8 +106,6 @@ class SelectiveArchiveControllerHostTest {
         val notice = withTimeout(TIMEOUT) { controller.notice.first { it != null } }!!
         assertEquals(64L, output.creation.capacity)
         assertEquals(listOf(ExportTarget.SHARE), sink.capacityRequests)
-        // The supplied regular file has no OS quota: only the native writer
-        // can enforce this capacity rather than merely passing it to the adapter.
         assertTrue(output.lengthOnDiscard in 0L..64L)
         assertEquals(listOf("discard", "close"), output.events)
         assertFalse(output.file.exists())
@@ -164,7 +157,6 @@ class SelectiveArchiveControllerHostTest {
         yield()
         assertTrue(entered)
         controller.background()
-        // No staging completion or late callback is needed to erase the secret.
         assertCleared(credential)
         assertTrue(staging.isCancelled)
         controller.onBackground()

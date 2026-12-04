@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Private storage stays outside platform backup. INTERNET and ACCESS_LOCAL_NETWORK
-     are used only for explicit foreground P2P sessions and local device control.
-     No account, cloud storage, remote service, or background sync exists. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.CAMERA" />

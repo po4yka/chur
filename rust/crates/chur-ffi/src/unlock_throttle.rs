@@ -1,28 +1,3 @@
-//! The local delay after failed password unlocks, `PASSWORD_PROFILE.md` §11.
-//!
-//! Argon2id is the defence against an offline attack. This delay only slows
-//! casual guesses on the device, so it is small and it never wipes anything.
-//! It applies to the password factor alone: a recovery phrase and a device
-//! unlock are never delayed, so recovery is never refused.
-//!
-//! One record counts the failures of the whole application. It lives in the
-//! storage root, beside `registry/` and `vaults/` and inside neither, so it
-//! is not part of any vault, it is not in a backup, and it is the same file
-//! whichever identity the next credential opens. `unlock_with_password` tries
-//! every identity in one call, so a failure is a failure of every identity,
-//! and a success of any identity resets the count. `DECOY_VAULT.md` §10
-//! forbids a count that differs with the existence of a real vault.
-//!
-//! An attempt is counted before the key derivation starts, durably, and the
-//! success clears it. A process killed during the derivation therefore keeps
-//! the failure, and a record that cannot be written refuses the attempt.
-//!
-//! The record keeps the end of the delay on the boot clock, which a wall-clock
-//! change does not move, and the identifier of the boot. After a reboot the
-//! full delay of the current count runs again, measured from the boot, so a
-//! reboot gains nothing and a user waits at most one delay. A lock file
-//! serializes every runtime and process that reads or writes the record.
-
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,7 +5,6 @@ use std::path::{Path, PathBuf};
 use chur_catalog::paths::VaultRoot;
 use chur_core::{ChurStatus, Error, Result};
 
-/// The attempts that carry no delay.
 pub(crate) const FREE_ATTEMPTS: u32 = 5;
 
 const FILE_NAME: &str = "unlock-attempts";
@@ -39,17 +13,13 @@ const LOCK_NAME: &str = "unlock-attempts.lock";
 const RECORD_VERSION: u8 = 2;
 const RECORD_LENGTH: usize = 30;
 
-/// The boot clock and the boot it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Clocks {
-    /// Milliseconds since boot, including time asleep.
     pub(crate) boot_ms: u64,
-    /// The platform's identifier of this boot, when it can be read.
     pub(crate) boot_id: Option<[u8; 16]>,
 }
 
 impl Clocks {
-    /// Reads the boot clock and the boot identifier now.
     pub(crate) fn now() -> Self {
         Self {
             boot_ms: boot_ms(),
@@ -58,8 +28,6 @@ impl Clocks {
     }
 }
 
-/// The failures since the last success, and where on the boot clock of which
-/// boot the delay they cause ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Record {
     failures: u32,
@@ -67,11 +35,6 @@ pub(crate) struct Record {
     boot_id: Option<[u8; 16]>,
 }
 
-/// The delay after `failures` consecutive failures.
-///
-/// Five attempts are free, then 30 seconds, 1 minute, 5 minutes, and 15
-/// minutes for every later failure. The cap keeps the delay a nuisance and
-/// never a denial.
 #[must_use]
 pub(crate) const fn delay_ms(failures: u32) -> u64 {
     match failures {
@@ -84,11 +47,6 @@ pub(crate) const fn delay_ms(failures: u32) -> u64 {
 }
 
 impl Record {
-    /// Whether the record belongs to an earlier boot.
-    ///
-    /// Two known boot identifiers decide. Without them, a boot clock below
-    /// the time of the last failure shows a reboot; a reboot that this cannot
-    /// see leaves a wait of at most one delay on the boot clock.
     fn rebooted(&self, now: Clocks) -> bool {
         match (self.boot_id, now.boot_id) {
             (Some(stored), Some(current)) => stored != current,
@@ -96,10 +54,6 @@ impl Record {
         }
     }
 
-    /// The same record, expressed against the current boot.
-    ///
-    /// After a reboot, the full delay of the current count runs again from
-    /// the boot.
     #[must_use]
     fn rebased(&self, now: Clocks) -> Self {
         if !self.rebooted(now) {
@@ -115,7 +69,6 @@ impl Record {
         }
     }
 
-    /// The milliseconds before the next password attempt is accepted.
     #[must_use]
     pub(crate) fn remaining_ms(&self, now: Clocks) -> u64 {
         self.rebased(now)
@@ -124,7 +77,6 @@ impl Record {
             .min(delay_ms(self.failures))
     }
 
-    /// The record after one more failure at `now`.
     #[must_use]
     fn failed(&self, now: Clocks) -> Self {
         let failures = self.failures.saturating_add(1);
@@ -135,7 +87,6 @@ impl Record {
         }
     }
 
-    /// The record that stands for a damaged one: the first delayed failure.
     #[must_use]
     fn damaged(now: Clocks) -> Self {
         Self {
@@ -181,14 +132,6 @@ impl Record {
     }
 }
 
-/// Runs one unlock under the delay.
-///
-/// A password attempt is refused while the delay runs. Otherwise one failure
-/// is recorded durably before `unlock` derives anything; if that record
-/// cannot be written, the attempt is refused with `IO_FAILURE`. Any success
-/// resets the count, whichever identity and factor it opened. A password
-/// attempt that fails before any derivation gives its count back; every
-/// attempt that derived keeps it.
 pub(crate) fn guarded<T>(
     root: &VaultRoot,
     password: bool,
@@ -219,8 +162,6 @@ pub(crate) fn guarded<T>(
     let outcome = RecordLock::acquire(root).and_then(|_lock| match (&result, before) {
         (Ok(_), _) => reset(root),
         (Err(error), Some((previous, counted))) if untested(error.status()) => {
-            // The password was not tested, so the attempt is not a failure.
-            // A concurrent attempt that counted after this one keeps its own.
             let now = clocks();
             if load(root, now).0 == counted {
                 store(root, &previous)
@@ -230,18 +171,10 @@ pub(crate) fn guarded<T>(
         }
         (Err(_), _) => Ok(()),
     });
-    // The unlock result is what the host must see. A reset that fails leaves
-    // a count the next success clears.
     let _ = outcome;
     result
 }
 
-/// Whether an unlock error comes before any key derivation.
-///
-/// `unlock_with_password` refuses an unusable password and a device that
-/// cannot allocate the Argon2id memory before the first candidate. Every
-/// other error, `CONFLICT` for an identity open elsewhere included, comes
-/// after the candidates were derived, so the attempt keeps its count.
 const fn untested(status: ChurStatus) -> bool {
     matches!(
         status,
@@ -249,8 +182,6 @@ const fn untested(status: ChurStatus) -> bool {
     )
 }
 
-/// An exclusive lock on a sibling file of the record, held while one caller
-/// reads and writes the record. It is released when the value drops.
 struct RecordLock(File);
 
 impl RecordLock {
@@ -274,7 +205,6 @@ impl Drop for RecordLock {
     }
 }
 
-/// Forgets every failure.
 fn reset(root: &VaultRoot) -> Result<()> {
     match std::fs::remove_file(path(root)) {
         Ok(()) => Ok(()),
@@ -290,10 +220,6 @@ fn path(root: &VaultRoot) -> PathBuf {
     root.base().join(FILE_NAME)
 }
 
-/// Reads the record, and whether it was damaged. An absent record is no
-/// failure. A record that cannot be read or parsed counts as the first delayed
-/// failure at `now`, so damage to the file neither removes the delay nor
-/// extends it.
 fn load(root: &VaultRoot, now: Clocks) -> (Record, bool) {
     match std::fs::read(path(root)) {
         Ok(bytes) => {
@@ -304,8 +230,6 @@ fn load(root: &VaultRoot, now: Clocks) -> (Record, bool) {
     }
 }
 
-/// Writes the record to a temporary file, syncs it, and renames it, so a
-/// power loss leaves the old record or the new one.
 fn store(root: &VaultRoot, record: &Record) -> Result<()> {
     let base = root.base();
     std::fs::create_dir_all(base).map_err(|_| io_failure())?;
@@ -328,10 +252,6 @@ fn io_failure() -> Error {
     )
 }
 
-/// Milliseconds since boot, including time asleep.
-///
-/// Linux and Android name this clock `CLOCK_BOOTTIME`. On Apple platforms
-/// `CLOCK_MONOTONIC` already counts time asleep.
 #[cfg(unix)]
 fn boot_ms() -> u64 {
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -356,15 +276,11 @@ fn boot_ms() -> u64 {
         .saturating_add(nanos / 1_000_000)
 }
 
-/// Without a boot clock, the wall clock is the only clock.
 #[cfg(not(unix))]
 fn boot_ms() -> u64 {
     crate::api::now_ms()
 }
 
-/// The boot identifier: `/proc/sys/kernel/random/boot_id` on Linux and
-/// Android, `kern.bootsessionuuid` on Apple platforms. Both are UUID text,
-/// and a value that does not parse is no identifier.
 fn boot_id() -> Option<[u8; 16]> {
     parse_uuid(boot_id_text()?.trim())
 }
@@ -459,7 +375,6 @@ mod tests {
         }
     }
 
-    /// Writes a record of `failures` failures, the last one at `now`.
     fn set(root: &VaultRoot, failures: u32, now: Clocks) {
         let record = Record {
             failures: failures - 1,
@@ -495,7 +410,6 @@ mod tests {
         fail(&root, 4, at(50_000, BOOT_A));
         open(&root, at(50_000, BOOT_A)).unwrap();
         fail(&root, 5, at(50_000, BOOT_A));
-        // A new process reads the same file.
         assert_eq!(
             open(&root, at(60_000, BOOT_A)).unwrap_err().status(),
             ChurStatus::UnlockDelayed
@@ -511,11 +425,9 @@ mod tests {
         let root = root();
         let now = at(50_000, BOOT_A);
         fail(&root, 2, now);
-        // The derivation sees the count already raised: a kill here keeps it.
         let seen = guarded(&root, true, || now, || Ok(failures(&root))).unwrap();
         assert_eq!(seen, 3);
         assert!(!path(&root).exists());
-        // A non-credential failure gives the count back.
         fail(&root, 2, now);
         let memory = guarded(
             &root,
@@ -528,7 +440,6 @@ mod tests {
             ChurStatus::KdfMemoryUnavailable
         );
         assert_eq!(failures(&root), 2);
-        // A record that cannot be written refuses without deriving.
         std::fs::create_dir(root.base().join(TEMPORARY_NAME)).unwrap();
         let mut derived = false;
         let refused = guarded(
@@ -558,19 +469,15 @@ mod tests {
     fn a_reboot_restarts_the_full_delay_from_the_boot() {
         let root = root();
         set(&root, 9, at(5_000_000, BOOT_A));
-        // A reboot with a short uptime: the full 15 minutes run from boot.
         assert_eq!(
             open(&root, at(20_000, BOOT_B)).unwrap_err().status(),
             ChurStatus::UnlockDelayed
         );
         assert!(open(&root, at(899_999, BOOT_B)).is_err());
         open(&root, at(900_000, BOOT_B)).unwrap();
-        // A reboot whose uptime already passed the stored value is still a
-        // reboot, found by the boot identifier.
         set(&root, 9, at(100_000, BOOT_B));
         assert!(open(&root, at(500_000, BOOT_A)).is_err());
         open(&root, at(900_000, BOOT_A)).unwrap();
-        // Without identifiers, a boot clock below the failure shows a reboot.
         set(&root, 9, at(5_000_000, None));
         assert!(open(&root, at(1_000, None)).is_err());
         open(&root, at(900_000, None)).unwrap();
@@ -639,23 +546,18 @@ mod tests {
                 );
             }
             let before = std::fs::read(path(&root)).unwrap();
-            // The delay refuses every password before any derivation, the
-            // valid ones of either identity included.
             for refused in [REAL, DECOY] {
                 assert_eq!(
                     attempt(&root, refused, start).unwrap_err().status(),
                     ChurStatus::UnlockDelayed
                 );
             }
-            // The recovery factor is never delayed, and its success resets.
             guarded(&root, false, || start, || Ok(())).unwrap();
             assert!(!path(&root).exists());
             store(&root, &Record::decode(&before).unwrap()).unwrap();
             attempt(&root, password, at(80_000, BOOT_A)).unwrap();
             after.push((before, path(&root).exists()));
         }
-        // The same failures leave the same bytes, and either success leaves
-        // no record: nothing records which identity opened.
         assert_eq!(after[0], after[1]);
         assert!(!after[0].1);
         std::fs::remove_dir_all(root.base()).unwrap();
@@ -672,7 +574,6 @@ mod tests {
             .unwrap()
             .lock()
             .unwrap();
-        // The second identity stays open, so its descriptor is held.
         let mut open = chur_catalog::vault::create(&root, DECOY, 1)
             .unwrap()
             .activate()

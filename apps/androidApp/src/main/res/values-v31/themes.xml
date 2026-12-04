@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- A neutral launch surface cannot expose the private presentation. -->
     <style name="Theme.Chur" parent="Theme.Chur.Base">
         <item name="android:windowSplashScreenBackground">@color/canvas</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_public_splash</item>

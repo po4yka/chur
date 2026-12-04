@@ -1,5 +1,3 @@
-//! Rebuilding sync key routing from retained collection envelopes.
-
 #![allow(clippy::expect_used)]
 
 use chur_catalog::db::{CatalogKey, CatalogLocation};

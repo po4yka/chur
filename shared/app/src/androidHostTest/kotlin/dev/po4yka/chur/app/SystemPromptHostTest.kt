@@ -25,29 +25,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The system prompts that hold the background lock off, against a real
- * controller and vault.
- *
- * A prompt only makes the scene resign active or the activity pause, so the
- * application entering the background during one means the user left, and
- * the vault locks at once, `DESIGN.md` §14.4, `IOS.md` §21.2 and `ANDROID.md`
- * §19.3. A prompt that answers after its session ended must not end a prompt
- * of the next one. The owner check here is the Local Authentication sheet of
- * the iOS host.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SystemPromptHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-prompt-${System.nanoTime()}")
     private lateinit var controller: ChurController
 
-    /** Completes when the owner check is up. */
     private val asked = CompletableDeferred<Unit>()
 
-    /** What the sheet answers, when the test says so. */
     private val answer = CompletableDeferred<OwnerCheck>()
 
-    /** A Keychain that holds no slot and whose owner check waits for [answer]. */
     private val keychain = object : AppleDeviceUnlock {
         override val available = true
 
@@ -98,16 +84,12 @@ class SystemPromptHostTest {
     fun leaving_the_app_during_the_owner_check_locks_at_once(): Unit = runBlocking {
         askOwner()
 
-        // The sheet makes the scene resign active: the prompt keeps the vault
-        // open while the user answers it.
         controller.background()
         assertIs<VaultState.Unlocked>(controller.vaultState.value)
 
-        // The scene enters the background, so the user left.
         controller.enteredBackground()
         withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
 
-        // An answer after that shows no phrase.
         answer.complete(OwnerCheck.CONFIRMED)
         assertEquals(null, controller.recoveryPhrase.value)
     }
@@ -121,8 +103,6 @@ class SystemPromptHostTest {
         controller.unlock(PASSWORD)
         withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
 
-        // A prompt of the new session is up when the old owner check answers.
-        // The old answer must not end it, so the vault stays open under it.
         val alert = controller.beginPrompt()
         answer.complete(OwnerCheck.CANCELLED)
         controller.background()
@@ -131,7 +111,6 @@ class SystemPromptHostTest {
             "the old session's answer ended the new session's prompt",
         )
 
-        // The new prompt's own answer ends it, and the next leave locks.
         assertTrue(controller.endPrompt(alert))
         controller.background()
         withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
@@ -189,7 +168,6 @@ class SystemPromptHostTest {
         withTimeout(10_000) { peer.status.first { !it.busy && it.failure == ChurStatus.NETWORK_FAILURE } }
         assertEquals(invitation, controller.peerInvitation.value.text)
 
-        // A real background transition while the next permission alert is up revokes the retry.
         controller.connectToPeer()
         withTimeout(10_000) { attempts.receive() }
         controller.background()
@@ -200,10 +178,6 @@ class SystemPromptHostTest {
         assertNull(withTimeoutOrNull(250) { attempts.receive() })
     }
 
-    /**
-     * Asks for a phrase until the owner check is up. A request made while the
-     * creation's own request still ends is ignored.
-     */
     private suspend fun askOwner() {
         withTimeout(10_000) {
             while (!asked.isCompleted) {

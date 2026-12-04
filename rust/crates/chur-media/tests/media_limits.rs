@@ -1,4 +1,3 @@
-//! The video bounds apply to the long and short edge after rotation.
 use chur_format::constants::MediaClass;
 use chur_media::import::CanonicalMedia;
 

@@ -1,5 +1,3 @@
-//! Local resume positions in the encrypted catalog; never a sync or preference record.
-
 use chur_core::{Id, Result, ensure};
 use chur_format::constants::{MediaClass, ObjectState, StreamKind};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -7,7 +5,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::db::{CatalogDb, as_sqlite_integer, from_sqlite_integer, map_sqlite};
 use crate::schema::bump_generation;
 
-/// The existing four-hour video bound, in milliseconds.
 pub const MAX_DURATION_MS: u64 = 14_400_000;
 
 fn source(connection: &Connection, object: &Id) -> Result<(i64, i64, i64)> {
@@ -27,7 +24,6 @@ fn source(connection: &Connection, object: &Id) -> Result<(i64, i64, i64)> {
     Ok(result)
 }
 
-/// Returns zero for an absent or stale position. The original's revision owns the position.
 pub fn get(db: &CatalogDb, object: &Id) -> Result<u64> {
     let (generation, revision, duration) = source(db.connection(), object)?;
     let value = db
@@ -46,7 +42,6 @@ pub fn get(db: &CatalogDb, object: &Id) -> Result<u64> {
     })
 }
 
-/// Validates one observation and writes it atomically. Native duration rounding need not match exactly.
 pub fn put(db: &mut CatalogDb, object: &Id, position_ms: u64, duration_ms: u64) -> Result<()> {
     ensure!(
         duration_ms > 0 && duration_ms <= MAX_DURATION_MS && position_ms <= duration_ms,

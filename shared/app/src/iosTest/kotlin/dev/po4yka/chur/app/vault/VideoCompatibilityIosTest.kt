@@ -44,8 +44,6 @@ class VideoCompatibilityIosTest {
             val source = originalSource(session)
             val encoded = IosVideoCompatibilityEncoder().encode(source, { false }, {})
             try {
-                // Public procedural fixtures only: retain the actual native
-                // output beside the acceptance report for independent probing.
                 if (getenv("CHUR_IOS_CAPTURE_COMPATIBLE_FIXTURES")?.toKString() == "1") {
                     val reports = assertNotNull(getenv("CHUR_VIDEO_ACCEPTANCE_REPORTS")?.toKString())
                     assertTrue(NSFileManager.defaultManager.createDirectoryAtPath(reports, true, null, null))
@@ -99,8 +97,6 @@ class VideoCompatibilityIosTest {
                     assertNull(native.loader.problem.value)
                 } finally { native.close() }
             } finally { encoded.bytes.fill(0) }
-            // The default native export still opens ORIGINAL, even after the
-            // encrypted compatible view stream has been stored and played.
             session.verifyExportAndLock(originalSha256)
         }
     }

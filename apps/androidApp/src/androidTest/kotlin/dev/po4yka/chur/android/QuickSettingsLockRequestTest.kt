@@ -29,7 +29,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real SystemUI acceptance with accessible button lookup, real touches, and no injected callback results. */
 @RunWith(AndroidJUnit4::class)
 class QuickSettingsLockRequestTest {
     @Test
@@ -113,7 +112,6 @@ class QuickSettingsLockRequestTest {
         assertEquals("One system request must deliver one result", 1, callbacks.get())
     }
 
-    /** SDKs use different titles and decline labels for the same real SystemUI request. */
     private fun clickSystemPromptButton(label: String, resultReady: CountDownLatch? = null, result: AtomicReference<String>? = null): String {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val deadline = SystemClock.uptimeMillis() + 15_000
@@ -132,10 +130,9 @@ class QuickSettingsLockRequestTest {
             }.distinct().take(24).joinToString("; ")
             if (isOwnTilePrompt(systemNodes)) {
                 if (!idle) {
-                    // Accessible controls can arrive before the dialog's entrance animation ends.
                     automation.waitForIdle(500, 5_000)
                     idle = true
-                    continue // Use new nodes and screen coordinates after the transition.
+                    continue
                 }
                 val labels = if (label == "Don't add tile") DECLINE_LABELS else setOf(label)
                 val text = systemNodes.firstOrNull { it.text?.toString() in labels }
@@ -172,7 +169,6 @@ class QuickSettingsLockRequestTest {
         error("The real SystemUI prompt did not expose an enabled '$label' button; $diagnostic")
     }
 
-    /** Framework SystemUI buttons can accept ACTION_CLICK without invoking their listener. */
     private fun touchSystemButton(node: AccessibilityNodeInfo) {
         val bounds = Rect().also(node::getBoundsInScreen)
         assertTrue("The SystemUI button must have visible bounds", !bounds.isEmpty)
@@ -187,7 +183,6 @@ class QuickSettingsLockRequestTest {
         }
     }
 
-    /** A failed run can leave this system-owned dialog alive after its activity finishes. */
     private fun dismissPendingTilePrompt() {
         fun showing(): Boolean {
             val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return false
@@ -212,7 +207,6 @@ class QuickSettingsLockRequestTest {
             nodes.any { it.text?.toString() in DECLINE_LABELS }
     }
 
-    /** Compose virtual nodes are exposed by child traversal, not always by framework text search. */
     private fun accessibilityTree(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         fun visit(node: AccessibilityNodeInfo, depth: Int) {
@@ -232,8 +226,6 @@ class QuickSettingsLockRequestTest {
     private fun awaitTilePresence(component: ComponentName, expected: Boolean) {
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (SystemClock.uptimeMillis() < deadline) {
-            // The added callback can precede QSTileHost's settings observer.
-            // Its runtime inventory decides whether the next request is "already added".
             if (tilePresent(component) == expected && runtimeTilePresent(component) == expected) return
             SystemClock.sleep(50)
         }

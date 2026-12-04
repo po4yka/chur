@@ -5,7 +5,6 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Public descriptors never expose a source URI or a filesystem path. */
 @Serializable
 data class NoteAttachment(
     val id: String,
@@ -32,7 +31,6 @@ object NoteAttachments {
         require(name.encodeToByteArray(throwOnInvalidSequence = true).size <= MAX_NAME_BYTES) { "attachment name is too long" }
     }
 
-    /** MIME comes from content, never from an extension or an untrusted provider. */
     fun validate(name: String, data: ByteArray): String {
         validateName(name)
         require(data.size <= MAX_FILE_BYTES) { "attachment is too large" }
@@ -75,7 +73,6 @@ data class NotePackageAttachment(val id: String, val name: String, val mimeType:
     override fun toString(): String = "NotePackageAttachment(<redacted>)"
 }
 
-/** Bounded, source-preserving portable format. No paths, extraction, networking or executable HTML. */
 object NotePackages {
     private val json = Json { encodeDefaults = true }
 
@@ -101,7 +98,6 @@ object NotePackages {
             stored.attachments.forEach {
                 require(it.data.length <= ((NoteAttachments.MAX_FILE_BYTES + 2) / 3) * 4) { "attachment is too large" }
                 val data = Base64.decode(it.data)
-                // Take custody immediately, before canonical encoding and all metadata checks.
                 attachments += NotePackageAttachment(it.id, it.name, it.mimeType, data)
                 require(Base64.encode(data) == it.data) { "non-canonical attachment encoding" }
             }

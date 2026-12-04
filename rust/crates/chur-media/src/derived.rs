@@ -1,17 +1,3 @@
-//! Derived assets.
-//!
-//! `docs/interop/MEDIA_PIPELINE.md` §1 puts codec probing, decoding, and
-//! resizing on the platform, and identity, encryption, persistence, and
-//! integrity here. A derivative therefore arrives as bytes the platform
-//! produced, and this module binds it, encrypts it, and records it.
-//!
-//! §6 requires every derived asset to bind its object, its source content
-//! revision, its kind, its asset revision, and its generator profile, so a
-//! stale derivative is never presented as current after the original is
-//! replaced. The binding is not advisory: the derived-asset HKDF context of
-//! `docs/security/KEY_HIERARCHY.md` §3 carries `source_content_revision`, so a
-//! derivative of an older revision derives a different key and does not open.
-
 use chur_catalog::journal::{self, ImportTransaction, Stage};
 use chur_catalog::model::{DerivedAsset, Stream};
 use chur_catalog::store;
@@ -30,24 +16,12 @@ use crate::import::DEFAULT_CHUNK_SIZE;
 use crate::keys;
 use crate::store::{ContainerFile, TemporaryContainer};
 
-/// The v1 generator profile, `MEDIA_PIPELINE.md` §11.
-///
-/// §12 fixes the codec as baseline JPEG with 4:2:0 chroma and the quality of
-/// each kind. Pixel-identical output across platforms is impractical, so the
-/// profile is declared rather than claimed: a change of codec, quality, or
-/// resize rule takes the next profile value rather than a silent difference.
 pub const GENERATOR_PROFILE_V1: u32 = 1;
 
-/// A native H.264/AAC SDR viewing copy, distinct from the JPEG profile.
 pub const COMPATIBLE_VIDEO_PROFILE_V1: u32 = 2;
 
-/// Twelve center-time, upright SDR frames in a fixed JPEG grid.
 pub const VIDEO_STORYBOARD_PROFILE_V1: u32 = 3;
 
-/// The long-edge target of one derivative kind, §12.
-///
-/// An unlisted kind has no v1 target, so it returns `None` rather than a
-/// plausible default that no specification states.
 #[must_use]
 pub const fn long_edge(kind: StreamKind) -> Option<u32> {
     match kind {
@@ -56,20 +30,11 @@ pub const fn long_edge(kind: StreamKind) -> Option<u32> {
         StreamKind::ScreenPreview => Some(media_bounds::SCREEN_PREVIEW_EDGE),
         StreamKind::VideoPoster => Some(media_bounds::VIDEO_POSTER_EDGE),
         StreamKind::VideoStoryboard => Some(640),
-        // A waveform is a data record rather than a picture: §6 lists it beside
-        // the OCR and embedding records, and §12 gives it no long edge. The arm
-        // is written out so that the absence is a decision rather than a
-        // fallthrough, and `put` bounds it by its record length instead.
         StreamKind::AudioWaveform => None,
         _ => None,
     }
 }
 
-/// Encrypts and records one derived asset.
-///
-/// The bytes are the platform's output and are consumed here: §8 of
-/// `PLAINTEXT_LIFECYCLE.md` keeps a decoded derivative only long enough to
-/// encrypt it, so the buffer is zeroized when it drops.
 pub fn put(
     session: &mut Session,
     object_id: &Id,
@@ -120,8 +85,6 @@ pub fn put(
     Ok(sealed.stream.stream_id)
 }
 
-/// A derived asset whose container is written, committed, and verified, and
-/// whose catalog rows are not yet inserted.
 pub struct SealedAsset {
     pub(crate) asset: DerivedAsset,
     pub(crate) stream: Stream,
@@ -129,18 +92,12 @@ pub struct SealedAsset {
 }
 
 impl SealedAsset {
-    /// The journal record of the asset, so a caller can abandon it alone.
     #[must_use]
     pub const fn transaction_id(&self) -> Id {
         self.transaction_id
     }
 }
 
-/// Writes one display asset for an import that is not yet activated,
-/// ADR-0069.
-///
-/// The asset is under the import's fresh object key, and its rows are
-/// inserted by the activation of the import, in the same transaction.
 pub fn seal_for_import(
     session: &mut Session,
     import: &crate::import::Import,
@@ -168,7 +125,6 @@ pub fn seal_for_import(
     )
 }
 
-/// The bounds of the two video display assets, which depend on the object.
 fn check_video_asset(
     kind: StreamKind,
     media_class: MediaClass,
@@ -226,10 +182,6 @@ fn check_asset(kind: StreamKind, width: u32, height: u32, bytes: &[u8]) -> Resul
         );
     }
     if kind == StreamKind::AudioWaveform {
-        // A waveform has no pixel edge to bound it, so its own record is the
-        // bound. Parsing rather than measuring is deliberate: a waveform that
-        // the shared renderer cannot read is not a waveform, and the moment to
-        // find that out is before it is sealed into a container.
         Waveform::decode(bytes)?;
     }
     Ok(())
@@ -259,9 +211,6 @@ fn seal(
         stream_kind: kind,
         stream_revision,
     };
-    // A derivative of an image is an image; of a video's poster frame, also an
-    // image, as is embedded audio artwork. Waveforms and future records carry
-    // no pixels.
     let properties = if kind == StreamKind::CompatibleVideo {
         MediaProperties::new(MediaClass::Video, width, height, duration_ms)?
     } else if width == 0 && height == 0 {
@@ -303,8 +252,6 @@ fn seal(
             opened_ms: now_ms,
         },
     )?;
-    // A failure after the journal record opened kills this record alone, so
-    // a caller that shares the session loses no other live transaction.
     let written = (|| {
         session.admit_container_version(ContainerVersion::CURRENT.value())?;
         let store_id = session.object_store_id();
@@ -320,7 +267,6 @@ fn seal(
             writer.write_chunk(piece)?;
             writer.sink_mut().sync()?;
         }
-        // ADR-0066: each padding chunk takes a reserved index like an object chunk.
         while writer.padding_pending() {
             journal::reserve_chunk(session.catalog()?, &transaction_id, writer.chunk_count())?;
             writer.write_padding_chunk()?;
@@ -334,8 +280,6 @@ fn seal(
         let ciphertext_size = container.length()?;
         container.commit(session.root_dir(), &store_id, &container_path_id)?;
 
-        // Verify from the committed file rather than from the writer's accounting,
-        // exactly as an import does.
         let file = ContainerFile::open(session.root_dir(), &store_id, &container_path_id)?;
         let mut reader = StreamReader::open(file, object_key, &identity)?;
         let verified = reader.verify_complete()?;
@@ -397,11 +341,6 @@ fn seal(
     })
 }
 
-/// Reads one derived asset whole.
-///
-/// A derivative is bounded by §12's long edges, so it fits a buffer; an
-/// original does not, which is why this refuses the original kind rather than
-/// silently loading a terabyte.
 pub fn read(session: &Session, object_id: &Id, kind: StreamKind) -> Result<Zeroizing<Vec<u8>>> {
     ensure!(
         kind != StreamKind::Original,
@@ -413,20 +352,6 @@ pub fn read(session: &Session, object_id: &Id, kind: StreamKind) -> Result<Zeroi
     reader.read_range(0, size)
 }
 
-/// Whether a source of this class and size needs a derivative of this kind.
-///
-/// An image already inside the long edge is its own preview, so generating one
-/// would spend a container and a key on a copy. The thumbnail is always
-/// generated, because the timeline reads it for every row and reading the
-/// original there would defeat the point.
-///
-/// The two kinds Phase 2 adds are decided by class rather than by size. A video
-/// needs a poster frame at every resolution: the poster is the still the
-/// viewer shows before playback starts, and a 1920 by 1080 video that is
-/// already inside the 2048 px target has no still at all until one is
-/// generated. Audio has no source pixel dimensions. Its waveform and optional
-/// artwork are therefore selected by class; a missing embedded image produces
-/// no picture asset.
 #[must_use]
 pub fn needs(kind: StreamKind, media_class: MediaClass, width: u32, height: u32) -> bool {
     match kind {

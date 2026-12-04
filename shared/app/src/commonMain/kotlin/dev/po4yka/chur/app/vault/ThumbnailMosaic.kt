@@ -9,13 +9,6 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
-/**
- * Reduces a decoded private derivative to an opaque square mosaic.
- *
- * This runs only on a thumbnail cache miss, on its worker dispatcher. The
- * caller displays the returned 16 px image with [FilterQuality.None]. Neither
- * the original file nor a full-size image enters this transformation.
- */
 internal fun thumbnailMosaic(source: ImageBitmap): ImageBitmap {
     require(source.width > 0 && source.height > 0)
     val side = minOf(source.width, source.height)

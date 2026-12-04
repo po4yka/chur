@@ -24,7 +24,6 @@ interface VideoTimelineGenerator {
 @Composable
 expect fun rememberVideoTimelineGenerator(): VideoTimelineGenerator
 
-/** Slot centers are part of the generator profile, not provider metadata. */
 fun videoTimelineSlot(positionMs: Long, durationMs: Long): Int =
     if (durationMs <= 0) 0 else ((positionMs.coerceIn(0, durationMs) * 12) / durationMs).toInt().coerceIn(0, 11)
 

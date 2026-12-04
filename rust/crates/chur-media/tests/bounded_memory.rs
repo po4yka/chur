@@ -1,18 +1,3 @@
-//! What a reader holds while it reads a large object.
-//!
-//! `docs/ROADMAP.md` Phase 2 makes "multi-gigabyte objects remain bounded in
-//! memory" an exit criterion, and `docs/assurance/PERFORMANCE_BUDGETS.md` §4
-//! makes it a requirement rather than a measurement: memory must not scale with
-//! object size.
-//!
-//! A test cannot import a multi-gigabyte object in a build job, and a peak-RSS
-//! reading is not portable. It can measure the property directly instead. Every
-//! path that touches a committed container — the import's own verification, the
-//! range reader behind a player, the export, and the integrity scan — reads
-//! through [`ReadAt`], so a source that records the largest single request
-//! answers the question exactly: if no request ever exceeds one chunk record,
-//! no amount of object length can enlarge the buffer.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use chur_core::{Id, Result};
@@ -23,7 +8,6 @@ use chur_format::container::{
 };
 use chur_media::import;
 
-/// A source that answers from memory and records the largest request made of it.
 struct Metered {
     bytes: Vec<u8>,
     largest_request: usize,
@@ -60,7 +44,6 @@ fn identity() -> StreamIdentity {
     }
 }
 
-/// Builds a container of `chunks` full chunks in memory.
 fn container(chunks: u64) -> Metered {
     let manifest = CanonicalManifest::new(
         identity(),
@@ -89,7 +72,6 @@ fn container(chunks: u64) -> Metered {
     }
 }
 
-/// One chunk record: the header of §8, the ciphertext, and the AEAD tag.
 fn chunk_record_len() -> usize {
     chur_core::limits::container::CHUNK_HEADER_LEN
         + usize::try_from(CHUNK).unwrap()
@@ -111,8 +93,6 @@ fn a_complete_verification_never_asks_for_more_than_one_chunk_record() {
         source.largest_request,
         chunk_record_len()
     );
-    // The whole file is read exactly once, which is what a complete
-    // verification means; the point is that it is read a record at a time.
     assert!(source.total_requested >= file_length / 2);
 }
 
@@ -139,7 +119,6 @@ fn peak_read_size_does_not_grow_with_object_length() {
 fn a_random_seek_reads_one_chunk_record_whatever_the_offset() {
     let mut source = container(256);
     let mut reader = StreamReader::open(&mut source, &KEY, &identity()).expect("open");
-    // An LCG walks the object so the offsets are spread rather than adjacent.
     let mut offset: u64 = 1;
     for _ in 0..64 {
         offset = offset
@@ -160,10 +139,6 @@ fn a_random_seek_reads_one_chunk_record_whatever_the_offset() {
 
 #[test]
 fn video_takes_the_chunk_size_that_makes_the_object_bound_reachable() {
-    // `chur_core::limits::container` caps a container at CHUNK_COUNT_MAX
-    // records, and that count times the video chunk size is exactly
-    // TOTAL_PLAINTEXT_MAX. A video written at the photo size would stop at a
-    // quarter of the bound the specification states.
     assert_eq!(import::chunk_size_for(MediaClass::Video), 1_048_576);
     assert_eq!(import::chunk_size_for(MediaClass::Audio), 1_048_576);
     assert_eq!(import::chunk_size_for(MediaClass::Image), 262_144);

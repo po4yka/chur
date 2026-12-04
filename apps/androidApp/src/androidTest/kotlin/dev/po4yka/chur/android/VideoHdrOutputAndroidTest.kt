@@ -40,7 +40,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Decoder output color metadata and the actual app surface, separate from display luminance. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class VideoHdrOutputAndroidTest {
@@ -76,8 +75,6 @@ class VideoHdrOutputAndroidTest {
                 OutputCase("hdr10", C.COLOR_TRANSFER_ST2084, MediaFormat.COLOR_STANDARD_BT2020, Display.HdrCapabilities.HDR_TYPE_HDR10),
                 OutputCase("hlg", C.COLOR_TRANSFER_HLG, MediaFormat.COLOR_STANDARD_BT2020, Display.HdrCapabilities.HDR_TYPE_HLG),
             )
-            // Start each MP4 representation with an SDR control. Each case
-            // re-reads the display attached to its actual SurfaceView.
             for (sampleEntry in listOf("hvc1", "hev1")) for (case in cases) {
                 val name = "${case.prefix}-$sampleEntry"
                 val source = File(directory, "$name.mp4")
@@ -137,9 +134,6 @@ class VideoHdrOutputAndroidTest {
                 assertEquals("$name coded Main10 luma", 10, frame.coded.colorInfo?.lumaBitdepth)
                 assertEquals("$name coded Main10 chroma", 10, frame.coded.colorInfo?.chromaBitdepth)
                 assertEquals("$name coded transfer", case.transfer, frame.coded.colorInfo?.colorTransfer)
-                // Media3 passes MediaCodecVideoRenderer.getCodecOutputMediaFormat()
-                // to this callback. These assertions are output metadata, not
-                // just the input Format.colorInfo or a thumbnail's color space.
                 assertEquals("$name native decoder output transfer", case.transfer, frame.transfer)
                 assertEquals("$name native decoder output color standard", case.standard, frame.standard)
                 assertEquals("$name native decoder output range", MediaFormat.COLOR_RANGE_LIMITED, frame.range)

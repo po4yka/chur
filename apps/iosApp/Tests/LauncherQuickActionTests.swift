@@ -40,12 +40,10 @@ final class LauncherQuickActionTests: XCTestCase {
     func testReadinessWaitCanRejectAfterInboxScanAndCannotReplay() {
         let dispatcher = LauncherQuickActionDispatcher()
         var results: [Bool] = []
-        // The scene is active, but its asynchronous inbox scan is unfinished.
         dispatcher.receive(type: LauncherQuickAction.search.rawValue, active: false,
             perform: { _ in XCTFail("Navigation ran before inbox readiness"); return true },
             completion: { results.append($0) })
         XCTAssertTrue(results.isEmpty)
-        // A discovered share refuses navigation; a later empty scan cannot replay it.
         dispatcher.activate { _ in false }
         dispatcher.activate { _ in XCTFail("Refused request replayed after share"); return true }
         XCTAssertEqual(results, [false])

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Run the selected Android instrumented checks on a disposable Linux/KVM emulator.
-# The APKs are built by the Android application job; this script never compiles.
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -53,8 +51,6 @@ cleanup() {
     trap - EXIT INT TERM
     collect_artifacts || true
     if [[ -n "$emulator_pid" ]]; then
-        # setsid gives this emulator its own group. Never stop the ADB server,
-        # another serial, or a pre-existing emulator on the machine.
         kill -TERM -- "-$emulator_pid" 2>/dev/null || kill -TERM "$emulator_pid" 2>/dev/null || true
         for ((attempt = 0; attempt < 10; attempt++)); do
             if ! kill -0 "$emulator_pid" 2>/dev/null && ! kill -0 -- "-$emulator_pid" 2>/dev/null; then break; fi
@@ -70,7 +66,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Reserve no ambient/default AVD and avoid ports already used by another device.
 port="$(python3 - <<'PY'
 import socket
 for port in range(5560, 5682, 2):

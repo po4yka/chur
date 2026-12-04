@@ -129,8 +129,6 @@ class AlbumExportHostTest {
                 }
                 controller.vault.setAlbumMembership(albumId, objectId, true)
             }
-            // A native cursor remains valid across exports: exporting must
-            // not itself invalidate the batch's catalog-generation snapshot.
             val query = ObjectQuery(QueryScope.ALBUM, limit = 1, scopeId = albumId)
             val beforeExport = controller.vault.page(query)
             assertTrue(beforeExport.nextCursor != null)

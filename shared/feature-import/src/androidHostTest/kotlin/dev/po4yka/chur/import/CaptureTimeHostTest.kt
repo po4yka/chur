@@ -6,10 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * The capture time an Android import reads from the file when the provider
- * publishes none, §8.1 of the catalog and `MEDIA_PIPELINE.md` §4.
- */
 class CaptureTimeHostTest {
     @Test
     fun an_exif_time_is_read_in_its_recorded_offset() {
@@ -37,7 +33,6 @@ class CaptureTimeHostTest {
 
     @Test
     fun a_missing_or_unreadable_container_date_is_no_capture_time() {
-        // A container with no date stores zero seconds since 1904.
         listOf(null, "", "19040101T000000.000Z", "2019", "garbage")
             .forEach { assertNull(containerCaptureTimeMs(it), it) }
     }

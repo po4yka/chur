@@ -35,7 +35,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real loopback framing, application controller, encrypted catalog and JNI. */
 @RunWith(AndroidJUnit4::class)
 class DeviceControlBridgeAndroidTest {
     @Test fun hierarchyImportRetryTagsTrashAndNotesRoundTrip() = fixture { controller, bridge, _ ->
@@ -79,7 +78,6 @@ class DeviceControlBridgeAndroidTest {
             client.call("object_delete", "object" to objectId)
             assertEquals(0, client.call("list", "scope" to "trash").getJSONArray("objects").length())
 
-            // Escaping this maximum-sized native note in one JSON frame would exceed the frame bound.
             val body = "\n".repeat(262_144).toByteArray()
             var note = client.stream("note_create", body, "title" to "Streamed note",
                 "pinned" to false, "length" to body.size)
@@ -174,7 +172,7 @@ class DeviceControlBridgeAndroidTest {
                 delay(250)
                 output.writeByte(' '.code); output.flush()
                 try { assertEquals(-1, socket.getInputStream().read()) }
-                catch (_: java.io.IOException) { /* An unread partial frame may close with a reset. */ }
+                catch (_: java.io.IOException) { }
                 assertTrue(android.os.SystemClock.elapsedRealtime() - started < 1_000)
             }
         } finally { short.stop() }
@@ -184,7 +182,6 @@ class DeviceControlBridgeAndroidTest {
             Client(idle.start()).use { client ->
                 withTimeout(2_000) { idle.pairing.first { it == null } }
                 assertFalse(idle.connected.value)
-                // Expiry closes a socket even while its receiver is blocked for a much longer frame.
                 try { client.call("list"); fail("expired socket accepted a command") }
                 catch (_: java.io.IOException) { }
             }
@@ -197,7 +194,6 @@ class DeviceControlBridgeAndroidTest {
         assertTrue(isAdbPeer(Process.SHELL_UID))
         assertTrue(isAdbPeer(Process.ROOT_UID))
         assertFalse(isAdbPeer(Process.myUid()))
-        // The default peer check: this app's UID is not an ADB UID.
         val bridge = DeviceControlBridge(context, controller)
         try {
             val pairing = bridge.start()
@@ -207,7 +203,6 @@ class DeviceControlBridgeAndroidTest {
                 val output = DataOutputStream(socket.outputStream)
                 val hello = JSONObject().put("op", "pair").put("version", 2).put("code", pairing.code)
                     .toString().toByteArray()
-                // The bridge closes the socket before it reads, so the write can fail too.
                 try {
                     output.writeInt(hello.size); output.write(hello); output.flush()
                     assertEquals(-1, socket.inputStream.read())

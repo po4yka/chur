@@ -14,7 +14,6 @@ import dev.po4yka.chur.imports.PickedMedia
 import dev.po4yka.chur.imports.normalizedFileContentType
 import dev.po4yka.chur.imports.jpegXlSignature
 
-/** Read grants and shared text stay in this process until one confirmed import or discard. */
 internal class AndroidIncomingShareSource(
     private val context: Context,
     private val payload: IncomingSharePayload,
@@ -27,8 +26,6 @@ internal class AndroidIncomingShareSource(
     private var textWorker: HandlerThread? = null
     private val textDescriptors = mutableSetOf<ParcelFileDescriptor>()
 
-    // ChurController invokes open on its import worker. No dispatcher handoff
-    // may lose a newly opened descriptor to prompt coroutine cancellation.
     override suspend fun open(index: Int, prepare: (Long, Long) -> Boolean): PickedMedia? {
         if (synchronized(lock) { closed } || !prepare(0, 0)) return null
         val uri = synchronized(lock) { payload.uris.getOrNull(index) }
@@ -42,8 +39,6 @@ internal class AndroidIncomingShareSource(
                 media.close()
                 return null
             }
-            // Preserve the original as a file when its media hint cannot be
-            // decoded. Receiving an arbitrary file must not require a codec.
             val opaque = asFile || runCatching { codec.probe(media) }.getOrNull() == null
             media.copy(originalFilename = safeIncomingFilename(media.originalFilename),
                 contentTypeHint = normalized, importAsFile = opaque,
@@ -122,7 +117,6 @@ internal class AndroidIncomingShareSource(
     override fun toString(): String = "AndroidIncomingShareSource(items=$count)"
 }
 
-/** Display metadata must not contain paths or invisible control characters. */
 internal fun safeIncomingFilename(value: String?): String? = value
     ?.substringAfterLast('/')?.substringAfterLast('\\')
     ?.filterNot { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }

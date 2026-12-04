@@ -1,11 +1,3 @@
-//! Property tests for the canonical codec and the waveform record.
-//!
-//! The unit tests pin boundary values, and the fuzz targets prove that a
-//! parser never panics. These cover what neither does: arbitrary values and
-//! field orders, and the §8 rule of `CANONICAL_ENCODING_V1.md` that a decoder
-//! accepts only the one encoding of a value. Every accepted input, including
-//! one with a byte changed, must re-encode to exactly the bytes that were read.
-
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use chur_core::Id;
@@ -15,7 +7,6 @@ use chur_format::codec::{Reader, Writer};
 use chur_format::waveform::Waveform;
 use proptest::prelude::*;
 
-/// The parser bound for variable elements in these properties.
 const VARIABLE_MAX: u32 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +43,6 @@ fn write(fields: &[Field]) -> Vec<u8> {
     write_with_starts(fields).0
 }
 
-/// The encoding and the offset at which each field begins.
 fn write_with_starts(fields: &[Field]) -> (Vec<u8>, Vec<usize>) {
     let mut writer = Writer::default();
     let mut starts = Vec::with_capacity(fields.len());
@@ -73,13 +63,10 @@ fn write_with_starts(fields: &[Field]) -> (Vec<u8>, Vec<usize>) {
     (writer.as_slice().to_vec(), starts)
 }
 
-/// A replacement byte. Half are the values next to the canonical boolean and
-/// presence bytes, which a uniform byte almost never produces.
 fn replacement() -> impl Strategy<Value = u8> {
     prop_oneof![0u8..=3, any::<u8>()]
 }
 
-/// Reads `bytes` with the layout of `shape`, as a record decoder would.
 fn read(bytes: &[u8], shape: &[Field]) -> chur_core::Result<Vec<Field>> {
     let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
     let mut fields = Vec::with_capacity(shape.len());
@@ -119,8 +106,6 @@ proptest! {
 }
 
 proptest! {
-    // One changed byte rarely lands on a field that can be non-canonical, so
-    // these properties take more cases than the round trips.
     #![proptest_config(ProptestConfig::with_cases(4096))]
 
     #[test]
@@ -133,8 +118,6 @@ proptest! {
     ) {
         let (mut bytes, starts) = write_with_starts(&fields);
         prop_assume!(!bytes.is_empty());
-        // A field's first byte is its whole value for a boolean or presence
-        // byte and the high length byte for a variable element.
         let at = if at_field_start { starts[field_at.index(starts.len())] } else { byte_at.index(bytes.len()) };
         prop_assume!(at < bytes.len());
         bytes[at] = replacement;

@@ -16,7 +16,6 @@ import dev.po4yka.chur.app.PublicShell
 import dev.po4yka.chur.app.onboarding.guideTarget
 import dev.po4yka.chur.app.onboarding.publicShellLabel
 
-/** Mounted only inside the unlocked Settings route; drafts are never saveable. */
 @Composable
 fun DiscreetSettings(controller: ChurController) {
     val enabled by controller.publicUtilities.discreet.collectAsState()

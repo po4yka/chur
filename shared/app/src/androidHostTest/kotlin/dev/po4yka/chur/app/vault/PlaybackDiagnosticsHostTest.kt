@@ -46,14 +46,12 @@ class PlaybackDiagnosticsHostTest {
         val diagnostic = androidPlaybackDiagnostic(exceeded)!!
         assertEquals(PlaybackProblem.UNSUPPORTED_VIDEO, diagnostic.problem)
         assertEquals(PlaybackVideoFormat.HEVC_MAIN10, diagnostic.video?.format)
-        // A failure on a handled format can be a reclaimed or busy decoder.
         assertEquals(PlaybackProblem.UNAVAILABLE, androidPlaybackDiagnostic(
             renderer(hevc, C.FORMAT_HANDLED, PlaybackException.ERROR_CODE_DECODING_FAILED))?.problem)
     }
 
     @Test
     fun an_unexpected_failure_while_an_exceeds_capability_track_plays_is_an_unsupported_format() {
-        // API 35 can release the failed codec during surface setup. The error then has no renderer format.
         val released = ExoPlaybackException.createForUnexpected(
             IllegalStateException("secret"), PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK)
         val exceeded = Tracks(listOf(

@@ -7,14 +7,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The part of the device-slot prototype that runs without a device.
- *
- * `docs/security/KEY_SLOTS.md` §4 and §5 both require the platform name of a
- * slot to be opaque and to reveal no real or decoy identity. The name is
- * derived here, in common code, so both platforms produce the same one and one
- * test covers both.
- */
 class PlatformAliasTest {
     @Test
     fun an_alias_is_the_fixed_prefix_and_the_identifier_in_lowercase_hexadecimal() {
@@ -44,9 +36,6 @@ class PlatformAliasTest {
 
     @Test
     fun an_alias_carries_no_role_and_no_vault() {
-        // DECOY_VAULT.md forbids anything that tells a real identity from a
-        // decoy one. The alias is a rendering of CSPRNG bytes and nothing else,
-        // so this asserts the absence of every word that would give one away.
         val alias = platformAlias(ByteArray(32) { 0x5a })
         for (word in listOf("real", "decoy", "vault", "primary", "secondary", "hidden")) {
             assertFalse(alias.contains(word), "an alias must not contain \"$word\"")
@@ -68,8 +57,6 @@ class PlatformAliasTest {
 
     @Test
     fun both_policies_exist_and_the_default_is_named() {
-        // The product mode selects one; neither removes the portable-slot
-        // requirement of KEY_SLOTS.md section 1.
         assertEquals(2, DeviceSlotPolicy.entries.size)
         assertEquals(DeviceSlotPolicy.CONVENIENT, DeviceSlotPolicy.entries.first())
     }

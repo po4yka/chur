@@ -1,11 +1,3 @@
-//! The import, read, export, and integrity path end to end.
-//!
-//! Every test here creates a real vault on disk, imports real bytes through the
-//! real journal, and reads them back through the real reader. Nothing is
-//! stubbed, because the properties being checked are the ordering ones: what is
-//! durable when, what survives an interruption, and what a substituted or
-//! damaged container does.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use chur_catalog::journal::{ImportTransaction, Stage};
@@ -60,8 +52,6 @@ fn photo() -> CanonicalMedia {
     }
 }
 
-/// Deterministic bytes that are not compressible into a pattern a bug could
-/// reproduce by accident.
 fn plaintext(length: usize) -> Zeroizing<Vec<u8>> {
     let mut bytes = vec![0u8; length];
     let mut state = 0x2545_F491_4F6C_DD1Du64;
@@ -98,8 +88,6 @@ fn rejection<T>(outcome: Result<T>) -> ChurStatus {
 #[test]
 fn an_imported_object_reads_back_byte_for_byte() {
     let (_root, mut session) = new_vault();
-    // Three chunks and a short fourth, so the canonical chunking rule and the
-    // short-last-chunk case are both exercised.
     let length = 262_144 * 3 + 1_000;
     let (object_id, expected) = import_photo(&mut session, length, "holiday.jpg");
 
@@ -111,9 +99,6 @@ fn an_imported_object_reads_back_byte_for_byte() {
 
 #[test]
 fn imports_write_padded_containers_that_report_the_true_size() {
-    // ADR-0066: both objects fall in the 512 KiB bucket, so their containers
-    // have one length, while every size the catalog and the reader report is
-    // the object's own.
     let (root, mut session) = new_vault();
     let mut lengths = Vec::new();
     for (length, name) in [(300_000usize, "a.jpg"), (500_000, "b.jpg")] {
@@ -175,21 +160,17 @@ fn read_at_follows_the_ffi_contract_end_of_stream_rules() {
     let mut handle = reader::open(&session, &object_id, StreamKind::Original).expect("open");
     let size = handle.size();
 
-    // §6.3: capacity zero is a success with zero bytes and touches nothing.
     let mut empty: [u8; 0] = [];
     assert_eq!(handle.read_at(0, &mut empty).expect("empty"), 0);
 
-    // §6.3: offset == size is a success with zero bytes.
     let mut one = [0u8; 1];
     assert_eq!(handle.read_at(size, &mut one).expect("end"), 0);
 
-    // §6.3: offset > size is INVALID_INPUT, never a zero-length success.
     assert_eq!(
         rejection(handle.read_at(size + 1, &mut one)),
         ChurStatus::InvalidInput
     );
 
-    // A caller loops until it has what it needs.
     let mut buffer = vec![0u8; length];
     let mut written = 0usize;
     while written < length {
@@ -276,7 +257,6 @@ fn reconciliation_kills_an_import_a_crash_left_behind() {
     let transaction_id = running.transaction_id();
     let record = journal::read(session.catalog_ref().unwrap(), &transaction_id).unwrap();
     let temporary = root.temporary_container(&session.object_store_id(), &record.temp_path_id);
-    // Drop without committing or abandoning: the process died.
     drop(running);
     assert!(temporary.exists());
     assert_eq!(
@@ -311,17 +291,9 @@ fn reconciliation_removes_a_container_the_rename_committed_but_nothing_activated
         .expect("write");
     let transaction_id = running.transaction_id();
     let record = journal::read(session.catalog_ref().unwrap(), &transaction_id).unwrap();
-    // The rename of §14 is the last step a process can survive with nothing
-    // to show for it. The file is in the store now, no catalog row names it,
-    // and the journal record still carries the one identifier that names both
-    // the temporary and the committed location.
     journal::mark_committing(session.catalog().unwrap(), &transaction_id).unwrap();
     let temporary = root.temporary_container(&session.object_store_id(), &record.temp_path_id);
     let committed = root.container(&session.object_store_id(), &record.temp_path_id);
-    // The §14 rename lands in a store whose shard directory the first
-    // activation of this object creates; the crash window being simulated is
-    // after that creation, so the test creates it the way the rename's
-    // implementation does.
     std::fs::create_dir_all(committed.parent().unwrap()).unwrap();
     std::fs::rename(&temporary, &committed).unwrap();
     drop(running);
@@ -352,10 +324,6 @@ fn reconciliation_completes_a_record_the_activation_outlived_instead_of_destroyi
     let stream = &store::streams(session.catalog_ref().unwrap(), &object_id).unwrap()[0];
     let committed = root.container(&session.object_store_id(), &stream.container_path_id);
     assert!(committed.exists());
-    // The journal state a death between the activation and its close leaves:
-    // an open record for an object the catalog already activated, over a
-    // container the activation row names. Abandoning that record would
-    // strand a live object.
     let record = ImportTransaction {
         transaction_id: random::id().unwrap(),
         temp_path_id: stream.container_path_id,
@@ -401,8 +369,6 @@ fn a_journal_reservation_is_durable_before_the_record_is_written() {
     let mut running =
         import::begin(&mut session, source("a.jpg", 800_000), photo(), NOW).expect("begin");
     let transaction_id = running.transaction_id();
-    // §14.2: after the manifest is durable and before any chunk, no index is
-    // reserved.
     assert_eq!(
         journal::read(session.catalog_ref().unwrap(), &transaction_id)
             .unwrap()
@@ -426,9 +392,6 @@ fn a_journal_reservation_is_durable_before_the_record_is_written() {
 
 #[test]
 fn a_resume_never_counts_bucket_padding_as_object_bytes() {
-    // 300000 bytes are one full 262144-byte chunk and a short one; the short
-    // one is padded to the 512 KiB bucket, so after it the next source offset
-    // would lie past the object.
     let (_root, mut session) = new_vault();
     let mut running =
         import::begin(&mut session, source("a.jpg", 300_000), photo(), NOW).expect("begin");
@@ -450,7 +413,6 @@ fn a_resume_never_counts_bucket_padding_as_object_bytes() {
     );
     running.abandon(&mut session).expect("abandon");
 
-    // Without a known length, no reserved record is provably object bytes.
     let mut unknown = source("b.jpg", 0);
     unknown.known_length = None;
     let mut running = import::begin(&mut session, unknown, photo(), NOW).expect("begin");
@@ -477,8 +439,6 @@ fn the_journaled_length_is_where_the_next_record_begins() {
     let record = journal::read(session.catalog_ref().unwrap(), &transaction_id).unwrap();
     let temporary = root.temporary_container(&session.object_store_id(), &record.temp_path_id);
     let on_disk = std::fs::metadata(&temporary).unwrap().len();
-    // The journal proves index 0 durable, so its offset plus one full record is
-    // the whole file.
     let offset = record.journaled_ciphertext_length().expect("a reservation");
     assert_eq!(
         offset + 20 + u64::from(record.chunk_size) + 16,
@@ -835,8 +795,6 @@ fn an_absent_container_is_quarantined_rather_than_corrupt() {
     assert_eq!(outcome.state, ObjectState::Active);
     assert_eq!(outcome.integrity_summary, IntegritySummary::Quarantined);
 
-    // §16.2: a quarantined row leaves the ordinary library and appears only in
-    // the quarantine scope.
     assert!(
         page(session.catalog_ref().unwrap(), &ObjectQuery::timeline())
             .unwrap()
@@ -865,8 +823,6 @@ fn a_flipped_ciphertext_bit_is_proven_corruption() {
     let stream = &store::streams(session.catalog_ref().unwrap(), &object_id).unwrap()[0];
     let path = root.container(&session.object_store_id(), &stream.container_path_id);
     let mut bytes = std::fs::read(&path).unwrap();
-    // A byte inside the first chunk's ciphertext, past the preamble and the
-    // manifest record.
     let at = bytes.len() / 2;
     bytes[at] ^= 0x01;
     std::fs::write(&path, &bytes).unwrap();
@@ -877,7 +833,6 @@ fn a_flipped_ciphertext_bit_is_proven_corruption() {
         ObjectState::Corrupt,
         "a failed authentication is a lifecycle change, §5.1"
     );
-    // §16.2: a corrupt row is in no scope.
     for scope in [Scope::Timeline, Scope::Quarantine] {
         assert!(
             page(
@@ -903,7 +858,6 @@ fn a_container_from_another_object_does_not_open() {
     let first_stream = store::streams(session.catalog_ref().unwrap(), &first).unwrap()[0].clone();
     let second_stream = store::streams(session.catalog_ref().unwrap(), &second).unwrap()[0].clone();
 
-    // Substitute the second object's container under the first object's path.
     let donor = std::fs::read(root.container(&store_id, &second_stream.container_path_id)).unwrap();
     std::fs::write(
         root.container(&store_id, &first_stream.container_path_id),
@@ -911,9 +865,6 @@ fn a_container_from_another_object_does_not_open() {
     )
     .unwrap();
 
-    // §4: the reader supplies the identity from the catalog, so the manifest
-    // key and AAD are the first object's and the substituted manifest does not
-    // authenticate.
     assert_eq!(
         rejection(reader::open(&session, &first, StreamKind::Original)),
         ChurStatus::ObjectCorrupt
@@ -1108,10 +1059,6 @@ fn a_source_above_the_object_bound_is_refused_before_any_work() {
     );
 }
 
-/// A caller that cancels once it has seen `after` bytes.
-///
-/// It records what it saw, so a test can assert that the operation stopped
-/// where the flag was raised rather than at the end of the object.
 struct CancelAfter {
     after: u64,
     seen: u64,
@@ -1141,9 +1088,6 @@ impl chur_media::progress::Progress for CancelAfter {
     }
 }
 
-/// `FFI_CONTRACT.md` §9: an operation observes cancellation without waiting for
-/// its own completion. Before this, an export checked the flag once before it
-/// started and then ran to the end, so a large export could not be stopped.
 #[test]
 fn an_export_stops_where_it_is_cancelled_rather_than_at_the_end() {
     let (_root, mut session) = new_vault();
@@ -1169,15 +1113,11 @@ fn an_export_stops_where_it_is_cancelled_rather_than_at_the_end() {
     ));
 
     assert_eq!(status, ChurStatus::Cancelled);
-    // It wrote what it had authenticated and no more, and it stopped well
-    // before the end rather than after the last chunk.
     assert_eq!(out.len() as u64, progress.seen);
     assert!(out.len() < bytes.len());
     assert_eq!(&out[..], &bytes[..out.len()]);
 }
 
-/// The same guarantee for the import half, and the §14.4 ordering with it: a
-/// cancelled import leaves no object and no live journal record.
 #[test]
 fn a_cancelled_import_activates_nothing_and_leaves_no_live_transaction() {
     let (_root, mut session) = new_vault();
@@ -1304,8 +1244,6 @@ fn cancellation_on_the_last_short_chunk_does_not_activate_an_original() {
     );
 }
 
-/// An integrity scan of one long object must observe cancellation inside the
-/// object, and a cancelled scan records no verdict: it proved nothing.
 #[test]
 fn a_cancelled_scan_records_no_verdict() {
     let (_root, mut session) = new_vault();
@@ -1319,8 +1257,6 @@ fn a_cancelled_scan_records_no_verdict() {
         NOW,
     )
     .expect("import");
-    // The import already verified the container, so reset the summary to the
-    // state a scan would start from.
     store::set_integrity_summary(
         session.catalog().unwrap(),
         &object_id,
@@ -1350,17 +1286,10 @@ fn a_cancelled_scan_records_no_verdict() {
     assert_eq!(row.integrity_summary, IntegritySummary::Unverified);
 }
 
-/// `MEDIA_PIPELINE.md` §6 lists a video poster frame and an audio waveform as
-/// derived kinds, and `CANONICAL_ENCODING_V1.md` §15.4 allocates both. Before
-/// Phase 2 neither could be produced: `needs` had no media class, so it decided
-/// a poster by pixel size and said no to every 1080p video, and returned false
-/// for every waveform because the kind has no long edge.
 #[test]
 fn a_video_needs_a_poster_at_every_resolution_and_audio_needs_a_waveform() {
     use chur_format::constants::MediaClass;
 
-    // The size a 1080p video reports is inside the 2048 px poster target, which
-    // is exactly the case the old rule refused.
     assert!(derived::needs(
         StreamKind::VideoPoster,
         MediaClass::Video,
@@ -1380,7 +1309,6 @@ fn a_video_needs_a_poster_at_every_resolution_and_audio_needs_a_waveform() {
         0
     ));
 
-    // And neither kind is generated for a class that has no use for it.
     assert!(!derived::needs(
         StreamKind::VideoPoster,
         MediaClass::Image,
@@ -1393,7 +1321,6 @@ fn a_video_needs_a_poster_at_every_resolution_and_audio_needs_a_waveform() {
         1_920,
         1_080
     ));
-    // An image inside the grid target is its own preview.
     assert!(!derived::needs(
         StreamKind::GridPreview,
         MediaClass::Image,
@@ -1504,9 +1431,6 @@ fn audio_artwork_round_trips_encrypted_without_changing_the_audio_original() {
     );
 }
 
-/// A waveform is stored, read back, and parsed by the same record the shared
-/// renderer reads, so a container that holds one holds a waveform rather than
-/// arbitrary bytes.
 #[test]
 fn a_waveform_round_trips_through_a_container() {
     use chur_format::waveform::Waveform;
@@ -1534,9 +1458,6 @@ fn a_waveform_round_trips_through_a_container() {
     assert_eq!(decoded.peaks(), &peaks[..]);
 }
 
-/// The waveform kind has no pixel edge, so its record is what bounds it. Bytes
-/// that do not parse are refused before they are sealed, rather than sealed and
-/// found unreadable by whichever host tries to draw them.
 #[test]
 fn a_waveform_that_does_not_parse_is_refused_before_it_is_stored() {
     let (_root, mut session) = new_vault();
@@ -1578,8 +1499,6 @@ fn a_waveform_that_does_not_parse_is_refused_before_it_is_stored() {
     );
 }
 
-/// A poster frame is an image derivative and is bound to the object, the kind,
-/// and the source content revision like every other one.
 #[test]
 fn a_poster_frame_is_stored_and_read_like_any_image_derivative() {
     let (_root, mut session) = new_vault();
@@ -1600,8 +1519,6 @@ fn a_poster_frame_is_stored_and_read_like_any_image_derivative() {
     let read = derived::read(&session, &object_id, StreamKind::VideoPoster).expect("read");
     assert_eq!(&read[..], &poster[..]);
 
-    // §12's long edge still bounds it: a poster larger than the target is a
-    // generator that ignored its own profile.
     assert_eq!(
         rejection(derived::put(
             &mut session,

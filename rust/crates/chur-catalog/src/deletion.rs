@@ -1,26 +1,3 @@
-//! The deletion transaction and garbage collection.
-//!
-//! `docs/format/CATALOG_SCHEMA_V1.md` §14.1 fixes the order and this module
-//! runs it and no other:
-//!
-//! 1. one catalog transaction sets `state` to `DELETING`, [`begin`];
-//! 2. one catalog transaction destroys every object-key envelope and writes
-//!    the tombstone; a verified WAL truncation then permits `TOMBSTONED`, [`erase`];
-//! 3. unlink the derived-asset containers;
-//! 4. unlink the original container;
-//! 5. delete the object's scratch entries;
-//! 6. delete the object row, leaving the tombstone.
-//!
-//! Steps 1 and 2 are the atomic boundary §17 requires. Steps 3 to 6 are
-//! garbage collection: each is idempotent, none is required for the
-//! crypto-erasure claim of SEC-026, and a crash inside them loses no security
-//! property.
-//!
-//! Steps 3 and 4 unlink files, which the catalog does not own. [`sweep`]
-//! therefore returns the opaque path identifiers and [`finish`] runs steps 5
-//! and 6 once the caller reports the unlinks done. A caller that never reports
-//! leaves the object at `TOMBSTONED`, which the next sweep picks up again.
-
 use chur_core::{Id, Result, ensure};
 use chur_format::constants::ObjectState;
 use rusqlite::{Transaction, params};
@@ -28,35 +5,20 @@ use rusqlite::{Transaction, params};
 use crate::db::{CatalogDb, as_sqlite_integer, map_sqlite};
 use crate::schema::bump_generation;
 
-/// What garbage collection must still do for one object, §14.1.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
-    /// The object.
     pub object_id: Id,
-    /// Whether step 2 and its durable WAL erasure barrier have completed.
-    ///
-    /// An object stays `DELETING` until old WAL frames have been removed.
-    /// Missing envelopes alone cannot prove that the barrier completed.
     pub erased: bool,
-    /// The opaque store identifiers of the containers steps 3 and 4 unlink, the
-    /// derived assets first.
     pub containers: Vec<Id>,
 }
 
-/// What recovery does with a half-deleted object, §14.1.
-///
-/// Recovery rolls forward and never back, because rolling back would return to
-/// `ACTIVE` an object whose key may already be gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rollforward {
-    /// `DELETING`: repeat key removal and its WAL barrier.
     Erase,
-    /// The envelopes are already destroyed: finish steps 3 to 6.
     Collect,
 }
 
 impl Pending {
-    /// The step this object resumes at.
     #[must_use]
     pub const fn rollforward(&self) -> Rollforward {
         if self.erased {
@@ -67,13 +29,11 @@ impl Pending {
     }
 }
 
-/// Step 1: the object stops being listable.
 pub fn begin(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     let object_id = *object_id;
     db.transaction(|transaction| begin_in(transaction, &object_id))
 }
 
-/// Step 1 inside a caller's transaction.
 pub(crate) fn begin_in(transaction: &Transaction<'_>, object_id: &Id) -> Result<()> {
     let object_id = *object_id;
     {
@@ -100,23 +60,11 @@ pub(crate) fn begin_in(transaction: &Transaction<'_>, object_id: &Id) -> Result<
                 [object_id.as_bytes().as_slice()],
             )
             .map_err(|error| map_sqlite(error, "the trash entry could not be removed"))?;
-        // The object is no longer listable, so it is no longer searchable.
         unindex_search(transaction, &object_id)?;
         bump_generation(transaction)
     }
 }
 
-/// Step 2: the erasure moment.
-///
-/// Once the key-removal transaction and verified WAL truncation complete, the
-/// `ContentKey` is unrecoverable from
-/// this vault's live state, and every copy of the container that state reaches,
-/// including WAL pages and queued sync operations, is ciphertext no reachable
-/// key opens.
-///
-/// It is idempotent: re-running it on an object whose envelopes are already
-/// gone commits the same end state, which is what lets recovery roll forward
-/// without first deciding whether the earlier attempt got there.
 pub fn erase(db: &mut CatalogDb, object_id: &Id, now_ms: u64) -> Result<()> {
     let object_id = *object_id;
     let authored = as_sqlite_integer(now_ms, "the time is out of range")?;
@@ -178,9 +126,6 @@ pub fn erase(db: &mut CatalogDb, object_id: &Id, now_ms: u64) -> Result<()> {
         unindex_search(transaction, &object_id)?;
         bump_generation(transaction)
     })?;
-    // secure_delete clears cells in the current pages; old WAL frames retain
-    // their former contents until a verified TRUNCATE finishes. Keep DELETING
-    // until this barrier, so recovery never treats a failed barrier as erasure.
     db.checkpoint()?;
     db.transaction(|transaction| {
         transaction
@@ -196,8 +141,6 @@ pub fn erase(db: &mut CatalogDb, object_id: &Id, now_ms: u64) -> Result<()> {
     })
 }
 
-/// Removes all reachable local content keys in the transaction that accepts a
-/// signed terminal purge. The caller must complete a verified WAL barrier.
 pub(crate) fn project_purge(
     transaction: &Transaction<'_>,
     payload: &chur_sync_protocol::payload::OperationPayload,
@@ -213,8 +156,6 @@ pub(crate) fn project_purge(
     };
     let key = object_id.as_bytes().as_slice();
     let collection = payload.collection_id().as_bytes().as_slice();
-    // A pending object has no `objects` row. Its custody rows carry their own
-    // collection binding. Never let a foreign signed lifecycle erase them.
     for sql in [
         "DELETE FROM object_key_requests WHERE object_id = ?1 AND collection_id = ?2",
         "DELETE FROM pending_object_keys WHERE object_id = ?1 AND collection_id = ?2",
@@ -254,8 +195,6 @@ pub(crate) fn project_purge(
     Ok(())
 }
 
-/// Completes key erasure after durable source and own-vault tombstone publication.
-/// Recovery repeats this service before physical collection.
 pub fn erase_with_sync(
     db: &mut CatalogDb,
     root: &chur_crypto::Key,
@@ -267,8 +206,6 @@ pub fn erase_with_sync(
     if crate::store::collection(db, &object.collection_id)?.policy_type
         == crate::model::COLLECTION_POLICY_SHARED
     {
-        // A recipient removes only its local copy. Remote authorization and
-        // epoch projections are not prerequisites for destroying its own key.
         return erase(db, object_id, now_ms);
     }
     let keys = crate::sync_keys::key_directory(db, root, vault_id)?;
@@ -276,17 +213,10 @@ pub fn erase_with_sync(
     if !accepted.object_is_purged(object_id) {
         crate::sharing_publication::publish_deletion(db, root, vault_id, object_id, now_ms)?;
     }
-    // A received own-vault purge has already removed the key. Its source
-    // persisted the shared outbox event first; do not try to republish a
-    // current-epoch prefix from an erased key on this receiving device.
     crate::own_sync::publish_deletion(db, root, vault_id, object_id, now_ms)?;
     erase(db, object_id, now_ms)
 }
 
-/// Steps 5 and 6: the scratch entries and the object row.
-///
-/// The tombstone survives. `docs/format/CATALOG_SCHEMA_V1.md` §14 lets a vault
-/// with no enrolled peer discard it afterwards, which is [`discard_tombstone`].
 pub fn finish(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     let object_id = *object_id;
     db.transaction(|transaction| {
@@ -299,14 +229,9 @@ pub fn finish(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
             )
             .map_err(|error| map_sqlite(error, "the erasure state could not be read"))?;
         ensure!(unfinished == 0, Conflict, "key erasure has not completed");
-        // Step 5.
         transaction
             .execute("DELETE FROM scratch_entries WHERE object_id = ?1", [key])
             .map_err(|error| map_sqlite(error, "the scratch entries could not be deleted"))?;
-        // Step 6. The child rows go first because the schema declares plain
-        // references rather than cascades: a cascade would delete a child on
-        // any future path that removed an object row, and §14.1 wants exactly
-        // one such path.
         for statement in [
             "DELETE FROM derived_assets WHERE object_id = ?1",
             "DELETE FROM object_streams WHERE object_id = ?1",
@@ -328,7 +253,6 @@ pub fn finish(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     })
 }
 
-/// Lists damaged objects for the explicit irreversible cleanup action.
 pub fn corrupt_objects(db: &CatalogDb) -> Result<Vec<Id>> {
     let mut statement = db
         .connection()
@@ -348,12 +272,6 @@ pub fn corrupt_objects(db: &CatalogDb) -> Result<Vec<Id>> {
     .collect()
 }
 
-/// Discards a tombstone under the peerless retention rule of §14.
-///
-/// It applies only in a vault with no enrolled peer device, because nothing
-/// local can resurrect an object whose row, envelopes, and containers are all
-/// gone. Every other vault follows the membership rule of
-/// `docs/sync/OPERATION_LOG.md` §11, and v1 enrols no peer.
 pub fn discard_tombstone(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     let object_id = *object_id;
     db.transaction(|transaction| {
@@ -381,11 +299,6 @@ pub fn discard_tombstone(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     })
 }
 
-/// Every object garbage collection must still act on, §14.1.
-///
-/// A sweep runs at the first unlock of a session and again after each deletion
-/// that session performs, so an interrupted deletion always completes rather
-/// than being repaired.
 pub fn sweep(db: &CatalogDb) -> Result<Vec<Pending>> {
     let connection = db.connection();
     let mut statement = connection
@@ -427,10 +340,6 @@ pub fn sweep(db: &CatalogDb) -> Result<Vec<Pending>> {
     Ok(pending)
 }
 
-/// The opaque container identifiers of one object, derived assets first.
-///
-/// §14.1 unlinks the derived-asset containers at step 3 and the original at
-/// step 4, so the order this returns is the order the caller unlinks in.
 fn containers_of(db: &CatalogDb, object_id: &Id) -> Result<Vec<Id>> {
     let connection = db.connection();
     let mut statement = connection
@@ -456,11 +365,6 @@ fn containers_of(db: &CatalogDb, object_id: &Id) -> Result<Vec<Id>> {
     Ok(containers)
 }
 
-/// Whether a container found in the committed namespace should be deleted.
-///
-/// §14.1 last bullet: a container with no object row and no `ImportTransaction`
-/// row is deleted. The import-temporary case belongs to
-/// `docs/format/OBJECT_CONTAINER_V1.md` §14.4 and is not this decision.
 pub fn is_orphan_container(db: &CatalogDb, container_path_id: &Id) -> Result<bool> {
     let key = container_path_id.as_bytes().as_slice();
     let streams: i64 = db
@@ -482,20 +386,6 @@ pub fn is_orphan_container(db: &CatalogDb, container_path_id: &Id) -> Result<boo
     Ok(streams == 0 && imports == 0)
 }
 
-/// Whether a file in the temporary container namespace is dead.
-///
-/// `OBJECT_CONTAINER_V1.md` §14.4: a temporary container with no journal record
-/// is dead. It is the [`is_orphan_container`] rule with one exception: a
-/// received object download, from the own vault's sync or from a shared
-/// collection, is staged under the object's identifier with no journal record.
-/// Both receive plans give the host an object only after they write its
-/// `object_receive_dispatch` ticket, so a download can exist only for an
-/// object with a ticket. Such a download is kept, so that it can resume. A
-/// shared object with sharing log rows is kept as well.
-///
-/// # Errors
-///
-/// Returns the engine's error when a row cannot be read.
 pub fn is_orphan_temporary(db: &CatalogDb, temp_path_id: &Id) -> Result<bool> {
     if !is_orphan_container(db, temp_path_id)? {
         return Ok(false);
@@ -512,7 +402,6 @@ pub fn is_orphan_temporary(db: &CatalogDb, temp_path_id: &Id) -> Result<bool> {
     Ok(received == 0)
 }
 
-/// Removes one object from the search index.
 fn unindex_search(transaction: &Transaction<'_>, object_id: &Id) -> Result<()> {
     transaction
         .execute(
@@ -694,7 +583,6 @@ mod tests {
         let month = 30 * 24 * 60 * 60 * 1000;
         let trusted = trusted_time::advance(&mut vault.db, start, base).expect("start");
         trash::set(&mut vault.db, &[id], false, trusted).expect("trash");
-        // The device clock jumps a month ahead; the process measured five seconds.
         let jumped =
             trusted_time::advance(&mut vault.db, start + month, base + Duration::from_secs(5))
                 .expect("jump");
@@ -703,7 +591,6 @@ mod tests {
                 .expect("pending")
                 .is_empty()
         );
-        // Real time passes: the entry stays through day 29 and expires on day 30.
         for day in 1..=30u64 {
             let at = base + Duration::from_secs(5 + day * 24 * 60 * 60);
             let now = trusted_time::advance(&mut vault.db, start + month, at).expect("sweep");
@@ -1207,8 +1094,6 @@ mod tests {
         let (object_id, _) = import(&mut vault);
         begin(&mut vault.db, &object_id).expect("begin");
         erase(&mut vault.db, &object_id, 1).expect("erase");
-        // Nothing offers a path back, and the one function that sets ACTIVE is
-        // activation, which inserts rather than updates.
         assert_eq!(
             rejection(begin(&mut vault.db, &object_id)),
             ChurStatus::NotFound
@@ -1289,9 +1174,6 @@ mod tests {
         assert!(!is_orphan_temporary(&vault.db, &container).expect("active"));
         assert!(is_orphan_temporary(&vault.db, &random::id().expect("id")).expect("orphan"));
 
-        // A partial download of an object that a receive plan handed out, as
-        // the own vault's sync plan does for each object it returns, has no
-        // journal record and no stream yet. It stays resumable.
         let pending = random::id().expect("id");
         assert!(is_orphan_temporary(&vault.db, &pending).expect("before the plan"));
         crate::receive_queue::dispatched(&mut vault.db, &vault.collection, &[pending])

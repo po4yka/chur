@@ -25,7 +25,6 @@ import dev.po4yka.chur.ffi.PrivateNoteSelection
 import dev.po4yka.chur.vault.VaultRepository
 import dev.po4yka.chur.vault.VaultState
 
-/** A separate unlocked surface. No public note store or saved-state registry is in this subtree. */
 @Composable
 fun PrivateNotesRoute(
     vault: VaultRepository,
@@ -57,7 +56,6 @@ fun PrivateNotesRoute(
         PrivateNotesController(vault, generation, scope, { close() }, { export(it) }, { touch() }, { encryptedExport(it) }, { note, attachment -> attachmentExport(note, attachment) })
     }
     DisposableEffect(controller, lockOwner) {
-        // An ordinary lock of [lockOwner] saves the open unsaved text before the session closes.
         val unregister = lockOwner?.lockDrafts?.register(LockDrafts.Source(controller::captureForLock))
         onDispose { unregister?.invoke(); controller.close() }
     }

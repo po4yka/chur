@@ -1,10 +1,3 @@
-//! Authenticated range reads over a container the target builds itself.
-//!
-//! A raw-byte fuzzer cannot produce a container that opens, so this target is
-//! the structure-aware half of `FUZZING.md` §4: it encodes a valid container
-//! from arbitrary plaintext, then asks for arbitrary ranges and arbitrary
-//! damage.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -66,9 +59,6 @@ fuzz_target!(|input: Input| {
     if let Some(at) = input.damage_at {
         let index = (at as usize) % container.len();
         container[index] ^= 0x01;
-        // A damaged container either fails to open, or opens and then fails to
-        // verify. What it must never do is return plaintext that differs from
-        // the source without an error.
         if let Ok(reader) = ContainerReader::open(&container, &object_key, &identity) {
             let _ = reader.verify_complete();
             let _ = reader.read_range(input.offset, input.length);

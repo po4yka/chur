@@ -53,7 +53,6 @@ class MosaicGeometryTest {
             assertTrue(bytes <= MosaicBufferByteLimit)
             assertTrue(geometry.coarseSize.width > 0 && geometry.coarseSize.height > 0)
         }
-        // Finite dp and density products can exceed Float.MAX_VALUE; Double arithmetic keeps them valid.
         assertEquals(
             IntSize(1, 1),
             mosaicGeometry(Size(20f, 20f), Float.MAX_VALUE, Float.MAX_VALUE, 4.dp, Float.MAX_VALUE.dp)!!.coarseSize,

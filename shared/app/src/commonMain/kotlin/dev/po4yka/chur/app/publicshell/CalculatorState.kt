@@ -6,7 +6,6 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.round
 
-/** A finite, immediate-execution calculator. It does not parse or evaluate text. */
 data class CalculatorState private constructor(
     val display: String,
     val error: CalculatorError?,
@@ -59,7 +58,6 @@ data class CalculatorState private constructor(
             }
             CalculatorKey.PERCENT -> {
                 val entered = percentEntry ?: display
-                // Keep room for a leading sign in the bounded operand.
                 if (entered.removePrefix("-").length >= 63) return this
                 val value = display.toDouble()
                 val base = if (operation == CalculatorKey.ADD || operation == CalculatorKey.SUBTRACT) stored!!.toDouble() else 1.0
@@ -87,7 +85,6 @@ data class CalculatorState private constructor(
                 "-0" -> "-$digit"
                 else -> input + digit
             }
-            // Input and display work stay bounded even if a button is held down.
             if (input.length > 16 || input.filter { it.isDigit() }.trimStart('0').length > 12) return this
         }
         return copy(display = input, waiting = false, freshInput = false, percentEntry = null,
@@ -109,7 +106,6 @@ data class CalculatorState private constructor(
         error = if (selected == CalculatorKey.DIVIDE && operand.toDouble() == 0.0) CalculatorError.DIVIDE_BY_ZERO else CalculatorError.OUT_OF_RANGE,
     )
 
-    /** Only public calculator values enter platform saved state. No vault state is read. */
     internal fun save(): List<String> = listOf(display, error?.name ?: "", stored ?: "", operation?.name ?: "",
         waiting.toString(), freshInput.toString(), repeatOperation?.name ?: "", repeatOperand ?: "", percentEntry ?: "", storedPercentEntry ?: "")
 
@@ -152,7 +148,6 @@ data class CalculatorState private constructor(
             return format(result)
         }
 
-        /** Twelve significant digits, with bounded scientific notation for extreme values. */
         internal fun format(value: Double): String? {
             if (!value.isFinite() || abs(value) > 1e99 || (value != 0.0 && abs(value) < 1e-99)) return null
             if (value == 0.0) return "0"

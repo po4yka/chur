@@ -23,13 +23,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
-/**
- * The session state machine against the real vault.
- *
- * `docs/security/PROVISIONING.md` §2 makes "no vault" a state rather than an
- * error, and `DESIGN.md` §14 makes the gate between locked and unlocked the
- * only way in. This drives both, plus the lock triggers of §14.
- */
 class VaultRepositoryHostTest {
     private val roots = mutableListOf<File>()
     private var now = 1_700_000_000_000L
@@ -67,8 +60,6 @@ class VaultRepositoryHostTest {
         assertIs<VaultState.Creating>(repository.start(), "a start keeps a waiting creation")
         assertTrue(repository.confirmRecoveryPhrase())
         assertIs<VaultState.Unlocked>(repository.state.value)
-        // §3: the vault is usable at once, which is what step 6 means by
-        // opening the session.
         assertEquals(0, repository.page(ObjectQuery()).objects.size)
         repository.shutdown()
     }
@@ -143,7 +134,6 @@ class VaultRepositoryHostTest {
         assertEquals(1, beforeLockCalls)
         assertIs<VaultState.Locked>(repository.state.value)
 
-        // A locked session has nothing to time out.
         assertEquals(false, repository.lockIfIdle())
         repository.shutdown()
     }
@@ -182,9 +172,6 @@ class VaultRepositoryHostTest {
     fun a_lock_without_a_vault_keeps_no_vault() = runBlocking {
         val repository = repository()
         repository.start()
-        // A new user leaves the application before creating anything. The
-        // background lock has nothing to close, and `Locked` would send the
-        // vault entry to an unlock screen no credential can pass.
         repository.onBackground()
         assertIs<VaultState.NoVault>(repository.state.value)
         repository.lock(LockReason.PANIC)
@@ -199,8 +186,6 @@ class VaultRepositoryHostTest {
         val repository = repository()
         repository.start()
         repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
-        // The handle is private on purpose; the test reads it to show the
-        // session it replaced is gone in Rust, not just forgotten here.
         val handle = VaultRepository::class.java.getDeclaredField("session").apply { isAccessible = true }
         val first = handle.getLong(repository)
 
@@ -217,8 +202,6 @@ class VaultRepositoryHostTest {
     fun a_refused_first_creation_keeps_no_vault() = runBlocking {
         val repository = repository()
         repository.start()
-        // Past the 1 024-byte canonical password limit, so Rust refuses
-        // before anything reaches the disk.
         assertFailsWith<ChurFailure> {
             repository.create(ByteArray(1_025) { 'x'.code.toByte() }, offerRecovery = false)
         }
@@ -247,13 +230,6 @@ class VaultRepositoryHostTest {
         repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
         assertIs<VaultState.Unlocked>(repository.state.value)
 
-        // The Android host calls `start` again whenever the platform recreates
-        // its activity - a locale change, a font-scale change, a display-size
-        // change, a multi-window resize. §8.1 of
-        // `docs/interop/FFI_CONTRACT.md` says there is no per-scene vault
-        // state, so the session outlives the window and the state has to say
-        // so: a `Locked` published here is the unlock screen in front of an
-        // unlocked vault, with the session's handles unreachable.
         assertIs<VaultState.Unlocked>(repository.start())
         assertIs<VaultState.Unlocked>(repository.state.value)
         assertEquals(0, repository.page(ObjectQuery()).objects.size)
@@ -279,8 +255,6 @@ class VaultRepositoryHostTest {
     fun a_phrase_lost_before_confirmation_leaves_no_slot_behind() = runBlocking {
         val repository = repository()
         repository.start()
-        // `PROVISIONING.md` §4 commits the recovery slot only after the phrase
-        // is confirmed, so the creation waits at step 5 of §3.
         assertNotNull(repository.create(PASSWORD.encodeToByteArray(), offerRecovery = true))
         assertIs<VaultState.Creating>(repository.state.value)
         now += LockPolicy.DEFAULT_IDLE_TIMEOUT_MS + 1
@@ -295,8 +269,6 @@ class VaultRepositoryHostTest {
         assertIs<VaultState.Unlocked>(repository.state.value)
         assertEquals(2, repository.slots().size)
 
-        // `RECOVERY.md` §8 from settings: a lock before confirmation closes
-        // the session and the staged slot with it.
         val lost = repository.beginRecoverySlot()
         repository.lock(LockReason.BACKGROUND)
         repository.unlock(PASSWORD.encodeToByteArray())
@@ -320,14 +292,11 @@ class VaultRepositoryHostTest {
         assertTrue(repository.confirmRecoveryPhrase())
         val first = repository.slots().single { it.slotType == RECOVERY }
 
-        // A lock before confirmation keeps the old phrase and adds nothing.
         repository.beginRecoverySlot()
         repository.lock(LockReason.USER)
         repository.unlock(PASSWORD.encodeToByteArray())
         assertEquals(listOf(first), repository.slots().filter { it.slotType == RECOVERY })
 
-        // `RECOVERY.md` §8: each confirmed phrase replaces the one before it,
-        // so the Access list never grows a second Recovery row.
         repository.beginRecoverySlot()
         assertTrue(repository.confirmRecoveryPhrase())
         val new = repository.beginRecoverySlot()
@@ -350,8 +319,6 @@ class VaultRepositoryHostTest {
         repository.start()
         repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
         repository.beginRecoverySlot()
-        // An import from a pipe that nothing writes to runs until the pipe
-        // closes, and each poll of it refreshes the idle clock.
         val fifo = File(roots.last(), "source")
         assertEquals(0, ProcessBuilder("mkfifo", fifo.path).start().waitFor())
         var writer: FileOutputStream? = null
@@ -385,8 +352,6 @@ class VaultRepositoryHostTest {
 
         repository.unlock(PASSWORD.encodeToByteArray())
 
-        // Activating it now would assign over the session the unlock opened,
-        // and one runtime shares one session.
         assertFalse(repository.confirmRecoveryPhrase(), "the unlock abandoned the waiting creation")
         assertIs<VaultState.Unlocked>(repository.state.value)
         assertEquals(1, repository.slots().size, "the session the unlock opened")
@@ -513,7 +478,6 @@ class VaultRepositoryHostTest {
         repository.shutdown()
     }
 
-    /** The integer descriptor behind a JVM stream, which Rust duplicates. */
     private fun descriptorOf(descriptor: FileDescriptor): Int =
         descriptor.javaClass.getDeclaredField("fd").apply { isAccessible = true }.getInt(descriptor)
 
@@ -521,7 +485,6 @@ class VaultRepositoryHostTest {
         const val PASSWORD = "correct horse battery staple"
         const val SECOND_PASSWORD = "a second identity's own passphrase"
 
-        /** The Recovery family, `KEY_SLOTS.md` §1. */
         const val RECOVERY = 4
     }
 }

@@ -23,8 +23,6 @@ class AndroidArchiveInputTest {
     @Test
     fun formatMarkerAllowsSeekableTransportWithoutClaimingAuthentication() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        // Synthetic marker-prefixed bytes exercise transport only. They are not
-        // an authenticated package, and no native restore is called by this test.
         val expected = "CHURBAK1".encodeToByteArray() + IncomingShareFixtureProvider.fixtureBytes()
         val selected = File.createTempFile("selected-package-", ".bin", context.cacheDir)
         selected.writeBytes(expected)
@@ -59,7 +57,6 @@ class AndroidArchiveInputTest {
                 } catch (_: IOException) { }
                 assertEquals(before, stagedNames())
             }
-            // Also reject ordinary bytes arriving through the separate test APK's pipe.
             try {
                 AndroidArchiveInput.open(context, IncomingShareFixtureProvider.uriFor("file")).close()
                 fail("Unmarked provider bytes were accepted")

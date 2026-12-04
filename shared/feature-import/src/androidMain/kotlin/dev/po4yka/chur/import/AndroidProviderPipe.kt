@@ -13,13 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * The provider side has no vault, password, callback, or native operation handle.
- * A blocked provider retains one worker and at most one 64 KiB application buffer.
- * Native workers only see a pipe, whose waits are cancellable.
- */
 object AndroidProviderPipe {
-    // External archives accept at most 32 sources. There is no task queue.
     private val inputSlots = Semaphore(32)
     private val outputSlots = Semaphore(4)
     private const val BUFFER_SIZE = 64 * 1024
@@ -47,7 +41,6 @@ object AndroidProviderPipe {
                             else Os.read(provider.fileDescriptor, bytes, 0, bytes.size)
                         if (stopped.get()) break
                         if (count == 0) {
-                            // Only a confirmed provider EOF may become a native EOF.
                             pipe[1].close()
                             break
                         }
@@ -56,12 +49,8 @@ object AndroidProviderPipe {
                         bytes.fill(0)
                     }
                 } catch (_: Exception) {
-                    // Keep the writer open on an I/O failure. Native's stalled-read
-                    // timeout must fail and roll back, never commit a truncated import.
                 } finally {
                     bytes.fill(0)
-                    // Probes and preview readers still use the original descriptor.
-                    // Their owner releases it only after native operation teardown.
                     released.await()
                     try { pipe[1].close() } finally {
                         try { provider.close() } finally { inputSlots.release() }
@@ -107,7 +96,6 @@ object AndroidProviderPipe {
                 } finally {
                     bytes.fill(0)
                     try { pipe[0].close() } finally {
-                        // A provider close may also block. It stays on this keyless worker.
                         try { provider.close() } catch (caught: Exception) { failure.compareAndSet(null, caught) }
                         finally { outputSlots.release(); done.countDown() }
                     }
@@ -115,7 +103,6 @@ object AndroidProviderPipe {
             }, "chur-provider-output").apply { isDaemon = true }.start()
         }
 
-        /** Copies an already complete encrypted package from app-private storage. */
         fun copyCiphertext(source: ParcelFileDescriptor) {
             val bytes = ByteArray(BUFFER_SIZE)
             try {
@@ -129,7 +116,6 @@ object AndroidProviderPipe {
             } finally { bytes.fill(0) }
         }
 
-        /** Called only after the native operation has released its duplicate. */
         fun finish() {
             closeNative()
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
@@ -143,7 +129,6 @@ object AndroidProviderPipe {
             failure.get()?.let { throw IOException("Provider output failed", it) }
         }
 
-        /** Lock only signals. It never joins a worker or closes a foreign descriptor. */
         fun cancel() { stopped.set(true) }
 
         override fun close() { cancel(); closeNative() }
@@ -153,17 +138,12 @@ object AndroidProviderPipe {
         }
     }
 
-    /** Takes provider ownership after a successful return. */
     fun input(provider: ParcelFileDescriptor, seekable: Boolean): Input = Input(provider, seekable).also { it.start() }
 
-    /** Takes provider ownership after a successful return. */
     fun output(provider: ParcelFileDescriptor): Output = output { provider }
 
-    /** Reserve a worker before the caller opens a foreign descriptor. The opener is not retained. */
     fun output(openProvider: () -> ParcelFileDescriptor): Output {
         if (!outputSlots.tryAcquire()) throw IOException("Too many provider output workers")
-        // Allocate local descriptors before acquiring a foreign handle. An EMFILE
-        // failure must not leave a provider FD with no worker to close it.
         val pipe = try { nonblockingPipe() }
         catch (failure: Throwable) { outputSlots.release(); throw failure }
         val provider = try { openProvider() } catch (failure: Throwable) {
@@ -173,8 +153,6 @@ object AndroidProviderPipe {
         return Output(provider, pipe).also { it.start() }
     }
 
-    // Os.fcntlInt requires API 30. Reopen only our own FIFO endpoints with the
-    // API 21 open call so both ends are nonblocking before they leave the factory.
     private fun nonblockingPipe(): Array<ParcelFileDescriptor> {
         val original = ParcelFileDescriptor.createPipe()
         var reader: ParcelFileDescriptor? = null

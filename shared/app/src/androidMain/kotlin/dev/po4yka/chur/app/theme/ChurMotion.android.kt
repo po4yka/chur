@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
-/** Observe the system setting without changing it or requesting write access. */
 @Composable
 internal actual fun rememberReducedMotion(): Boolean {
     val resolver: ContentResolver? = LocalContext.current.contentResolver
@@ -31,7 +30,6 @@ internal actual fun rememberReducedMotion(): Boolean {
                 resolver.registerContentObserver(Settings.Global.getUriFor(setting), false, observer)
             }
         }.isSuccess
-        // Read after registration so a change during setup cannot leave stale state.
         reducedMotion = !observing || readReducedMotion(resolver)
         onDispose {
             observing = false
@@ -50,8 +48,6 @@ private fun readReducedMotion(resolver: ContentResolver?): Boolean =
     runCatching {
         if (resolver == null) return@runCatching true
         motionSettings.any { setting ->
-            // An unset scale uses Android's normal 1x default. A stored value
-            // that cannot be parsed remains a conservative reduced-motion case.
             val stored = Settings.Global.getString(resolver, setting)
             val scale = if (stored == null) 1f else stored.toFloatOrNull() ?: 0f
             !scale.isFinite() || scale <= 0f

@@ -37,14 +37,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * A user-enabled command channel for the currently open vault, for `adb forward` only.
- *
- * It listens on an abstract-namespace UNIX socket with a random name, not on TCP:
- * any local app can connect to a loopback port. The kernel reports the peer UID,
- * and only ADB ([isAdbPeer]) is served, so an app that learns the session link
- * still cannot connect.
- */
 internal class DeviceControlBridge(
     private val context: Context,
     private val controller: ChurController,
@@ -80,7 +72,6 @@ internal class DeviceControlBridge(
             if (it.generation == unlocked.generation) return it.pairing
             stop(it)
         }
-        // A random name: another app cannot bind it first and take the forward.
         val name = "chur-dc-" + ByteArray(8).also(random::nextBytes).hex()
         val listener = LocalServerSocket(name)
         val current = Session(listener, Pairing(name, ByteArray(16).also(random::nextBytes).hex()),
@@ -140,13 +131,9 @@ internal class DeviceControlBridge(
     @Synchronized private fun stop(current: Session) {
         if (session !== current) return
         session = null
-        // Connected goes first: a watcher that sees the pairing end must not still
-        // see a connected computer.
         _connected.value = false
         _pairing.value = null
         current.job.cancel()
-        // Closing a LocalServerSocket does not wake a blocked accept(). A connection
-        // does: the accept thread sees the ended session and exits.
         runCatching { LocalSocket().use { it.connect(LocalSocketAddress(current.pairing.socket)) } }
         runCatching { current.listener.close() }
         current.client?.hangUp()
@@ -512,7 +499,6 @@ internal class DeviceControlBridge(
 
     private class CursorStale : IllegalArgumentException()
 
-    /** Offset pages are bound to the complete ordered snapshot, so edits cannot silently skip rows. */
     private fun paged(request: JSONObject, key: String, items: List<JSONObject>,
         response: JSONObject = JSONObject()): JSONObject {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -590,7 +576,6 @@ internal class DeviceControlBridge(
         const val FRAME_TIMEOUT_MS = 60_000L
     }
 
-    /** Both reads and writes have an absolute deadline; slow trickles cannot renew it. */
     private class Peer(private val socket: LocalSocket, private val frameTimeoutMs: Long,
         handshakeTimeoutMs: Long, private val expired: () -> Unit, private val activity: () -> Unit) {
         private val input = DataInputStream(socket.getInputStream())
@@ -658,18 +643,10 @@ internal class DeviceControlBridge(
     }
 }
 
-/**
- * Close a connection so that the peer sees the end at once. A plain close does not
- * wake a thread of this process that is blocked in a read of the same socket.
- */
 private fun LocalSocket.hangUp() {
     runCatching { shutdownInput() }
     runCatching { shutdownOutput() }
     runCatching { close() }
 }
 
-/**
- * The peers that `adb forward` connects as: the shell UID, and root under `adb root`.
- * Root already has full access to the device, so accepting it adds no reach.
- */
 internal fun isAdbPeer(uid: Int): Boolean = uid == Process.SHELL_UID || uid == Process.ROOT_UID

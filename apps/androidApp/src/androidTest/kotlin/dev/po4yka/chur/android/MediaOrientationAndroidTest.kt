@@ -17,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual JPEG EXIF, sampled Android pixels, and re-encoded derivative pixels. */
 @RunWith(AndroidJUnit4::class)
 class MediaOrientationAndroidTest {
     @Test

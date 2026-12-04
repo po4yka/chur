@@ -1,18 +1,3 @@
-//! Benchmarks for the two Phase 0 measurements.
-//!
-//! `ROADMAP.md` Phase 0 asks for candidate chunk sizes and Argon2id profiles to
-//! be benchmarked. `docs/assurance/PERFORMANCE_BUDGETS.md` §1 sets the
-//! measurement principles: report p50, p95, and p99, record the sample size,
-//! and separate the crypto and storage cost from platform work.
-//!
-//! These are deliberately not a benchmark framework. The measurement has to
-//! run on an Android device and an iOS device through the same code path as
-//! the CLI, so it is a subcommand of the binary that already builds for both,
-//! and it takes no dependency a framework would add.
-//!
-//! Nothing here is a gate. §1 of that document requires evidence before a
-//! proposal becomes one, and this produces the evidence.
-
 use std::time::{Duration, Instant};
 
 use chur_core::Id;
@@ -26,7 +11,6 @@ use chur_format::container::{
     encode_container,
 };
 
-/// One measured distribution.
 struct Samples {
     values: Vec<Duration>,
 }
@@ -88,16 +72,6 @@ fn identity() -> Result<StreamIdentity> {
     })
 }
 
-/// Benchmarks the chunk-size candidates of `OBJECT_CONTAINER_V1.md` §6.
-///
-/// It reports three costs per candidate, because they trade against each other:
-/// sealing a whole object, verifying it completely, and one random single-byte
-/// range read, which is the seek amplification a larger chunk buys.
-///
-/// # Errors
-///
-/// Returns an error when a construction fails, which for fixed inputs means the
-/// library is broken.
 pub fn chunk_sizes(object_bytes: usize, iterations: usize) -> Result<()> {
     let object_key = Key::new([0x77; 32]);
     let plaintext = pattern(object_bytes);
@@ -147,9 +121,6 @@ pub fn chunk_sizes(object_bytes: usize, iterations: usize) -> Result<()> {
             reader.verify_complete().map(|_| ())
         })?;
 
-        // One byte at a pseudo-random offset. The cost is one whole chunk
-        // authenticated for one byte returned, which is the amplification the
-        // candidate is chosen against.
         let reader = ContainerReader::open(&container, &object_key, &identity()?)?;
         let mut offset = 0u64;
         let seek = measure(iterations.max(16), || {
@@ -177,20 +148,6 @@ pub fn chunk_sizes(object_bytes: usize, iterations: usize) -> Result<()> {
     Ok(())
 }
 
-/// Benchmarks Argon2id profiles against the interactive target.
-///
-/// `PASSWORD_PROFILE.md` §4 fixes the floor at 65536 KiB, 3 iterations, and
-/// parallelism 1, and sets an interactive target of roughly 350 to 750 ms per
-/// derivation on the floor device. `KEY_SLOTS.md` §8 runs two candidates per
-/// unlock attempt, so the whole-attempt cost is twice a single derivation.
-///
-/// Calibration may raise memory or iterations inside the §18.3 bounds and may
-/// never lower any parameter, so a candidate below the floor is not measured.
-///
-/// # Errors
-///
-/// Returns an error when a derivation fails, which for a valid profile means
-/// the device could not allocate the memory it requires.
 pub fn argon2(iterations: usize) -> Result<()> {
     let salt = [0x77u8; 16];
     let password = b"correct horse battery staple";
@@ -243,25 +200,6 @@ pub fn argon2(iterations: usize) -> Result<()> {
     Ok(())
 }
 
-/// Benchmarks the random-seek budget of `PERFORMANCE_BUDGETS.md` §2.
-///
-/// The row is "random video seek crypto/data-source overhead, p95 <150 ms
-/// excluding codec/network", so this measures what a player's data source costs
-/// and nothing a codec does: opening a reader on a committed container and
-/// pulling one range at a pseudo-random offset, through the same
-/// `chur_media::reader` a Media3 `DataSource` and an
-/// `AVAssetResourceLoaderDelegate` call.
-///
-/// It differs from the seek column of [`chunk_sizes`] in the two ways that
-/// matter for the budget. The container is written at the 1 MiB video chunk of
-/// `OBJECT_CONTAINER_V1.md` §6 rather than at every candidate, and the range is
-/// a player-sized read rather than one byte, so the number includes the copy a
-/// player actually asks for.
-///
-/// # Errors
-///
-/// Returns an error when a construction fails, which for fixed inputs means the
-/// library is broken.
 pub fn random_seek(object_bytes: usize, iterations: usize, range_bytes: usize) -> Result<()> {
     let object_key = Key::new([0x77; 32]);
     let plaintext = pattern(object_bytes);
@@ -290,8 +228,6 @@ pub fn random_seek(object_bytes: usize, iterations: usize, range_bytes: usize) -
     println!("  samples           {iterations}");
     println!();
 
-    // One reader held across the seeks, which is what a player does: it opens
-    // a data source once and seeks inside it many times.
     let reader = ContainerReader::open(&container, &object_key, &identity()?)?;
     let span = (object_bytes - range_bytes) as u64;
     let mut offset: u64 = 1;
@@ -304,8 +240,6 @@ pub fn random_seek(object_bytes: usize, iterations: usize, range_bytes: usize) -
             .map(|_| ())
     })?;
 
-    // A cold seek reopens the reader, which is what happens after a lock and
-    // after a process death: the manifest is authenticated again first.
     let cold = measure(iterations, || {
         offset = offset
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -333,21 +267,6 @@ pub fn random_seek(object_bytes: usize, iterations: usize, range_bytes: usize) -
     Ok(())
 }
 
-/// Benchmarks the lock-invalidation budget of `PERFORMANCE_BUDGETS.md` §2.
-///
-/// The row is "panic/explicit lock native invalidation, p95 <100 ms; UI cover
-/// immediate". This measures the native half: `Session::lock`, which closes the
-/// catalog and clears the plaintext scratch directory of
-/// `PLAINTEXT_LIFECYCLE.md` §5.
-///
-/// It does not measure the whole of §8 there. Step 6, zeroizing the root, runs
-/// on `Drop` rather than inside `lock`, and the UI cover is a host concern that
-/// §2 already separates. What is measured is the part a lock latency budget is
-/// about: the moment after which no handle can read plaintext.
-///
-/// # Errors
-///
-/// Returns an error when a vault cannot be created in the temporary directory.
 pub fn lock_invalidation(iterations: usize) -> Result<()> {
     use chur_catalog::paths::VaultRoot;
 
@@ -367,8 +286,6 @@ pub fn lock_invalidation(iterations: usize) -> Result<()> {
         ));
         let root = VaultRoot::new(path.clone());
         let mut session = chur_catalog::vault::create(&root, password, now)?.activate()?;
-        // A scratch entry and an open catalog are what a lock has to clear, so
-        // the vault is put in the state an unlocked session is really in.
         let _ = chur_catalog::store::albums(session.catalog_ref()?)?;
 
         let started = Instant::now();

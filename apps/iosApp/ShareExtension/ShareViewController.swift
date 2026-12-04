@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-/// A real Share extension. Completion returns to the source app; no URL-opening hacks.
 final class ShareViewController: UIViewController {
     private let stateLock = NSLock()
     private var cancelled = false
@@ -88,7 +87,6 @@ final class ShareViewController: UIViewController {
     @objc private func complete() { extensionContext?.completeRequest(returningItems: nil) }
     private func fail(_ message: String) { guard active else { return }; status.text = message; busy = false; save.isEnabled = true }
     private func save(_ provider: NSItemProvider, inbox: IncomingShareInbox, batch: URL, seenText: IncomingShareTextSet) throws {
-        // Provider URLs are valid only inside the completion handler. Encrypt there.
         let selected = provider.registeredTypeIdentifiers.first {
             guard let type = UTType($0) else { return false }
             return type.conforms(to: .data) && !type.conforms(to: .url)
@@ -142,10 +140,7 @@ final class ShareViewController: UIViewController {
                     else if let data = value as? Data, data.count <= 1024 * 1024 { text = String(data: data, encoding: .utf8) }
                     else { text = nil }
                     guard let text, text.utf8.count <= 1024 * 1024 else { done(.failure(IncomingShareFailure.limit)); return }
-                    // A host may repeat the same payload in its attachment and
-                    // attributed body. Keep it once, using exact UTF-8 equality.
                     guard seenText.insert(text) else { done(.success(())); return }
-                    // Text is bounded in memory. No temporary plaintext file is created.
                     do { try inbox.appendText(text, name: isURL ? "shared-link.txt" : "shared-text.txt", to: batch, shouldContinue: { self.active }); done(.success(())) }
                     catch { done(.failure(error)) }
                 }

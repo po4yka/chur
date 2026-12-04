@@ -17,7 +17,6 @@ SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
 def save_png(image, path):
-    # Remove near-transparent generation/resampling speckles, retaining edge AA.
     image = image.copy()
     image.putalpha(image.getchannel("A").point(lambda value: value if value > 8 else 0))
     image.save(path, icc_profile=SRGB)
@@ -27,12 +26,8 @@ def monochrome(source):
     """Map the authored grayscale regions to a single-color alpha mask."""
     gray = source.convert("L")
     alpha = source.getchannel("A")
-    # The deep reflection becomes negative space; mirror and outside spirit
-    # remain filled. Its white reflected eyes remain positive shapes.
     fill = gray.point(lambda value: 255 if value >= 90 else 0)
     mask = ImageChops.multiply(alpha, fill)
-    # The two white eyes enclosed in the outside spirit become negative space.
-    # Connected components distinguish them from the large white mirror face.
     white = ImageChops.multiply(gray.point(lambda v: 255 if v > 225 else 0), alpha)
     points = {(x, y) for y in range(309, 718) for x in range(681, 912)
               if white.getpixel((x, y)) > 128}
@@ -61,7 +56,6 @@ def monochrome(source):
 
 
 def adaptive_canvas(source):
-    # Keep all meaningful artwork within the adaptive icon's central safe area.
     scaled = source.resize((737, 737), Image.Resampling.LANCZOS)
     result = Image.new("RGBA", (1024, 1024))
     result.alpha_composite(scaled, (143, 143))
@@ -80,12 +74,9 @@ if __name__ == "__main__":
                               ("xxhdpi", 324), ("xxxhdpi", 432)):
             path = ROOT / f"apps/androidApp/src/main/res/mipmap-{density}/ic_launcher_{name}.png"
             save_png(adaptive.resize((size, size), Image.Resampling.LANCZOS), path)
-    # Store artwork has a full-bleed square background, without a launcher mask.
     store = Image.new("RGBA", foreground.size, "#0A0A0A")
     store.alpha_composite(foreground)
     store.resize((512, 512), Image.Resampling.LANCZOS).save(ART / "play-store-512.png", icc_profile=SRGB)
-    # Splash is much larger than a launcher icon. Preserve the 1024px master
-    # instead of enlarging a density-specific launcher bitmap.
     splash = ROOT / "apps/androidApp/src/main/res/drawable-nodpi/ic_splash_foreground.png"
     splash.parent.mkdir(parents=True, exist_ok=True)
     save_png(adaptive_canvas(foreground), splash)

@@ -1,4 +1,3 @@
-/* Generates a synthetic finite animation with the libjxl reference encoder. */
 #include <jxl/encode.h>
 #include <stdint.h>
 #include <stdio.h>

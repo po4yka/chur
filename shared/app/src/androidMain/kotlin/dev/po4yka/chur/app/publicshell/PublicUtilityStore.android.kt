@@ -15,7 +15,6 @@ actual fun publicUtilityStore(publicDirectory: String, settingsDirectory: String
     fun file(key: String): File {
         require(key in setOf("entry", "appearance", "calculator", "pet"))
         val parent = File(if (key == "entry") settingsDirectory else publicDirectory)
-        // Android's trusted files anchor can use a /data/data alias. Reject links below it.
         check(!Files.isSymbolicLink(parent.toPath()))
         check(parent.isDirectory || parent.mkdirs())
         check(!Files.isSymbolicLink(parent.toPath()))

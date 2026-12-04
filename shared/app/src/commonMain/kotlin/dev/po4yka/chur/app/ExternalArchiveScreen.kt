@@ -29,7 +29,6 @@ import dev.po4yka.chur.app.vault.OperationProgressCard
 import dev.po4yka.chur.app.vault.SelectiveExportDialog
 import dev.po4yka.chur.imports.PickedMedia
 
-/** Provider grants are transient; only the active controller job may consume them. */
 class ExternalArchiveSelection(
     val count: Int,
     val open: suspend (Int, (Long, Long) -> Boolean) -> PickedMedia?,
@@ -41,7 +40,6 @@ class ExternalArchiveSelection(
     override fun toString(): String = "ExternalArchiveSelection(<redacted>)"
 }
 
-/** Main-thread owner of picker grants and credentials before transfer to the job. */
 class ExternalArchiveOwner(private val controller: ChurController) {
     private val visit = controller.externalArchiveVisit
     private var disposed = false

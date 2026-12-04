@@ -1,5 +1,3 @@
-//! Derived operation keys and opaque selectors of ADR-0051.
-
 use std::collections::BTreeMap;
 
 use chur_core::limits::ID_LEN;
@@ -7,7 +5,6 @@ use chur_core::{ChurStatus, Error, Id, Result};
 use chur_crypto::kdf;
 use chur_crypto::{Context, Key, Label};
 
-/// One in-memory routing and encryption domain for sync operations.
 pub struct KeyDomain {
     selector: Id,
     operation_key: Key,
@@ -15,17 +12,14 @@ pub struct KeyDomain {
     collection_epoch: u64,
 }
 
-/// The unlocked session's map from opaque selectors to operation keys.
 pub struct KeyDirectory(BTreeMap<Id, KeyDomain>);
 
 impl KeyDirectory {
-    /// Starts a directory with the required root-operation domain.
     pub fn new(root: &Key, vault_id: &Id) -> Result<Self> {
         let root = KeyDomain::root(root, vault_id)?;
         Ok(Self(BTreeMap::from([(*root.selector(), root)])))
     }
 
-    /// Adds a derived collection epoch and rejects a selector collision.
     pub fn insert(&mut self, domain: KeyDomain) -> Result<()> {
         self.check_insert(&domain)?;
         if self.0.contains_key(domain.selector()) {
@@ -35,7 +29,6 @@ impl KeyDirectory {
         Ok(())
     }
 
-    /// Checks a candidate domain without changing the directory.
     pub fn check_insert(&self, domain: &KeyDomain) -> Result<()> {
         if let Some(existing) = self.0.get(domain.selector()) {
             if existing.same_domain(domain) {
@@ -49,18 +42,15 @@ impl KeyDirectory {
         Ok(())
     }
 
-    /// Whether a selector already has authenticated local key material.
     #[must_use]
     pub fn contains_selector(&self, selector: &Id) -> bool {
         self.0.contains_key(selector)
     }
 
-    /// Resolves an operation key without revealing the selector's domain.
     pub fn operation_key(&self, selector: &Id) -> Result<&Key> {
         Ok(self.domain(selector)?.operation_key())
     }
 
-    /// Resolves the complete authenticated key domain for one selector.
     pub fn domain(&self, selector: &Id) -> Result<&KeyDomain> {
         self.0.get(selector).ok_or_else(|| {
             Error::new(
@@ -72,7 +62,6 @@ impl KeyDirectory {
 }
 
 impl KeyDomain {
-    /// Derives the root-operation domain from a vault root secret.
     pub fn root(root: &Key, vault_id: &Id) -> Result<Self> {
         Self::derive(
             root,
@@ -84,7 +73,6 @@ impl KeyDomain {
         )
     }
 
-    /// Derives one collection-operation domain from its collection key epoch.
     pub fn collection(collection_key: &Key, collection_id: &Id, epoch: u64) -> Result<Self> {
         Self::derive(
             collection_key,
@@ -96,25 +84,21 @@ impl KeyDomain {
         )
     }
 
-    /// The opaque routing value carried by an operation.
     #[must_use]
     pub const fn selector(&self) -> &Id {
         &self.selector
     }
 
-    /// The key that seals and opens operation payloads in this domain.
     #[must_use]
     pub const fn operation_key(&self) -> &Key {
         &self.operation_key
     }
 
-    /// Collection identifier, or the vault identifier for the root domain.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// Collection epoch, or zero for the root domain.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch

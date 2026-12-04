@@ -1,15 +1,3 @@
-//! The vault subcommands.
-//!
-//! `docs/ARCHITECTURE.md` §9 makes the CLI a first-class component: the storage
-//! format must be testable and recoverable independently of Android and iOS UI
-//! code. These subcommands are that, for the whole Phase 1 flow: create a
-//! vault, unlock it, import, list, read, export, verify, and delete.
-//!
-//! A password reaches the process through an environment variable or a file
-//! rather than an argument. `docs/security/PLAINTEXT_LIFECYCLE.md` §10 forbids
-//! a private value in a diagnostic, and an argument is in `/proc`, in the shell
-//! history, and in `ps` output for every user on the machine.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -23,10 +11,6 @@ use chur_media::import::{CanonicalMedia, SourceCapability};
 use chur_media::{export, import, integrity, reader};
 use zeroize::Zeroizing;
 
-/// Reads the password from the environment or a file.
-///
-/// `CHUR_PASSWORD` is read first, then `--password-file`. Neither is an
-/// argument, for the reason in the module comment.
 pub fn read_password(file: Option<&Path>) -> Result<Zeroizing<Vec<u8>>> {
     if let Ok(value) = std::env::var("CHUR_PASSWORD") {
         return Ok(Zeroizing::new(value.into_bytes()));
@@ -41,8 +25,6 @@ pub fn read_password(file: Option<&Path>) -> Result<Zeroizing<Vec<u8>>> {
         std::fs::read(path)
             .map_err(|_| chur_core::err!(IoFailure, "the password file could not be read"))?,
     );
-    // A trailing newline is what an editor and `echo` both leave, and a user who
-    // typed the password into a file did not intend it.
     if bytes.ends_with(b"\n") {
         bytes.pop();
     }
@@ -52,12 +34,10 @@ pub fn read_password(file: Option<&Path>) -> Result<Zeroizing<Vec<u8>>> {
     Ok(bytes)
 }
 
-/// The time that trash retention is judged against, `CATALOG_SCHEMA_V18.md`.
 fn trusted_now(session: &mut Session) -> Result<u64> {
     chur_catalog::trusted_time::now(session.catalog()?, now_ms())
 }
 
-/// The device clock in milliseconds, `CATALOG_SCHEMA_V1.md` §8.1. Retention does not use it directly.
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -66,17 +46,12 @@ pub fn now_ms() -> u64 {
         })
 }
 
-/// Creates a vault and prints the recovery phrase when one is requested.
 pub fn create(root: &Path, password: &[u8], recovery: bool) -> Result<()> {
     let directory = VaultRoot::new(root.to_path_buf());
     let mut creation = vault::create(&directory, password, now_ms())?;
     if recovery {
         let secret = creation.add_recovery_slot()?;
         let phrase = chur_crypto::recovery::to_phrase(&secret);
-        // The one place this binary prints a secret, and only because
-        // `docs/security/RECOVERY.md` §2 requires the user to see it exactly
-        // once. It goes to standard output so a caller can redirect it; it is
-        // never logged and never shown again.
         println!("recovery phrase (shown once, store it offline):");
         println!("{}", phrase.as_str());
     }
@@ -85,17 +60,12 @@ pub fn create(root: &Path, password: &[u8], recovery: bool) -> Result<()> {
     Ok(())
 }
 
-/// Unlocks a vault with a password.
 pub fn unlock(root: &Path, password: &[u8]) -> Result<Session> {
     let directory = VaultRoot::new(root.to_path_buf());
     let session = vault::unlock_with_password(&directory, password, now_ms())?;
     after_unlock(session)
 }
 
-/// Unlocks a vault with the recovery phrase, `docs/security/RECOVERY.md`.
-///
-/// The phrase is read from `CHUR_RECOVERY_PHRASE` for the same reason a
-/// password is never an argument.
 pub fn unlock_with_recovery(root: &Path) -> Result<Session> {
     let Ok(phrase) = std::env::var("CHUR_RECOVERY_PHRASE") else {
         bail!(
@@ -109,13 +79,6 @@ pub fn unlock_with_recovery(root: &Path) -> Result<Session> {
     after_unlock(session)
 }
 
-/// The work every unlock does before the caller sees the session.
-///
-/// It runs the same startup work as `chur_vault_unlock`, except the
-/// sync-staging sweep, which belongs to the native host's sync surface and
-/// which the command line does not use. A failure locks the session before it
-/// returns, as the native unlock does, so the lock path still removes the
-/// scratch directory and closes the catalog.
 fn after_unlock(mut session: Session) -> Result<Session> {
     match startup_work(&mut session) {
         Ok(()) => Ok(session),
@@ -127,13 +90,8 @@ fn after_unlock(mut session: Session) -> Result<Session> {
 }
 
 fn startup_work(session: &mut Session) -> Result<()> {
-    // `CATALOG_SCHEMA_V1.md` §14.1: garbage collection runs at the first unlock
-    // of a session, and `OBJECT_CONTAINER_V1.md` §14.4 reconciles the journal
-    // and deletes temporary containers that no journal record names. They run
-    // here rather than at each call site, so no unlock path can skip them.
     let killed = import::reconcile(session)?;
     let orphans = import::sweep_orphan_temporaries(session)?;
-    // `PLAINTEXT_LIFECYCLE.md` §5, and the catalog snapshot of a killed backup.
     export::clear_scratch(session)?;
     chur_media::backup::clear_snapshot(session)?;
     let swept = collect_deletions(session)?;
@@ -151,7 +109,6 @@ fn startup_work(session: &mut Session) -> Result<()> {
     Ok(())
 }
 
-/// Completes every deletion left half-finished, §14.1.
 pub fn collect_deletions(session: &mut Session) -> Result<usize> {
     let store_id = session.object_store_id();
     let root = session.root_dir().clone();
@@ -179,7 +136,6 @@ pub fn collect_deletions(session: &mut Session) -> Result<usize> {
     Ok(count)
 }
 
-/// Imports one file.
 pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Result<Id> {
     let mut file = std::fs::File::open(path)
         .map_err(|_| chur_core::err!(IoFailure, "the source could not be opened"))?;
@@ -196,16 +152,8 @@ pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Re
             .file_name()
             .and_then(|name| name.to_str())
             .map(str::to_owned),
-        // The CLI has no provider metadata, so §8.1's substitution applies: the
-        // capture time is set to the import time and the row records that it
-        // was substituted.
         capture_time_ms: None,
     };
-    // §1 of the media pipeline puts codec probing on the platform and the CLI
-    // has no decoder, so the class comes from the caller's declared type and
-    // the dimensions stay zero. An image imported here is an image with no
-    // dimensions, which §5.1 of the container format permits, rather than a
-    // guess at a size nothing measured.
     let media = CanonicalMedia {
         media_class: class_of(content_type),
         width: 0,
@@ -214,9 +162,6 @@ pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Re
     };
     let now = now_ms();
     let running = import::begin(session, capability, media, now)?;
-    // One refill loop lives in `chur_media::import`, so the memory bound and
-    // the cancellation behaviour are properties of that code rather than of
-    // each caller. The CLI never cancels, so it passes `Uninterrupted`.
     import::stream_into(
         running,
         session,
@@ -227,7 +172,6 @@ pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Re
     )
 }
 
-/// Prints one page of a scope.
 pub fn list(
     session: &Session,
     scope: Scope,
@@ -284,7 +228,6 @@ fn summary_name(value: u8) -> &'static str {
     }
 }
 
-/// Exports one object to a path.
 pub fn export_object(session: &Session, object_id: &Id, destination: &Path) -> Result<u64> {
     crate::output::write_new(destination, |file| {
         export::export_stream(
@@ -297,7 +240,6 @@ pub fn export_object(session: &Session, object_id: &Id, destination: &Path) -> R
     })
 }
 
-/// Scans every object and prints its verdict.
 pub fn verify(session: &mut Session) -> Result<()> {
     let objects = store::integrity_scan_targets(session.catalog_ref()?)?;
     let mut verified = 0usize;
@@ -326,7 +268,6 @@ pub fn verify(session: &mut Session) -> Result<()> {
     Ok(())
 }
 
-/// Prints one object's detail record.
 pub fn inspect_object(session: &Session, object_id: &Id) -> Result<()> {
     let catalog = session.catalog_ref()?;
     let object = store::object(catalog, object_id)?;
@@ -371,7 +312,6 @@ pub fn inspect_object(session: &Session, object_id: &Id) -> Result<()> {
     Ok(())
 }
 
-/// Reads a plaintext range and writes it to standard output.
 pub fn read_range(session: &Session, object_id: &Id, offset: u64, length: u64) -> Result<()> {
     let mut handle = reader::open(session, object_id, StreamKind::Original)?;
     let bytes = handle.read_range(offset, length)?;
@@ -380,19 +320,16 @@ pub fn read_range(session: &Session, object_id: &Id, offset: u64, length: u64) -
         .map_err(|_| chur_core::err!(IoFailure, "standard output rejected a write"))
 }
 
-/// Moves one active object to trash.
 pub fn delete(session: &mut Session, object_id: &Id) -> Result<()> {
     let trusted = trusted_now(session)?;
     chur_catalog::trash::set(session.catalog()?, &[*object_id], false, trusted)
 }
 
-/// Restores one trashed object.
 pub fn restore(session: &mut Session, object_id: &Id) -> Result<()> {
     let trusted = trusted_now(session)?;
     chur_catalog::trash::set(session.catalog()?, &[*object_id], true, trusted)
 }
 
-/// Restores every unexpired trash entry atomically.
 pub fn restore_all(session: &mut Session) -> Result<()> {
     let ids = chur_catalog::trash::pending(session.catalog_ref()?, None)?;
     if ids.is_empty() {
@@ -402,7 +339,6 @@ pub fn restore_all(session: &mut Session) -> Result<()> {
     chur_catalog::trash::set(session.catalog()?, &ids, true, trusted)
 }
 
-/// Permanently erases one object and rolls its garbage collection forward.
 pub fn purge(session: &mut Session, object_id: &Id) -> Result<()> {
     if !matches!(
         store::object(session.catalog_ref()?, object_id)?.state,
@@ -417,7 +353,6 @@ pub fn purge(session: &mut Session, object_id: &Id) -> Result<()> {
     collect_deletions(session).map(|_| ())
 }
 
-/// Permanently erases all objects in trash.
 pub fn empty_trash(session: &mut Session) -> Result<()> {
     let ids = chur_catalog::trash::pending(session.catalog_ref()?, None)?;
     for id in ids {
@@ -426,7 +361,6 @@ pub fn empty_trash(session: &mut Session) -> Result<()> {
     Ok(())
 }
 
-/// Parses a 32-character hexadecimal identifier.
 pub fn parse_id(value: &str) -> Result<Id> {
     let bytes = hex::decode(value).map_err(|_| {
         Error::new(
@@ -437,7 +371,6 @@ pub fn parse_id(value: &str) -> Result<Id> {
     Id::from_slice(&bytes)
 }
 
-/// Turns a scope name and an optional identifier into a query scope.
 pub fn parse_scope(name: &str, id: Option<&str>) -> Result<Scope> {
     Ok(match name {
         "timeline" => Scope::Timeline,
@@ -455,7 +388,6 @@ pub fn parse_scope(name: &str, id: Option<&str>) -> Result<Scope> {
     })
 }
 
-/// Turns a sort name into a query sort.
 pub fn parse_sort(name: &str) -> Result<Sort> {
     Ok(match name {
         "capture-desc" => Sort::CaptureDesc,
@@ -465,11 +397,6 @@ pub fn parse_sort(name: &str) -> Result<Sort> {
     })
 }
 
-/// The media class a content type implies, for a CLI import.
-///
-/// It is deliberately coarse: `MEDIA_PIPELINE.md` §1 puts codec probing on the
-/// platform, and the CLI has no decoder, so an import here is opaque unless the
-/// caller names a class.
 #[must_use]
 pub fn class_of(content_type: &str) -> MediaClass {
     match content_type.split('/').next() {
@@ -480,7 +407,6 @@ pub fn class_of(content_type: &str) -> MediaClass {
     }
 }
 
-/// The storage root a command operates on.
 #[must_use]
 pub fn root_of(value: Option<PathBuf>) -> PathBuf {
     value.unwrap_or_else(|| PathBuf::from("chur-vault"))

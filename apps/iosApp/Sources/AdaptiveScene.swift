@@ -9,8 +9,6 @@ func configureAdaptiveBars() {
             let image = button.image(for: .normal)
             item.title = title
             item.image = image
-            // A custom view's action belongs to its UIButton. Supply a real
-            // overflow command that uses the same guarded action and owner.
             item.menuRepresentation = UIAction(title: title, image: image) { [weak button] _ in
                 button?.sendActions(for: .touchUpInside)
             }
@@ -22,7 +20,6 @@ func configureAdaptiveBars() {
     }
 }
 
-/// Observes geometry without changing the root, navigation or modal presentation owner.
 @MainActor
 func installAdaptiveGeometry(on controller: UIViewController) {
     let observer = ReservedRegionView(frame: controller.view.bounds)
@@ -50,8 +47,6 @@ private final class ReservedRegionView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func updateConstraints() {
-        // UIKit tracks these reads and updates constraints when regions change,
-        // including a hinge transition with unchanged window bounds.
         publishRegions()
         super.updateConstraints()
     }

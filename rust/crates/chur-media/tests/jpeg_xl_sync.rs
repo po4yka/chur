@@ -1,4 +1,3 @@
-//! JPEG XL original-only sync through real pairing, signed operations, grants, and activation.
 #![allow(clippy::unwrap_used)]
 
 use chur_catalog::{
@@ -91,7 +90,6 @@ fn paired_peers_preserve_jpeg_xl_original_metadata_and_decode_without_synced_der
     let (enrollment, _) =
         sync_receive::provision_local_identity(source.catalog().unwrap(), &secret, vault).unwrap();
     let device = *enrollment.device_id();
-    // Pair from a baseline that has no media. Every fixture below must use peer transport.
     let mut target = pair(&mut source, &secret, &device);
     let fixtures: &[(&str, &[u8])] = &[
         (
@@ -219,7 +217,6 @@ fn paired_peers_preserve_jpeg_xl_original_metadata_and_decode_without_synced_der
             );
             assert!(rejected_export.is_empty());
         }
-        // Offset zero replaces a failed staged transfer with the authentic container.
         sync_download::append_range(
             target.root_dir(),
             &target.object_store_id(),

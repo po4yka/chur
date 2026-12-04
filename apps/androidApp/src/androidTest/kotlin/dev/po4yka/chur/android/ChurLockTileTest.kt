@@ -28,7 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The production tile callback and native vault, with disposable public fixture storage. */
 @RunWith(AndroidJUnit4::class)
 class ChurLockTileTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -50,7 +49,6 @@ class ChurLockTileTest {
         assertEquals("Lock Chur", service.loadLabel(context.packageManager).toString())
     }
 
-    /** Run this class in its own process: the production singleton has no test reset hook. */
     @Test
     fun tile_locks_through_host_activity_suppression_and_preserves_native_and_public_notes() = runBlocking {
         assertNull("This class requires a fresh instrumentation process", ChurHost.existing())
@@ -80,7 +78,6 @@ class ChurLockTileTest {
             withContext(Dispatchers.Main) {
                 controller.beginHostActivity()
                 host.deviceControl.start()
-                // This is the picker case: ordinary background handling must leave it open.
                 controller.onBackground()
             }
             assertTrue(controller.vaultState.value is VaultState.Unlocked)
@@ -93,7 +90,6 @@ class ChurLockTileTest {
             assertEquals(listOf(publicNote), publicStore.all())
             assertTrue(originalPublicBytes.contentEquals(publicFile.readBytes()))
 
-            // A repeated tap is still a lock, never an unlock or a new activity.
             withContext(Dispatchers.Main) { controller.openVaultEntry() }
             clickTile()
             awaitRoute(AppRoute.PublicShell)

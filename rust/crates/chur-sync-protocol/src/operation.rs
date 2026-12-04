@@ -1,5 +1,3 @@
-//! The canonical outer sync operation of `docs/sync/OPERATION_LOG.md` §2.
-
 use chur_core::limits::{COMMITMENT_LEN, ID_LEN, sync as bounds};
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::tuple::tag;
@@ -11,20 +9,16 @@ use zeroize::Zeroizing;
 const SIGNATURE_LEN: usize = 64;
 const FIXED_FIELDS_LEN: usize = 2 + (ID_LEN * 4) + 8 + COMMITMENT_LEN + 4 + 4 + SIGNATURE_LEN;
 
-/// Sync protocol v1.
 pub const PROTOCOL_VERSION_V1: u16 = 0x0001;
 
-/// One portable Ed25519 device signing key.
 pub struct DeviceSigningKey(SigningKey);
 
 impl DeviceSigningKey {
-    /// Builds a signing key from its 32-byte seed.
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self(SigningKey::from_bytes(&seed))
     }
 
-    /// The public verification key carried by device membership.
     #[must_use]
     pub fn verifying_key(&self) -> [u8; 32] {
         self.0.verifying_key().to_bytes()
@@ -59,7 +53,6 @@ pub(crate) fn verify_ed25519(
         })
 }
 
-/// One other device head observed by an operation's author.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ObservedHead {
     device_id: Id,
@@ -67,7 +60,6 @@ pub struct ObservedHead {
 }
 
 impl ObservedHead {
-    /// Builds an observed head.
     #[must_use]
     pub const fn new(device_id: Id, device_sequence: u64) -> Self {
         Self {
@@ -76,20 +68,17 @@ impl ObservedHead {
         }
     }
 
-    /// The device whose accepted sequence this entry names.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
 
-    /// The highest accepted sequence from that device.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
 }
 
-/// One signed, encrypted sync operation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Operation {
     operation_id: Id,
@@ -104,7 +93,6 @@ pub struct Operation {
 }
 
 impl Operation {
-    /// Seals a private payload under the operation's cleartext routing fields.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields plus encryption inputs"
@@ -159,7 +147,6 @@ impl Operation {
         Ok(operation)
     }
 
-    /// Builds an operation. Validation is shared with [`Self::decode`].
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields"
@@ -190,7 +177,6 @@ impl Operation {
         Ok(operation)
     }
 
-    /// Encodes the canonical wire record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(
@@ -210,24 +196,16 @@ impl Operation {
         writer.finish()
     }
 
-    /// Replaces the signature with one made by `key` over the frozen input.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.signature = key.sign_bytes(&self.signing_bytes());
         self
     }
 
-    /// Verifies the operation against one enrolled device key.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::AuthenticationFailed`] for any invalid key or
-    /// signature.
     pub fn verify_signature(&self, verifying_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(verifying_key, &self.signature, &self.signing_bytes())
     }
 
-    /// Opens and authenticates the private payload.
     pub fn open_payload(&self, key: &Key) -> Result<Zeroizing<Vec<u8>>> {
         self.validate()?;
         let (nonce, sealed) = self
@@ -236,43 +214,35 @@ impl Operation {
         aead::open(key, &Nonce::from_slice(nonce)?, sealed, &self.aad())
     }
 
-    /// The hash-chain digest of the complete signed wire record.
     #[must_use]
     pub fn digest(&self) -> Commitment {
         commit::commit(tag::SYNC_OPERATION_CHAIN, &[&self.encode()])
     }
 
-    /// Stable idempotency identifier.
     #[must_use]
     pub const fn operation_id(&self) -> &Id {
         &self.operation_id
     }
-    /// Vault whose log carries this operation.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
-    /// Authoring device.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
-    /// Per-device sequence.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
-    /// Digest of the preceding device operation, or zero at genesis.
     #[must_use]
     pub const fn previous_operation_hash(&self) -> &Commitment {
         &self.previous_operation_hash
     }
-    /// Other-device causal heads observed by the author.
     #[must_use]
     pub fn observed_heads(&self) -> &[ObservedHead] {
         &self.observed_heads
     }
-    /// Opaque payload-key selector.
     #[must_use]
     pub const fn key_selector(&self) -> &Id {
         &self.key_selector
@@ -317,11 +287,6 @@ impl Operation {
         bytes
     }
 
-    /// Decodes one canonical wire record.
-    ///
-    /// # Errors
-    ///
-    /// Returns a structural or bounds error for malformed input.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(

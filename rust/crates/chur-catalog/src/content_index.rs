@@ -1,24 +1,15 @@
-//! Bounded, rebuildable local content text. SQLCipher owns every durable byte.
 use crate::{CatalogDb, db::map_sqlite, schema, store};
 use chur_core::{Id, Result, ensure};
 use chur_format::constants::{MediaClass, ObjectState};
 use rusqlite::{OptionalExtension, params};
 
-/// Maximum UTF-8 content per object.
 pub const TEXT_MAX: usize = 262_144;
-/// Version of the platform text extraction contract.
 pub const ENGINE_VERSION: u32 = 1;
-/// An original to read through the authenticated reader. It contains no text.
 pub struct Candidate {
-    /// Vault-local object identity.
     pub object_id: Id,
-    /// Source binding checked again when text is committed.
     pub primary_stream_id: Id,
-    /// Canonical media kind.
     pub media_class: MediaClass,
-    /// Authenticated original size.
     pub plaintext_size: u64,
-    /// Authenticated metadata type.
     pub content_type: String,
 }
 fn supported(kind: MediaClass, mime: &str) -> bool {
@@ -29,8 +20,6 @@ fn supported(kind: MediaClass, mime: &str) -> bool {
                 || mime.starts_with("text/")
                 || matches!(mime, "application/json" | "application/xml")))
 }
-/// Stable keyset enumeration, independent of changes to catalog generation.
-/// Complete and partial records both count as indexed; a rebuild replaces either.
 pub fn candidates(
     db: &CatalogDb,
     after: Option<&Id>,
@@ -71,8 +60,6 @@ pub fn candidates(
     rows.map(|row| row.map_err(|e| map_sqlite(e, "a content candidate is invalid")))
         .collect()
 }
-/// Commits only bounded text from the current active original. A metadata edit
-/// does not discard content; an original replacement cannot accept stale OCR.
 pub fn put(
     db: &mut CatalogDb,
     object: &Id,
@@ -154,8 +141,6 @@ pub fn put(
     })
 }
 
-/// Clears the derived text and rebuilds metadata search in one transaction.
-/// WAL truncation removes previous text pages before success is reported.
 pub fn clear(db: &mut CatalogDb) -> Result<()> {
     db.transaction(|tx| {
         tx.execute("DELETE FROM content_index",[]).map_err(|e|map_sqlite(e,"the content index could not be cleared"))?;

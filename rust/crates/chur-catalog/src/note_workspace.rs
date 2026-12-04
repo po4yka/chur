@@ -1,4 +1,3 @@
-//! Encrypted organization and bounded revision recovery for private notes.
 use crate::{
     CatalogDb,
     db::{as_sqlite_integer, map_sqlite},
@@ -10,16 +9,11 @@ use chur_core::{Id, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use zeroize::{Zeroize, Zeroizing};
 
-/// Maximum retained previous revisions per note.
 pub const HISTORY_MAX: usize = 20;
-/// Maximum deduplicated historical attachment bytes per note.
 pub const HISTORY_BYTES_MAX: usize = 64 * 1024 * 1024;
-/// Explicit organization, scoped to a note in this unlocked vault.
 #[derive(Default, PartialEq, Eq)]
 pub struct Organization {
-    /// Empty means no folder; otherwise a single trimmed label of at most 64 UTF-8 bytes.
     pub folder: String,
-    /// At most sixteen sorted, distinct trimmed labels, each at most 64 UTF-8 bytes.
     pub tags: Vec<String>,
 }
 impl Drop for Organization {
@@ -34,7 +28,6 @@ fn valid_label(value: &str) -> bool {
         && value.trim() == value
         && !value.chars().any(char::is_control)
 }
-/// Normalizes and validates user-entered labels without discarding distinct metadata.
 pub fn organization(folder: &str, tags: &[&str]) -> Result<Organization> {
     let folder = folder.trim();
     ensure!(
@@ -96,7 +89,6 @@ fn organization_conn(c: &Connection, id: &Id) -> Result<Organization> {
         |(f, t)| decode_organization(f, t),
     )
 }
-/// Reads organization, including for a note retained in Trash.
 pub fn get_organization(db: &CatalogDb, id: &Id) -> Result<Organization> {
     notes::get(db, id)?;
     organization_conn(db.connection(), id)
@@ -109,7 +101,6 @@ fn put_organization(c: &Connection, id: &Id, value: &Organization) -> Result<()>
     c.execute("INSERT INTO private_note_organization(note_id,folder,tags) VALUES(?1,?2,?3) ON CONFLICT(note_id) DO UPDATE SET folder=excluded.folder,tags=excluded.tags",params![id.as_bytes().as_slice(),value.folder,tags.as_str()]).map_err(|e|map_sqlite(e,"the note organization could not be written"))?;
     Ok(())
 }
-/// Commits organization under the same optimistic revision as content and files.
 pub fn set_organization(
     db: &mut CatalogDb,
     id: &Id,
@@ -146,8 +137,6 @@ fn clean_blobs(c: &Connection, id: &Id) -> Result<()> {
     c.execute("DELETE FROM private_note_history_blobs WHERE note_id=?1 AND blob_id NOT IN (SELECT blob_id FROM private_note_history_files WHERE note_id=?1)",[id.as_bytes().as_slice()]).map_err(|e|map_sqlite(e,"unused historical files could not be erased"))?;
     Ok(())
 }
-/// Captures current source and file identities inside the caller's mutation transaction.
-/// Equal file bytes reuse one encrypted historical BLOB, including across text edits.
 pub(crate) fn snapshot(c: &Connection, id: &Id) -> Result<()> {
     let n = notes::get_conn(c, id)?;
     let org = organization_conn(c, id)?;
@@ -156,7 +145,6 @@ pub(crate) fn snapshot(c: &Connection, id: &Id) -> Result<()> {
             .map_err(|_| chur_core::err!(InternalFailure, "the note tags could not be encoded"))?,
     );
     c.execute("INSERT OR IGNORE INTO private_note_history(note_id,revision,title,body,format,updated_ms,pinned,folder,tags) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id.as_bytes().as_slice(),n.revision as i64,n.title,n.body,n.format as u8,n.updated_ms as i64,n.pinned,org.folder,tags.as_str()]).map_err(|e|map_sqlite(e,"the note revision could not be retained"))?;
-    // Validate bounded metadata before allowing SQLite to copy its associated payloads.
     let all = files::list_conn(c, id)?;
     for a in all {
         let existing:Option<Vec<u8>>=c.query_row("SELECT b.blob_id FROM private_note_history_blobs b JOIN private_note_attachments a ON a.note_id=b.note_id AND a.data=b.data WHERE a.note_id=?1 AND a.attachment_id=?2 LIMIT 1",params![id.as_bytes().as_slice(),a.id.as_bytes().as_slice()],|r|r.get(0)).optional().map_err(|e|map_sqlite(e,"the historical file identity could not be read"))?;
@@ -179,13 +167,9 @@ pub(crate) fn snapshot(c: &Connection, id: &Id) -> Result<()> {
     }
     clean_blobs(c, id)
 }
-/// One retained source revision, with its own exact file metadata.
 pub struct Revision {
-    /// Prior committed source and format. Trash state belongs to the current note.
     pub note: Note,
-    /// Organization saved with this version.
     pub organization: Organization,
-    /// Metadata for files recoverable with this version.
     pub attachments: Vec<Attachment>,
 }
 fn history_files(c: &Connection, id: &Id, revision: u64) -> Result<Vec<Attachment>> {
@@ -267,11 +251,9 @@ fn revision_conn(c: &Connection, id: &Id, revision: u64) -> Result<Revision> {
         attachments,
     })
 }
-/// Reads one version without changing current content or its revision.
 pub fn get_revision(db: &CatalogDb, id: &Id, revision: u64) -> Result<Revision> {
     revision_conn(db.connection(), id, revision)
 }
-/// Lists at most twenty retained revisions, newest first.
 pub fn history(db: &CatalogDb, id: &Id) -> Result<Vec<Revision>> {
     notes::get(db, id)?;
     let mut s=db.connection().prepare("SELECT revision FROM private_note_history WHERE note_id=?1 ORDER BY revision DESC LIMIT 21").map_err(|e|map_sqlite(e,"note history could not be listed"))?;
@@ -293,7 +275,6 @@ pub fn history(db: &CatalogDb, id: &Id) -> Result<Vec<Revision>> {
         })
         .collect()
 }
-/// Reads bounded original bytes from one retained version without exporting them.
 pub fn read_revision_file(
     db: &CatalogDb,
     id: &Id,
@@ -309,7 +290,6 @@ pub fn read_revision_file(
     let bytes:Vec<u8>=db.connection().query_row("SELECT CASE WHEN length(b.data)<=8388608 THEN b.data END FROM private_note_history_files f JOIN private_note_history_blobs b ON b.note_id=f.note_id AND b.blob_id=f.blob_id WHERE f.note_id=?1 AND f.revision=?2 AND f.attachment_id=?3",params![id.as_bytes().as_slice(),revision as i64,attachment.as_bytes().as_slice()],|r|r.get(0)).map_err(|e|map_sqlite(e,"the historical attachment could not be read"))?;
     Ok(Zeroizing::new(bytes))
 }
-/// Restores exact source, organization, and files as a fresh revision. The displaced state is retained.
 pub fn restore(
     db: &mut CatalogDb,
     id: &Id,
@@ -320,7 +300,6 @@ pub fn restore(
     let time = as_sqlite_integer(now, "the note time is invalid")?;
     db.transaction(|tx|{
   active(tx,id,expected)?;let prior=revision_conn(tx,id,revision)?;
-  // Keep the selected files alive even if retention evicts its metadata during this transaction.
   let staging:Vec<(Attachment,Zeroizing<Vec<u8>>)>=prior.attachments.iter().map(|a|{
    let bytes:Vec<u8>=tx.query_row("SELECT CASE WHEN length(b.data)<=8388608 THEN b.data END FROM private_note_history_files f JOIN private_note_history_blobs b ON b.note_id=f.note_id AND b.blob_id=f.blob_id WHERE f.note_id=?1 AND f.revision=?2 AND f.attachment_id=?3",params![id.as_bytes().as_slice(),revision as i64,a.id.as_bytes().as_slice()],|r|r.get(0)).map_err(|e|map_sqlite(e,"the historical attachment could not be restored"))?;
    Ok((Attachment{id:a.id,name:a.name.clone(),mime_type:a.mime_type.clone(),size:a.size},Zeroizing::new(bytes)))
@@ -333,14 +312,11 @@ pub fn restore(
   notes::reindex(tx,id)?;schema::bump_generation(tx)?;notes::get_conn(tx,id)
  })
 }
-/// Bounded logical workspace carried by an independent encrypted archive.
-/// Each unique historical file is owned once, regardless of snapshot count.
 pub struct Archive {
     organization: Organization,
     revisions: Vec<(Revision, Vec<Id>)>,
     blobs: Vec<(Id, Zeroizing<Vec<u8>>)>,
 }
-/// Authenticates the logical history and copies at most 64 MiB of unique file bytes.
 pub fn archive(db: &CatalogDb, id: &Id) -> Result<Archive> {
     let organization = get_organization(db, id)?;
     let mut revisions = Vec::new();
@@ -385,8 +361,6 @@ pub fn archive(db: &CatalogDb, id: &Id) -> Result<Archive> {
         blobs,
     })
 }
-/// Copies validated metadata and history in the same transaction as its new note.
-/// Revisions receive a fresh monotonic sequence in the destination note namespace.
 pub(crate) fn copy_archive(c: &Connection, id: &Id, workspace: &Archive) -> Result<()> {
     ensure!(
         workspace.revisions.len() <= HISTORY_MAX

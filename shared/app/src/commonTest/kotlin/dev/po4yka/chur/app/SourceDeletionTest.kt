@@ -8,14 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The step after an import, `DESIGN.md` §15.3.
- *
- * An import used to end at "Imported into vault." and nothing said that the
- * original was still in the user's gallery, which is what most people move a
- * photo into a vault to change. The step offers only originals whose import
- * committed, SEC-022, and its copy never claims an erase, §15.3 and §27.
- */
 class SourceDeletionTest {
 
     @Test
@@ -27,7 +19,6 @@ class SourceDeletionTest {
             MediaImporter.Outcome.Imported(byteArrayOf(2), derivatives = 0, previewsSkipped = true),
             MediaImporter.Outcome.TooLarge("too large"),
             MediaImporter.Outcome.Refused(ChurStatus.CANCELLED),
-            // "f" has no outcome: the pick stopped before it opened.
         )
         assertEquals(listOf("a", "c"), importedOriginals(picked, outcomes))
         assertEquals(emptyList<String>(), importedOriginals(picked, emptyList()))
@@ -89,7 +80,6 @@ class SourceDeletionTest {
             "Chur could not reach the originals. Delete them in your Photos or Files app.",
             SourceDeletionCopy.outcome(picked = 2, found = 0, deleted = 0, place = place),
         )
-        // The user declined the system's own confirmation.
         assertEquals("Kept the original.", SourceDeletionCopy.outcome(picked = 1, found = 1, deleted = 0, place = place))
         assertEquals("Deleted 1 original.", SourceDeletionCopy.outcome(picked = 1, found = 1, deleted = 1, place = place))
         assertEquals("Deleted 3 originals.", SourceDeletionCopy.outcome(picked = 3, found = 3, deleted = 3, place = place))

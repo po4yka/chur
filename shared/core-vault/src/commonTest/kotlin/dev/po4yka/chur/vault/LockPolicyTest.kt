@@ -28,8 +28,6 @@ class LockPolicyTest {
 
     @Test
     fun a_negative_timeout_is_refused_rather_than_treated_as_immediate() {
-        // A negative value would read as "never lock" through the comparison,
-        // which is the opposite of what a caller passing it would mean.
         assertFailsWith<IllegalArgumentException> { LockPolicy(idleTimeoutMs = -1) }
     }
 

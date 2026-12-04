@@ -1,9 +1,3 @@
-//! Argon2id parameter and password-byte validation, with no derivation.
-//!
-//! `CRYPTOGRAPHY.md` §18.3 requires every bound to be checked before Argon2
-//! allocates. This target reaches only the check, so a fuzz run never asks for
-//! 512 MiB.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

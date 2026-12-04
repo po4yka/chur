@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.junit.Assert.*
 
-/** Test-owned vault and actual app player; no plaintext playback fallback. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class VideoAcceptanceSession private constructor(
     val directory: File,
@@ -198,7 +197,6 @@ internal fun <T> onVideoMain(block: () -> T): T {
     @Suppress("UNCHECKED_CAST") return result as T
 }
 
-/** Keep only a test-owned foreground window awake; never dismiss system authentication. */
 internal class VideoTestWindow private constructor(val activity: MainActivity, private val previouslyKeptAwake: Boolean) {
     fun close() = onVideoMain {
         if (!previouslyKeptAwake) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -224,7 +222,6 @@ internal class VideoTestWindow private constructor(val activity: MainActivity, p
     }
 }
 
-/** Viewing copies use the video range reader, not the small thumbnail read buffer. */
 internal suspend fun readCompatibleVideoForTest(vault: VaultRepository, objectId: ByteArray): ByteArray {
     val generation = (vault.state.value as VaultState.Unlocked).generation
     val reader = vault.leaseReader(objectId, StreamKind.COMPATIBLE_VIDEO, generation)
@@ -237,7 +234,6 @@ internal suspend fun readCompatibleVideoForTest(vault: VaultRepository, objectId
     } finally { vault.releaseReader(reader) }
 }
 
-/** Wait for two real window animation frames after the native/Compose readiness signal. */
 internal fun awaitVideoWindowDraw(activity: MainActivity) {
     val drawn = java.util.concurrent.CountDownLatch(1)
     onVideoMain { activity.window.decorView.postOnAnimation {

@@ -40,8 +40,6 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 LOCKFILE = REPOSITORY_ROOT / "skills-lock.json"
 SKILLS_ROOT = REPOSITORY_ROOT / ".agents" / "skills"
-# The hook scripts run on every agent session, so each file is pinned by its
-# own SHA-256 and the upstream commit it was copied from.
 HOOKS_LOCKFILE = REPOSITORY_ROOT / "hooks-lock.json"
 HOOKS_ROOT = REPOSITORY_ROOT / ".agents" / "hooks"
 

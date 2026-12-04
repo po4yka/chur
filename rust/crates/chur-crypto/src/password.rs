@@ -1,16 +1,3 @@
-//! Canonical password bytes and the Argon2id password KEK.
-//!
-//! `docs/security/PASSWORD_PROFILE.md` §3 fixes profile `0x0001`: the exact
-//! Unicode scalar sequence the user entered, no normalization, no trimming, no
-//! case folding, strict UTF-8, and a bounded encoded length. §4 freezes the
-//! Argon2id floor, which is also the v1 default, and `docs/CRYPTOGRAPHY.md`
-//! §18.3 fixes the bounds a parser accepts before Argon2 runs.
-//!
-//! No lower-memory compatibility profile exists. A device that cannot allocate
-//! the floor fails with [`ChurStatus::KdfMemoryUnavailable`] and must never
-//! retry with reduced parameters, because one password must derive one key on
-//! every supported device.
-
 use argon2::{Algorithm, Argon2, Block, ParamsBuilder, Version};
 use zeroize::Zeroizing;
 
@@ -21,27 +8,12 @@ use chur_core::{Error, Result};
 
 use crate::secret::Key;
 
-/// The v1 password encoding profile identifier.
 pub const PROFILE_ID: u16 = 0x0001;
 
-/// The Argon2id variant byte carried in a password slot body: RFC 9106 Argon2id.
 pub const ARGON2_TYPE: u8 = 0x02;
 
-/// The Argon2 version byte carried in a password slot body: version 1.3.
 pub const ARGON2_VERSION: u8 = 0x13;
 
-/// Canonical password bytes under profile `0x0001`.
-///
-/// The input is the raw bytes a platform text field produced. They are
-/// validated as strict UTF-8 and bounded; nothing else is applied.
-///
-/// The result is zeroized when it is dropped.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::InvalidInput`] for invalid UTF-8 or an empty password,
-/// and [`ChurStatus::ResourceLimitExceeded`] when the encoded length exceeds
-/// the bound of `docs/CRYPTOGRAPHY.md` §17.
 pub fn canonical_bytes(input: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     if input.len() > bounds::ENCODED_MAX {
         return Err(Error::new(
@@ -64,11 +36,6 @@ pub fn canonical_bytes(input: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     Ok(Zeroizing::new(input.to_vec()))
 }
 
-/// Validated Argon2id parameters of one password slot.
-///
-/// The type cannot be constructed outside its bounds, so a value that reaches
-/// [`derive_kek`] has already passed the §18.3 checks and no derivation runs on
-/// an attacker-chosen cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Argon2Params {
     memory_kib: u32,
@@ -77,7 +44,6 @@ pub struct Argon2Params {
 }
 
 impl Argon2Params {
-    /// The frozen v1 floor, which is also the default for a new slot.
     #[must_use]
     pub const fn v1_default() -> Self {
         Self {
@@ -87,13 +53,6 @@ impl Argon2Params {
         }
     }
 
-    /// Validates parameters read from an untrusted slot body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] when any value is outside
-    /// the bounds of `docs/CRYPTOGRAPHY.md` §18.3. No derivation runs and no
-    /// buffer is allocated for a rejected value.
     pub const fn validated(memory_kib: u32, iterations: u32, parallelism: u32) -> Result<Self> {
         if memory_kib < bounds::MEMORY_FLOOR_KIB || memory_kib > bounds::MEMORY_MAX_KIB {
             return Err(Error::new(
@@ -120,31 +79,22 @@ impl Argon2Params {
         })
     }
 
-    /// The memory cost in KiB.
     #[must_use]
     pub const fn memory_kib(self) -> u32 {
         self.memory_kib
     }
 
-    /// The iteration count.
     #[must_use]
     pub const fn iterations(self) -> u32 {
         self.iterations
     }
 
-    /// The parallelism.
     #[must_use]
     pub const fn parallelism(self) -> u32 {
         self.parallelism
     }
 }
 
-/// Validates a salt length read from an untrusted slot body.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::ResourceLimitExceeded`] when the length is outside the
-/// 16 to 32 range of `docs/format/KEY_SLOT_BODIES_V1.md` §8.
 pub fn check_salt(salt: &[u8]) -> Result<()> {
     let length = u32::try_from(salt.len()).unwrap_or(u32::MAX);
     if !(slot::SALT_MIN..=slot::SALT_MAX).contains(&length) {
@@ -156,22 +106,8 @@ pub fn check_salt(salt: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Derives `PasswordKEK` from canonical password bytes and a slot salt.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::ResourceLimitExceeded`] when the salt length is out of
-/// bounds, and [`ChurStatus::KdfMemoryUnavailable`] when the device cannot run
-/// the approved profile. The second is a device-resource state decided before
-/// any credential is judged; the caller must not retry it with reduced
-/// parameters.
 pub fn derive_kek(password: &[u8], salt: &[u8], params: Argon2Params) -> Result<Key> {
     check_salt(salt)?;
-    // `docs/interop/FFI_CONTRACT.md` §8.1: the Argon2id semaphore is 1 for the
-    // whole process. One evaluation is the largest allocation the runtime
-    // makes, and two at once on a low-memory device is the fastest way to be
-    // killed by the platform. The guard is taken here rather than at each call
-    // site so no caller can forget it.
     let _permit = semaphore();
     DERIVATIONS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let built = ParamsBuilder::new()
@@ -186,9 +122,6 @@ pub fn derive_kek(password: &[u8], salt: &[u8], params: Argon2Params) -> Result<
                 "Argon2id parameters were rejected by the primitive",
             )
         })?;
-    // The block array is the largest secret the process holds, and with p=1
-    // its final block determines the KEK. `hash_password_into` frees its own
-    // array without a wipe, so the array is owned here and wiped on drop.
     let mut memory = Zeroizing::new(Vec::<Block>::new());
     memory.try_reserve_exact(built.block_count()).map_err(|_| {
         Error::new(
@@ -210,28 +143,13 @@ pub fn derive_kek(password: &[u8], salt: &[u8], params: Argon2Params) -> Result<
     Ok(derived)
 }
 
-/// How many Argon2id derivations this process has performed.
-///
-/// `docs/security/KEY_SLOTS.md` §8 fixes the cost of one password attempt at
-/// exactly two derivations whatever the device holds, and a constant that
-/// cannot be observed cannot be enforced. The counter carries no secret: it
-/// says how often a primitive ran, not what it ran on, and it says nothing
-/// about which slots exist because the count is the same either way. That is
-/// the whole reason §8 fixes it.
 static DERIVATIONS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
-/// The value of that counter.
 #[must_use]
 pub fn derivations_performed() -> u64 {
     DERIVATIONS.load(core::sync::atomic::Ordering::Relaxed)
 }
 
-/// The process-wide Argon2id permit.
-///
-/// A poisoned mutex is recovered rather than propagated: the lock protects no
-/// data, only the right to allocate, and refusing every later unlock because an
-/// earlier one panicked would turn one contained failure into a locked-out
-/// vault.
 fn semaphore() -> std::sync::MutexGuard<'static, ()> {
     static SEMAPHORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     SEMAPHORE
@@ -239,19 +157,6 @@ fn semaphore() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Checks that the device can allocate the profile, once, before any candidate.
-///
-/// `docs/security/PASSWORD_PROFILE.md` §6 requires this decision to be made
-/// before the first candidate of `docs/security/KEY_SLOTS.md` §8 runs, so no
-/// partial candidate set is attempted, and requires it to be a device-resource
-/// state that reveals nothing about which slots exist. It therefore allocates
-/// the profile's memory and frees it again, judging no credential.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::KdfMemoryUnavailable`] when the allocation fails. The
-/// caller may retry after freeing memory and must never retry with reduced
-/// parameters.
 pub fn check_memory_available(params: Argon2Params) -> Result<()> {
     let blocks = usize::try_from(params.memory_kib).map_err(|_| {
         Error::new(
@@ -285,8 +190,6 @@ mod tests {
 
     use super::*;
 
-    /// A cheap profile for tests. Production never lowers the floor; these
-    /// values exist so a unit test does not allocate 64 MiB per case.
     fn cheap() -> Argon2Params {
         Argon2Params {
             memory_kib: 8,
@@ -326,7 +229,6 @@ mod tests {
 
     #[test]
     fn no_normalization_is_applied() {
-        // U+00E9 and "e" plus U+0301 look alike and are different passwords.
         let composed = canonical_bytes("é".as_bytes()).unwrap();
         let decomposed = canonical_bytes("e\u{0301}".as_bytes()).unwrap();
         assert_ne!(composed.as_slice(), decomposed.as_slice());
@@ -399,8 +301,6 @@ mod tests {
 
     #[test]
     fn the_caller_owned_memory_derives_the_key_the_primitive_derives() {
-        // The wiped block buffer must not change the KEK, or every existing
-        // password slot would stop opening.
         let salt = [0x33u8; 16];
         let params = cheap();
         let built = ParamsBuilder::new()

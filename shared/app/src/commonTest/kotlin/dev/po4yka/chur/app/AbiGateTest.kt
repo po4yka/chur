@@ -7,13 +7,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * The ABI gate a host runs before a vault can be opened.
- *
- * `docs/interop/FFI_CONTRACT.md` §2 fixes what it refuses, and ADR-0037 makes a
- * panicking library return values the gate already refuses. These tests assert
- * both, so a contained panic is a refusal rather than a value the host trusts.
- */
 class AbiGateTest {
     private fun handshake(
         major: UInt = 7u,
@@ -60,8 +53,6 @@ class AbiGateTest {
 
     @Test
     fun the_panic_fallback_of_a_channel_less_export_is_refused() {
-        // ADR-0037: a panicking library returns major 0 and the inverted range
-        // 0xFFFF..0. The gate refuses it without knowing a panic happened.
         val panicked = handshake(
             major = 0u,
             minor = 0u,
@@ -118,7 +109,6 @@ class AbiGateTest {
 
     @Test
     fun an_unknown_capability_bit_never_reaches_the_host() {
-        // §2: an unknown set bit is ignored and never enables behaviour.
         val result = gate(
             handshake(capabilities = 0xffff_ffff_ffff_ffffuL),
             releaseApplication = true,
@@ -129,8 +119,6 @@ class AbiGateTest {
 
     @Test
     fun no_refusal_message_repeats_a_value_the_library_returned() {
-        // ERROR_MODEL.md "Safe metadata": raw untrusted input never reaches a
-        // user-visible string.
         val summaries = GateResult.Reason.entries.map { reason ->
             gateSummary(GateResult.Incompatible(ChurStatus.ABI_INCOMPATIBLE, reason))
         }

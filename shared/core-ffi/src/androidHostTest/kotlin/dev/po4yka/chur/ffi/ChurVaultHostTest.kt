@@ -12,18 +12,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The Kotlin adapter against the real native library.
- *
- * This is the only test that runs both halves of the boundary at once, and it
- * is the only one that can: a decoder here that disagrees with the encoder in
- * Rust is a defect neither side's own tests find. Every record of
- * `docs/interop/FFI_CONTRACT.md` §6.4 and §6.5 is therefore decoded from bytes
- * Rust produced rather than from a fixture this file wrote.
- *
- * It loads `libchur_jni` through the JNI adapter of ADR-0040, which is what
- * Android does. The Gradle task that builds it sets `java.library.path`.
- */
 class ChurVaultHostTest {
     private val roots = mutableListOf<File>()
     private var runtime = 0L
@@ -55,7 +43,6 @@ class ChurVaultHostTest {
         return ChurVault.activateCreation(creation)
     }
 
-    /** Imports bytes through a real descriptor, as a platform picker does. */
     private fun import(session: Long, bytes: ByteArray, filename: String): ByteArray {
         val source = File.createTempFile("chur-source", ".bin")
         source.deleteOnExit()
@@ -84,7 +71,6 @@ class ChurVaultHostTest {
         return page.objects.first().objectId
     }
 
-    /** Polls to the terminal result, which §10 makes the only way to observe one. */
     private fun drain(operation: Long): Int {
         while (true) {
             val progress = ChurVault.poll(operation)
@@ -93,12 +79,6 @@ class ChurVaultHostTest {
         }
     }
 
-    /**
-     * The integer descriptor behind a `RandomAccessFile`.
-     *
-     * §13 has Rust duplicate what it is given, so this one closes on its own
-     * schedule when the `use` block ends.
-     */
     private fun descriptorOf(handle: RandomAccessFile): Int {
         val descriptor = handle.fd
         val field = descriptor.javaClass.getDeclaredField("fd")
@@ -106,15 +86,6 @@ class ChurVaultHostTest {
         return field.getInt(descriptor)
     }
 
-    /**
-     * The Android Keystore round trip of §6.6, with a stand-in cipher.
-     *
-     * A JVM host test has no Keystore, and it does not need one: Rust neither
-     * performs nor verifies that AEAD. What this proves is the part only a test
-     * with both halves running can prove, which is that the alias, the AAD, the
-     * nonce, and the wrapped bytes survive the encoder here and the decoder
-     * there, and that the root the platform returns opens the vault.
-     */
     @Test
     fun the_keystore_slot_enrolls_and_unlocks_through_the_adapter() {
         val runtime = openRuntime()
@@ -164,12 +135,6 @@ class ChurVaultHostTest {
         assertTrue(ChurVault.keystoreMaterial(runtime).isEmpty())
     }
 
-    /**
-     * The stand-in for the Keystore cipher.
-     *
-     * A keyed digest over the nonce and the AAD gives the one property that
-     * matters here: a value wrapped under one AAD does not open under another.
-     */
     private fun standInWrap(aad: ByteArray, root: ByteArray): Pair<ByteArray, ByteArray> {
         val nonce = ByteArray(12) { index -> (index * 7 + 1).toByte() }
         val mask = standInMask(nonce, aad)
@@ -227,9 +192,6 @@ class ChurVaultHostTest {
 
     @Test
     fun the_sync_fork_state_crosses_the_jni_boundary() {
-        // §6.24 through the real library: a vault with no fork reads zero in
-        // each state, an acknowledgement with nothing detected changes
-        // nothing, and a locked session reads nothing at all.
         val runtime = openRuntime()
         val session = createVault(runtime)
 
@@ -312,8 +274,6 @@ class ChurVaultHostTest {
 
     @Test
     fun repeated_password_failures_delay_the_password_but_never_the_recovery_phrase() {
-        // PASSWORD_PROFILE.md section 11: five free attempts, then a delay
-        // that Rust enforces before any derivation.
         val runtime = openRuntime()
         val creation = ChurVault.beginCreation(runtime, PASSWORD.encodeToByteArray())
         val phrase = ChurVault.creationAddRecoverySlot(creation)
@@ -333,7 +293,6 @@ class ChurVaultHostTest {
 
         val recovered = ChurVault.unlockWithRecovery(runtime, phrase.encodeToByteArray())
         ChurVault.closeSession(recovered)
-        // The recovery success reset the count.
         ChurVault.closeSession(ChurVault.unlockWithPassword(runtime, PASSWORD.encodeToByteArray()))
     }
 
@@ -355,8 +314,6 @@ class ChurVaultHostTest {
     fun an_imported_object_reads_back_byte_for_byte() {
         val runtime = openRuntime()
         val session = createVault(runtime)
-        // Two chunks and a short third, so the canonical chunking is exercised
-        // through the whole stack rather than only in Rust.
         val bytes = ByteArray(262_144 * 2 + 1_234) { (it * 31 % 251).toByte() }
         val objectId = import(session, bytes, "Bäckerei.jpg")
 
@@ -374,13 +331,10 @@ class ChurVaultHostTest {
         assertEquals("image/jpeg", info.contentType)
         assertTrue(info.complete)
         assertContentEquals(bytes, ChurVault.readRange(reader, 0, bytes.size))
-        // A range that crosses a chunk boundary is the case the loop exists for.
         assertContentEquals(
             bytes.copyOfRange(262_100, 262_400),
             ChurVault.readRange(reader, 262_100, 300),
         )
-        // The viewer's whole read: each chunk lands after the last in one
-        // native buffer, not over the start of it.
         withChurBuffer(bytes.size) { buffer ->
             ChurVault.readInto(reader, buffer)
             assertContentEquals(bytes, buffer.copyOut(bytes.size))
@@ -453,7 +407,6 @@ class ChurVaultHostTest {
             ChurVault.query(session, ObjectQuery(QueryScope.ALBUM, scopeId = album)).objects.size,
         )
 
-        // A move adds the destination before removing the old membership.
         val movedTo = ChurVault.createAlbum(session, "Later")
         ChurVault.setAlbumMembership(session, movedTo, objectId, true)
         ChurVault.setAlbumMembership(session, album, objectId, false)
@@ -466,8 +419,6 @@ class ChurVaultHostTest {
         ChurVault.setObjectTag(session, tag, objectId, true)
         assertEquals(1, ChurVault.query(session, ObjectQuery(QueryScope.TAG, scopeId = tag)).objects.size)
 
-        // §16.4: the tokenizer folds the diacritic and the prefix index answers
-        // an as-you-type query.
         assertEquals(
             1,
             ChurVault.query(session, ObjectQuery(QueryScope.SEARCH, terms = "holiday")).objects.size,
@@ -510,7 +461,6 @@ class ChurVaultHostTest {
             ChurStatus.VAULT_LOCKED,
             assertFailsWith<ChurFailure> { ChurVault.query(session, ObjectQuery()) }.status,
         )
-        // §3: close after lock is still success.
         ChurVault.closeReader(reader)
         ChurVault.closeSession(session)
     }

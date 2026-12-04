@@ -9,7 +9,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-/** Serves authenticated ranges over Binder. No plaintext path, descriptor, or vault key reaches a child. */
 class AndroidContentTextExtractor(context: Context) : ContentTextExtractor {
     private val context = context.applicationContext
 
@@ -54,10 +53,6 @@ class AndroidContentTextExtractor(context: Context) : ContentTextExtractor {
     }
 }
 
-/**
- * Serves authenticated ranges to the decoder child. The child's reader closes
- * this input and waits for a running read before the reader lease can end.
- */
 private class ContentSourceInput(private val source: ContentTextSource, private val stopped: () -> Boolean) : DerivativeInput {
     override val size: Long = source.size
 

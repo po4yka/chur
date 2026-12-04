@@ -1,52 +1,17 @@
 #!/usr/bin/env bash
-#
-# Cross-compiles the native library for the mobile targets DEVELOPMENT.md
-# "Native targets" requires, and checks that each artifact exports the ABI
-# handshake of docs/interop/FFI_CONTRACT.md section 2.
-#
-# A build that produces an archive with no `chur_` symbols is a build a host
-# would load and then fail to call, so the symbol check is the point of this
-# script rather than an extra.
-#
-# Usage:
-#
-#   scripts/build-native-targets.sh android
-#   scripts/build-native-targets.sh apple
-#   scripts/build-native-targets.sh all
-#
-# Android needs an NDK. Gradle supplies CHUR_NDK_VERSION from the version
-# catalog; that exact version wins over ambient NDK paths and must exist.
-# Direct script use falls back to ANDROID_NDK_HOME, ANDROID_NDK_ROOT, then the
-# newest NDK under ANDROID_HOME/ndk.
-# Apple targets need Xcode and run on macOS only.
-#
-# Every Android shared library is linked with 16 KiB page alignment, per
-# ANDROID.md "Native library packaging": a device with a 16 KiB page size
-# refuses to map a library whose PT_LOAD segments demand 4 KiB, and the
-# release checklist names such a library as a release blocker. The linker
-# flag is stated rather than left to an NDK default, and build_jni verifies
-# the p_align of every PT_LOAD segment in the artifact it produces.
 
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root/rust"
 
-# The API level every Android artifact targets, frozen by ADR-0017.
 readonly ANDROID_API=29
 
-# The iOS deployment target, frozen by ADR-0017.
-#
-# It is exported rather than left to Rust's default. The vendored C of ADR-0038
-# is compiled against the installed SDK, whose objects reference symbols Rust's
-# default iOS 10 link target does not provide, and the link then fails on
-# `___chkstk_darwin`.
 export IPHONEOS_DEPLOYMENT_TARGET=18.0
 
 readonly ANDROID_TARGETS=(aarch64-linux-android x86_64-linux-android)
 readonly APPLE_TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim)
 
-# The exports FFI_CONTRACT.md section 2 requires, plus the status predicate.
 readonly REQUIRED_SYMBOLS=(
   chur_abi_version_major
   chur_abi_version_minor
@@ -94,16 +59,11 @@ ndk_prebuilt() {
   printf '%s' "$prebuilt"
 }
 
-# Cargo takes the linker from an environment variable whose name embeds the
-# target, which is how a machine-specific NDK path stays out of a checked-in
-# .cargo/config.toml.
 linker_variable() {
   local target="$1"
   printf 'CARGO_TARGET_%s_LINKER' "$(printf '%s' "$target" | tr 'a-z-' 'A-Z_')"
 }
 
-# The symbol reader. An Android artifact is ELF and a macOS `nm` cannot read
-# one, so the NDK's llvm-nm is used for those targets.
 NM_TOOL="${NM_TOOL:-}"
 
 check_symbols() {
@@ -113,10 +73,6 @@ check_symbols() {
   elif command -v llvm-nm >/dev/null 2>&1; then reader=(llvm-nm --defined-only)
   elif command -v nm >/dev/null 2>&1; then reader=(nm)
   else die "neither llvm-nm nor nm is available"; fi
-  # Take the last field of every line, drop the Mach-O leading underscore, and
-  # compare whole names. A herestring rather than a pipe into `grep -q`: `-q`
-  # exits at the first match, the writer takes SIGPIPE, and `pipefail` would
-  # then report a match as a failure.
   local symbols
   symbols="$({ "${reader[@]}" "$artifact" 2>/dev/null || true; } | awk '{ print $NF }' | sed 's/^_//' | sort -u)"
   local wanted
@@ -136,14 +92,8 @@ target_directory() {
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
 }
 
-# The 16 KiB page alignment ANDROID.md requires and a stable build ID for
-# matching shipped libraries to their symbol files.
 readonly ANDROID_RELEASE_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=sha1"
 
-# Verifies the p_align of every PT_LOAD segment of one ELF artifact against
-# the 16 KiB page size. The flag above asks for the layout; this proves it
-# held, because a release blocker that is only requested and never checked is
-# a release blocker that one silent toolchain change disables.
 check_page_alignment() {
   local artifact="$1" readelf
   [[ -f "$artifact" ]] || die "no artifact at $artifact"
@@ -191,14 +141,6 @@ build_target() {
   check_symbols "$directory/$target/release/libchur_ffi.a"
 }
 
-# The Android JNI adapter of ADR-0040.
-#
-# It is a second artifact because FFI_CONTRACT.md section 6.2 forbids a `Java_*`
-# symbol in the Chur library. Its own symbol set is checked against the export
-# list it wraps by rust/crates/chur-jni/tests/surface.rs; what this checks is
-# that the shared library builds and exports the adapter at all, because an
-# artifact with no `Java_` symbol is one the JVM would load and then fail to
-# call.
 build_jni() {
   local target="$1" directory artifact count
   log "building the JNI adapter for $target"
@@ -219,19 +161,10 @@ build_android() {
   prebuilt="$(ndk_prebuilt "$ndk")"
   log "NDK $ndk"
   export AR="$prebuilt/bin/llvm-ar"
-  # The vendored OpenSSL of ADR-0038 configures itself for Android and then
-  # invokes `${CROSS_COMPILE}ranlib` through make, which resolves on PATH rather
-  # than through an environment variable. Without the NDK's bin directory on
-  # PATH the build fails at `install_dev` with "ranlib: command not found",
-  # which names neither OpenSSL nor the NDK.
   export PATH="$prebuilt/bin:$PATH"
   export RANLIB="$prebuilt/bin/llvm-ranlib"
   NM_TOOL="$prebuilt/bin/llvm-nm"
   [[ -x "$NM_TOOL" ]] || die "no llvm-nm at $NM_TOOL"
-  # Shared across every Android build in this run, so the static library and
-  # the JNI adapter compile one dependency graph rather than two.
-  # Retain line tables in the unstripped input. AGP strips the APK copy and
-  # writes the matching native symbol archive for crash symbolication.
   export CARGO_PROFILE_RELEASE_DEBUG=1
   export RUSTFLAGS="${RUSTFLAGS:-} $ANDROID_RELEASE_RUSTFLAGS"
   for target in "${ANDROID_TARGETS[@]}"; do
@@ -239,7 +172,6 @@ build_android() {
     [[ -x "$clang" ]] || die "no linker at $clang"
     variable="$(linker_variable "$target")"
     export "$variable=$clang"
-    # The `cc` crate reads these when a dependency has a build script.
     export CC="$clang" CXX="${clang}++"
     build_target "$target"
     build_jni "$target"

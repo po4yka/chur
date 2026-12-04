@@ -69,7 +69,6 @@ class IosVaultScrollTest {
         observation.update(VaultScrollEdges(true, false))
         allowed = false
         observation.update(VaultScrollEdges(false, true))
-        // A blocked callback cannot cache metrics to replay after the route opens.
         allowed = true
         chrome.update(VaultUiState(), actions(), Color.Blue, false)
         assertEdges(chrome, true, false)
@@ -91,8 +90,6 @@ class IosVaultScrollTest {
             chrome.update(VaultUiState(), actions(), Color.Blue, false)
             assertTrue(chrome.scrollInteractionEnabled)
             assertDefaultNativeAppearance(chrome)
-            // Scene reattachment on false -> true reads the current viewport,
-            // even when snapshotFlow already emitted its edges while selected.
             observation = source(chrome)
             observation.update(VaultScrollEdges(false, true))
             assertEdges(chrome, false, true)
@@ -231,8 +228,6 @@ class IosVaultScrollTest {
     }
 
     private fun assertDefaultNativeAppearance(chrome: IosVaultChrome) {
-        // UIKit's native defaults are not equivalent to a non-null blur. On
-        // iOS 26 navigation defaults and transparent both have no backgroundEffect.
         val navigation = UINavigationBarAppearance().apply { configureWithDefaultBackground() }
         val tabs = UITabBarAppearance().apply { configureWithDefaultBackground() }
         val bar = chrome.navigationBar

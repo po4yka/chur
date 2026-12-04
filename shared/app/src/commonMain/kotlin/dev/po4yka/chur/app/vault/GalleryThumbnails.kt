@@ -12,16 +12,10 @@ import dev.po4yka.chur.vault.VaultState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Photos, video posters, and embedded audio covers can reveal private image details. */
 fun thumbnailRendition(mediaKind: Int, concealed: Boolean): ThumbnailRendition =
     if (concealed && (mediaKind == MEDIA_CLASS_IMAGE || mediaKind == MEDIA_CLASS_VIDEO || mediaKind == MEDIA_CLASS_AUDIO))
         ThumbnailRendition.Mosaic else ThumbnailRendition.Plain
 
-/**
- * A presentation map belongs to one session and rendition. A switch replaces
- * the map during composition, before a frame can show the previous rendition.
- * The caller supplies only the objects visible in the gallery viewport.
- */
 @Composable
 fun rememberGalleryThumbnails(
     repository: VaultRepository,
@@ -34,11 +28,6 @@ fun rememberGalleryThumbnails(
     repository, cache, generation, objects, concealed, enabled,
 )
 
-/**
- * Plain previews for the current viewer page and its immediate neighbours.
- * No preview is requested while [currentObjectId] is null. The viewer has a
- * separate map, so its Plain pixels cannot replace concealed gallery pixels.
- */
 @Composable
 fun rememberViewerThumbnails(
     repository: VaultRepository,
@@ -51,7 +40,6 @@ fun rememberViewerThumbnails(
     concealed = false, enabled = currentObjectId != null,
 )
 
-/** The current page and at most one loaded neighbour on each side. */
 internal fun viewerThumbnailWindow(
     objects: List<ObjectProjection>,
     currentObjectId: String?,

@@ -34,20 +34,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Device-level checks for the Android security controls in SECURITY_TEST_PLAN.md §8. */
 @RunWith(AndroidJUnit4::class)
 class AndroidSecurityTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
-    /**
-     * `ANDROID.md` §9.2: a slot key lives in unlocked secure hardware.
-     *
-     * The test first asks the Keystore what it gives a key under the slot's
-     * own spec. On secure hardware the slot key must carry today's policy. On
-     * a Keystore that keeps keys in software, an emulator for example,
-     * `provision` must refuse with `PLATFORM_KEY_UNAVAILABLE` and leave no key
-     * behind. Both branches assert; neither skips.
-     */
     @Test
     fun deviceSlotKeyPolicy() {
         val keyguard = instrumentation.targetContext.getSystemService(KeyguardManager::class.java)
@@ -142,11 +132,6 @@ class AndroidSecurityTest {
         }
     }
 
-    /**
-     * Generates a throwaway key under the slot's spec, reads where the
-     * Keystore keeps it, and deletes it. The lock-screen and authentication
-     * settings match `DeviceSlot`, so the answer is the one a slot key gets.
-     */
     private fun keystoreKeepsSlotKeysInHardware(store: KeyStore): Boolean {
         val alias = "chur-keystore-probe-" + ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") {
             "%02x".format(it)
@@ -190,7 +175,6 @@ class AndroidSecurityTest {
             }
             .build()
 
-    /** The rule `DeviceSlot.provision` applies, `ANDROID.md` §9.2. */
     private fun isSecureHardware(info: KeyInfo): Boolean {
         @Suppress("DEPRECATION")
         val inside = info.isInsideSecureHardware
@@ -229,7 +213,6 @@ class AndroidSecurityTest {
                 "the background window must block recents capture; state=${activity.lifecycle.currentState}",
                 activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0,
             )
-            // FLAG_SECURE does not stop autofill or content capture from reading the views.
             val decor = activity.window.decorView
             assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, decor.importantForAutofill)
             if (Build.VERSION.SDK_INT >= 30) {
@@ -246,8 +229,6 @@ class AndroidSecurityTest {
         val info = context.packageManager.getActivityInfo(
             android.content.ComponentName(context, MainActivity::class.java), 0,
         )
-        // The default affinity is the package name, which another app can declare to
-        // put its own activity into Chur's task (task hijacking on API 29 and 30).
         assertTrue("taskAffinity=${info.taskAffinity}", info.taskAffinity.isNullOrEmpty())
     }
 

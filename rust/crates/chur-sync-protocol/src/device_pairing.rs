@@ -1,5 +1,3 @@
-//! Device enrollment requests and authority-signed HPKE approvals.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::{Key, commit, tuple::tag};
 use chur_format::codec::{Reader, Writer};
@@ -12,12 +10,9 @@ use zeroize::Zeroizing;
 use crate::identity::{self, DeviceIdentity};
 use crate::operation::verify_ed25519;
 
-/// Largest complete pairing approval, including its public authority proof.
 pub const APPROVAL_MAX: usize = 16_777_216;
-/// Maximum signed membership records in one authority proof.
 pub const AUTHORITY_RECORDS_MAX: usize = 4_096;
 
-/// A fresh device proves possession of its new signing key and the vault root.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PairingRequest {
     vault_id: Id,
@@ -30,10 +25,8 @@ pub struct PairingRequest {
 }
 
 impl PairingRequest {
-    /// Exact canonical request size.
     pub const LEN: usize = 210;
 
-    /// Creates a public request. Private identity material stays with the caller.
     pub fn new(
         root: &Key,
         vault_id: Id,
@@ -58,7 +51,6 @@ impl PairingRequest {
         Ok(request)
     }
 
-    /// Authenticates both new-key possession and the shared vault root.
     pub fn verify_root(&self, root: &Key) -> Result<()> {
         self.verify()?;
         ensure!(
@@ -74,7 +66,6 @@ impl PairingRequest {
         Ok(())
     }
 
-    /// Authenticates new-key possession for the fingerprint inspection UI.
     pub fn verify(&self) -> Result<()> {
         verify_ed25519(
             &self.signing_public_key,
@@ -83,32 +74,26 @@ impl PairingRequest {
         )
     }
 
-    /// Vault that the request joins.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
-    /// Fresh request identifier.
     #[must_use]
     pub const fn request_id(&self) -> &Id {
         &self.request_id
     }
-    /// Fresh ordinary device identifier.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
-    /// Requested signing public key.
     #[must_use]
     pub const fn signing_public_key(&self) -> &[u8; 32] {
         &self.signing_public_key
     }
-    /// Requested HPKE public key.
     #[must_use]
     pub const fn hpke_public_key(&self) -> &[u8; 32] {
         &self.hpke_public_key
     }
-    /// Fingerprint to compare through a separate trusted channel.
     #[must_use]
     pub fn fingerprint(&self) -> String {
         identity::fingerprint(
@@ -118,7 +103,6 @@ impl PairingRequest {
             &self.hpke_public_key,
         )
     }
-    /// Commitment bound by the approval and its encrypted credentials.
     #[must_use]
     pub fn digest(&self) -> [u8; 32] {
         commit::commit(tag::PAIRING_REQUEST_DIGEST, &[&self.encode()])
@@ -140,14 +124,12 @@ impl PairingRequest {
         bytes.extend_from_slice(&self.root_proof);
         bytes
     }
-    /// Canonical public request bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = self.unsigned();
         bytes.extend_from_slice(&self.signature);
         bytes
     }
-    /// Parses an exact canonical request and verifies its self-signature.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -175,7 +157,6 @@ impl PairingRequest {
     }
 }
 
-/// Signed public authority proof and an HPKE response for exactly one request.
 pub struct PairingApproval {
     vault_id: Id,
     request_id: Id,
@@ -189,8 +170,6 @@ pub struct PairingApproval {
 }
 
 impl PairingApproval {
-    /// Seals credentials and bootstrap records to the new identity, then signs
-    /// their complete encoding with the authorizing ordinary device identity.
     pub fn seal(
         request: &PairingRequest,
         issuer_device_id: Id,
@@ -252,7 +231,6 @@ impl PairingApproval {
         );
         Ok(approval)
     }
-    /// Binds the approval to the local vault and exact pending request.
     pub fn verify_request(&self, request: &PairingRequest) -> Result<()> {
         ensure!(
             self.vault_id == *request.vault_id()
@@ -264,17 +242,14 @@ impl PairingApproval {
         );
         Ok(())
     }
-    /// Authorizing device identifier, resolved from the authenticated membership proof.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
-    /// Canonical signed membership records, each prefixed by its kind byte.
     #[must_use]
     pub fn authority_records(&self) -> &[Vec<u8>] {
         &self.authority_records
     }
-    /// Verifies the authorizing signature before credentials become visible.
     pub fn verify(&self, issuer_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(
             issuer_key,
@@ -282,7 +257,6 @@ impl PairingApproval {
             &tagged(tag::PAIRING_APPROVAL_SIGNATURE, &self.unsigned()?),
         )
     }
-    /// Authenticates and decrypts a response for the pending private identity.
     pub fn open(
         &self,
         recipient: &DeviceIdentity,
@@ -345,13 +319,11 @@ impl PairingApproval {
             .variable(&self.ciphertext)?;
         Ok(writer.finish())
     }
-    /// Canonical public approval code. Its credential payload stays encrypted.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = self.unsigned()?;
         bytes.extend_from_slice(&self.signature);
         Ok(bytes)
     }
-    /// Parses a bounded canonical approval without releasing credentials.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() <= APPROVAL_MAX,

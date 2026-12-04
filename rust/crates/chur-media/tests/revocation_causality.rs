@@ -1,4 +1,3 @@
-//! A lost device's no-op readiness must not partition an active peer's chain.
 #![allow(clippy::unwrap_used)]
 use chur_catalog::{
     device_pairing, own_sync,
@@ -221,7 +220,6 @@ fn replicas(dependent: bool, terminal: bool) {
     original(&mut a, &secret, b"initial original");
     let (mut b, b_device) = pair(&mut a, &secret, &a_device);
     let (mut c, c_device) = pair(&mut a, &secret, &a_device);
-    // A never receives B1. C does, and can use B's content before the revocation.
     relay(&a, &mut b, &secret, &a_device);
     relay(&b, &mut c, &secret, &b_device);
     let withheld = if dependent {
@@ -270,11 +268,9 @@ fn replicas(dependent: bool, terminal: bool) {
         PayloadBody::RevokeDevice(revocation),
     )
     .unwrap();
-    // D starts after the revocation. Ordinary transport withholds all B records.
     let (mut d, _) = pair(&mut a, &secret, &a_device);
     relay(&a, &mut c, &secret, &a_device);
     let (second_album, after) = album(&mut c, &secret, "Healthy work after revocation");
-    // C's current checkpoint still records the B history C had already accepted.
     let membership = sync_membership::load(c.catalog_ref().unwrap())
         .unwrap()
         .unwrap();
@@ -620,8 +616,6 @@ fn a_deferred_generation_purge_erases_custody_when_an_active_restore_resolves_it
     assert_eq!(custody(&mut d, objects[1]), [0, 1, 0, 0]);
     assert_eq!(custody(&mut d, objects[2]), [0, 0, 1, 0]);
     chur_media::keys::object_key(&d, &objects[2]).unwrap();
-    // These later active restores are legitimate and independent of B. The
-    // earlier terminal purge dominates them after generation two exists.
     for object in objects {
         restore_generation(&mut a, &secret, object);
     }

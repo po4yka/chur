@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build the internal mobile variant in its own source and output tree.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
@@ -12,18 +11,13 @@ mkdir -- "$2"
 cd "$2"
 destination=$(pwd -P)
 
-# Copy the current contents of indexed files. Exclude local signing keys, SDK settings
-# and build outputs. No branch, remote, patch base commit or history is required.
-# Each profile gets its own Kotlin, Xcode and Cargo outputs.
 git -C "$root" ls-files --cached -z | tar -C "$root" -cf - --null -T - | tar -xf -
 overlay=experiments/internal-pq
-# Prevent git apply from discovering the outer checkout when building below build/.
 GIT_CEILING_DIRECTORIES=$(dirname "$destination")
 export GIT_CEILING_DIRECTORIES
 for part in rust shared apps test-vectors isolation; do
     git apply --whitespace=error "$overlay/$part.patch"
 done
-# A new file in the base with the same name requires an explicit port.
 while IFS= read -r -d '' file; do
     path=${file#"$overlay/files/"}
     if [[ -e "$path" || -L "$path" ]]; then

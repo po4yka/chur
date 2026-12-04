@@ -67,7 +67,6 @@ final class DirectoryExportTests: XCTestCase {
         XCTAssertTrue(file.publishChecked())
         file.close()
         let published = root.appendingPathComponent("photo.jpg")
-        // Keep the original inode allocated, so this is a distinct file identity.
         try FileManager.default.moveItem(at: published, to: root.appendingPathComponent("moved.jpg"))
         try Data([7, 8]).write(to: published)
         file.discard(); file.close()
@@ -135,8 +134,6 @@ final class DirectoryExportTests: XCTestCase {
             returned.fulfill()
         }
         XCTAssertEqual(presenter.requested.wait(timeout: .now() + 3), .success)
-        // The provider still withholds its coordinated accessor. Closing the
-        // session must return the application worker before it cooperates.
         grant.close()
         wait(for: [returned], timeout: 1)
         presenter.resume.signal()
@@ -166,7 +163,6 @@ final class DirectoryExportTests: XCTestCase {
         let grant = try session()
         let directory = try XCTUnwrap(grant.directory)
         let file = try XCTUnwrap(directory.createFile(displayName: "large.mov", plaintextSize: 5 * 1024 * 1024 * 1024))
-        // Reserving a descriptor does not buffer the announced original size.
         XCTAssertTrue(file.publishChecked())
         grant.close()
         file.close()
@@ -193,7 +189,6 @@ final class DirectoryExportTests: XCTestCase {
     }
 }
 
-/// A real Foundation coordination gate, independent of filesystem speed.
 private final class HeldDirectoryPresenter: NSObject, NSFilePresenter, @unchecked Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue = OperationQueue()

@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The result of one iOS file picker visit. The host calls these methods on the main thread. */
 public class IosArchivePickRequest internal constructor(
     private var answer: ((ArchiveSource?, String?) -> Unit)?,
 ) {

@@ -26,13 +26,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * What a library action says when it is done, `DESIGN.md` §26.
- *
- * Moves to Trash, restores, album placement and permanent deletion used to
- * reload the grid and say nothing, so a user could not tell whether an action
- * worked, and a mis-tap on Move to Trash could be taken back only from Trash.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryNoticeHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-notice-${System.nanoTime()}")
@@ -99,16 +92,13 @@ class LibraryNoticeHostTest {
         controller.placeObjectsInAlbum(album.albumId, listOf(objectId))
         val placed = next(after = null)
 
-        // §26: a snackbar carries no private name that is not already needed.
         assertEquals("Added 1 item to the album.", placed.text)
         assertFalse(ALBUM in placed.text)
     }
 
-    /** The first notice other than [after]. */
     private suspend fun next(after: Notice?): Notice =
         withTimeout(10_000) { controller.notice.filterNotNull().first { it.id != after?.id } }
 
-    /** Imports one picture straight through the controller's repository. */
     private suspend fun importOne(): ByteArray {
         val source = File(root, "picked.jpg").apply { writeBytes(ByteArray(2_048) { 3 }) }
         return RandomAccessFile(source, "r").use { file ->

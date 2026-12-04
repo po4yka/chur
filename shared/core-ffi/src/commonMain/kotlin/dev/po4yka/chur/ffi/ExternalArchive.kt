@@ -1,6 +1,5 @@
 package dev.po4yka.chur.ffi
 
-/** A caller-owned external source. Do not log or persist this descriptor record. */
 data class ExternalArchiveFile(
     val descriptor: Int,
     val displayName: String,
@@ -10,7 +9,6 @@ data class ExternalArchiveFile(
     override fun toString(): String = "ExternalArchiveFile(<redacted>)"
 }
 
-/** The native parser enforces these bounds again, including actual bytes read. */
 internal fun encodeExternalArchiveRequest(
     files: List<ExternalArchiveFile>,
     password: ByteArray,

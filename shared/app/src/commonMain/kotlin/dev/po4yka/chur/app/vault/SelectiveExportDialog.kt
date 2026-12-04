@@ -35,7 +35,6 @@ import dev.po4yka.chur.app.utf8Size
 
 internal fun archivePasswordValid(password: String): Boolean = password.isNotEmpty() && utf8Size(password) <= 1_024
 
-/** The host removes this generation-bound dialog before it opens a destination picker. */
 @Composable
 fun SelectiveExportDialog(
     summary: String,

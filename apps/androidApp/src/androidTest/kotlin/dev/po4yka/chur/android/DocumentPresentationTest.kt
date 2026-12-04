@@ -42,7 +42,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public synthetic UI only. No vault, private source, or FLAG_SECURE change. */
 @RunWith(AndroidJUnit4::class)
 class DocumentPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -83,7 +82,6 @@ class DocumentPresentationTest {
         fixture.tap()
         assertTrue(fixture.await { !fixture.chrome.value })
         fixture.main { fixture.selected.value = fixture.document }
-        // Export can still belong to the photo while its chrome fades out.
         assertTrue("the document must replace the photo's gesture semantics", fixture.await {
             fixture.hasText("<script>public fixture</script>") &&
                 fixture.hasDescription("Export") && !fixture.hasDescription("Show controls")
@@ -127,8 +125,6 @@ class DocumentPresentationTest {
                             LocalConfiguration provides configuration) {
                         ChurTheme(dark = true) {
                             val current = fixture.selected.value
-                            // Capture each public fixture with a fresh layout tree.
-                            // This is presentation, not a loaded-document transition test.
                             key(fixture.mode.value) {
                             ViewerScreen(current, listOf(fixture.document, fixture.photo), emptyMap(), false, {},
                                 { fixture.selected.value = it }, fixture.detail, null, false, fixture.chrome.value,
@@ -230,9 +226,6 @@ class DocumentPresentationTest {
                         "grandparent=${node.parent?.parent?.boundsInWindow}, view=${view.width}x${view.height}"
                     assertEquals("the actual text layout must use the fixture font scale; $metrics",
                         view.context.resources.configuration.fontScale, layout.layoutInput.density.fontScale, 0.01f)
-                    // ui-text TextLayoutResult.didOverflowWidth compares the
-                    // paragraph's constraint width with the wrapped node width.
-                    // Measure the actual lines and every label character instead.
                     assertEquals("the full label must remain on one line; $metrics", 1, layout.lineCount)
                     assertEquals("every label character must remain visible; $metrics", text.length,
                         layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
@@ -269,8 +262,6 @@ class DocumentPresentationTest {
             }
             assertTrue("two compositor frames must complete", frames.await(5, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
-            // Real compositor capture of the public fixture. Production screen
-            // protection remains unchanged; an obscured result fails this check.
             val screen = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {
                 assertTrue(bounds.intersect(0, 0, screen.width, screen.height))

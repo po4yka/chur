@@ -41,7 +41,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Actual iOS C ABI, native streaming, SQLCipher, and restore. Only public fixtures. */
 class SelectiveArchiveIosTest {
     @Test
     fun native_archive_restore_and_existing_vault_import_keep_separate_ids_credentials_and_content(): Unit = runBlocking {

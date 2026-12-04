@@ -1,4 +1,3 @@
-//! Bounded note-owned files. Metadata and bytes are encrypted by SQLCipher together.
 use crate::{
     CatalogDb,
     db::{as_sqlite_integer, map_sqlite},
@@ -9,23 +8,14 @@ use base64ct::{Base64, Encoding};
 use chur_core::{Id, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use zeroize::{Zeroize, Zeroizing};
-/// Maximum bytes in one attachment.
 pub const FILE_MAX: usize = 8 * 1024 * 1024;
-/// Maximum total attachment bytes owned by one note.
 pub const TOTAL_MAX: usize = 16 * 1024 * 1024;
-/// Maximum number of attachments in a note.
 pub const COUNT_MAX: usize = 32;
-/// Maximum portable JSON bytes, including Base64 and escaped source.
 pub const PACKAGE_MAX: usize = 24 * 1024 * 1024;
-/// Note-scoped attachment metadata. Debug never exposes user labels.
 pub struct Attachment {
-    /// Opaque note-scoped identity retained by portable imports.
     pub id: Id,
-    /// Validated basename; never a filesystem path.
     pub name: String,
-    /// Sniffed safe content type.
     pub mime_type: String,
-    /// Exact plaintext bytes.
     pub size: u64,
 }
 impl core::fmt::Debug for Attachment {
@@ -39,14 +29,10 @@ impl Drop for Attachment {
         self.mime_type.zeroize();
     }
 }
-/// Owned import bytes; always erased on drop.
 pub struct AttachmentData {
-    /// Validated metadata.
     pub attachment: Attachment,
-    /// Bytes erased on drop.
     pub data: Zeroizing<Vec<u8>>,
 }
-/// Sniffs a deliberately small allowlist. Every other file remains opaque, never executable content.
 pub fn mime_type(data: &[u8]) -> &'static str {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
@@ -81,7 +67,6 @@ pub(crate) fn supported_mime(mime: &str) -> bool {
             | "application/octet-stream"
     )
 }
-/// Applies the same basename, MIME and aggregate bounds to direct and portable imports.
 pub fn validate(all: &[AttachmentData]) -> Result<()> {
     ensure!(
         all.len() <= COUNT_MAX,
@@ -153,17 +138,12 @@ pub(crate) fn list_conn(c: &Connection, id: &Id) -> Result<Vec<Attachment>> {
     );
     Ok(result)
 }
-/// Lists metadata without bringing file bytes into host memory. Trash retains its files.
 pub fn list(db: &CatalogDb, id: &Id) -> Result<Vec<Attachment>> {
     notes::get(db, id)?;
     list_conn(db.connection(), id)
 }
-/// Reads exactly one bounded file from the current unlocked catalog.
 pub fn read(db: &CatalogDb, id: &Id, attachment: &Id) -> Result<Zeroizing<Vec<u8>>> {
     notes::get(db, id)?;
-    // SQLite evaluates the length predicate before returning the BLOB. Even a
-    // malicious authenticated archive with removed CHECKs cannot trigger an
-    // oversized Rust allocation here.
     let row: Option<(i64, Option<Vec<u8>>)> = db
         .connection()
         .query_row(
@@ -189,7 +169,6 @@ fn insert(c: &Connection, id: &Id, item: &AttachmentData) -> Result<()> {
     c.execute("INSERT INTO private_note_attachments(note_id,attachment_id,name,mime_type,data) VALUES(?1,?2,?3,?4,?5)",params![id.as_bytes().as_slice(),item.attachment.id.as_bytes().as_slice(),&item.attachment.name,&item.attachment.mime_type,item.data.as_slice()]).map_err(|e|map_sqlite(e,"the attachment could not be saved"))?;
     Ok(())
 }
-/// Adds a fresh attachment under the displayed revision. Existing IDs cannot silently replace files.
 pub fn put(
     db: &mut CatalogDb,
     id: &Id,
@@ -229,7 +208,6 @@ pub fn put(
         notes::get_conn(tx, id)
     })
 }
-/// Detaches and erases the note-owned row atomically. No other note can share its identity.
 pub fn remove(
     db: &mut CatalogDb,
     id: &Id,
@@ -260,7 +238,6 @@ pub fn remove(
         notes::get_conn(tx, id)
     })
 }
-/// Imports a complete portable note in one transaction; partial attachments never become visible.
 pub fn import(
     db: &mut CatalogDb,
     title: &str,
@@ -332,8 +309,6 @@ fn package<'a>(n: &'a Note, all: &'a [Attachment], data: &'a [Zeroizing<String>]
     }
 }
 fn json(p: &Package<'_>) -> Result<Zeroizing<Vec<u8>>> {
-    // Reserve the bounded worst-case escaping size before any plaintext is written;
-    // growth must not leave earlier plaintext allocations behind in the allocator.
     let reserve = 256
         + 6 * (p.title.len() + p.body.len())
         + p.attachments
@@ -345,7 +320,6 @@ fn json(p: &Package<'_>) -> Result<Zeroizing<Vec<u8>>> {
         .map_err(|_| chur_core::err!(InternalFailure, "the note package could not be encoded"))?;
     Ok(output)
 }
-/// Calculates exact JSON size from metadata only; file bytes are never loaded for list rows.
 pub fn export_size(db: &CatalogDb, n: &Note) -> Result<u64> {
     let all = list_conn(db.connection(), &n.id)?;
     if all.is_empty() {
@@ -363,7 +337,6 @@ pub fn export_size(db: &CatalogDb, n: &Note) -> Result<u64> {
     );
     Ok(size as u64)
 }
-/// Exports the exact source alone, or a portable attachment package when files exist.
 pub fn export_bytes(db: &CatalogDb, n: &Note) -> Result<Zeroizing<Vec<u8>>> {
     let all = list(db, &n.id)?;
     if all.is_empty() {
@@ -389,7 +362,6 @@ pub fn export_bytes(db: &CatalogDb, n: &Note) -> Result<Zeroizing<Vec<u8>>> {
     );
     Ok(out)
 }
-/// Reads bounded files for a selected archive. IDs are preserved so Markdown sources remain exact.
 pub fn all(db: &CatalogDb, id: &Id) -> Result<Vec<AttachmentData>> {
     list(db, id)?
         .into_iter()
@@ -402,7 +374,6 @@ pub fn all(db: &CatalogDb, id: &Id) -> Result<Vec<AttachmentData>> {
         })
         .collect()
 }
-/// Adds already-validated files to a note created in this transaction by the archive copier.
 pub(crate) fn copy_into(tx: &Connection, id: &Id, all: &[AttachmentData]) -> Result<()> {
     validate(all)?;
     for item in all {

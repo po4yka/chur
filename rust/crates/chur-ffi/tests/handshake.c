@@ -1,25 +1,3 @@
-/*
- * The C side of the FFI harness.
- *
- * docs/interop/FFI_CONTRACT.md section 2 says the handshake is what a platform
- * gate checks before a vault opens. This program is that gate, in C, linked
- * against the real static library, so the harness proves the symbols exist
- * with C linkage and the declared types rather than proving that Rust agrees
- * with Rust.
- *
- * It then drives the control plane and the data plane of section 6.2 the way a
- * host does: open a runtime, refuse a wrong credential, and prove that every
- * exported symbol links. Creating a vault is not on the boundary, so a full
- * round trip belongs to the Rust integration tests; what a C program can prove
- * and a Rust test cannot is that these symbols exist with these signatures.
- *
- * Build and run:
- *
- *   cargo build -p chur-ffi --release
- *   cc -I crates/chur-ffi/include crates/chur-ffi/tests/handshake.c \
- *      target/release/libchur_ffi.a -o handshake && ./handshake
- */
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,11 +18,6 @@ static void check(int condition, const char *what) {
 int main(void) {
     printf("chur ABI handshake\n");
 
-    /*
-     * A panicking export returns its CHUR_PANIC_* fallback, so these two
-     * assertions are the host-side half of ADR-0037: the values are live rather
-     * than contained failures.
-     */
     check(chur_abi_version_major() != CHUR_PANIC_ABI_VERSION,
           "the version is computed, not a contained panic");
     check(chur_object_format_min() <= chur_object_format_max() &&
@@ -103,11 +76,6 @@ int main(void) {
     check(!chur_status_is_known(-1), "a negative value is unknown");
     check(!chur_status_is_known(700), "the reserved 700 block is unallocated");
 
-    /*
-     * The control plane, called through C. A runtime over a directory that
-     * holds no vault opens, refuses every credential with one external result,
-     * and closes idempotently.
-     */
     {
         const char *root = "./chur-abi-harness-root";
         ChurRuntimeConfigV1 config;
@@ -136,7 +104,6 @@ int main(void) {
               "an absent vault and a wrong credential are one external result");
         check(session == CHUR_NULL_HANDLE, "a failed unlock wrote no handle");
 
-        /* A session handle that was never issued is refused, not dereferenced. */
         memset(&query, 0, sizeof(query));
         query.scope = CHUR_SCOPE_TIMELINE;
         query.sort = CHUR_SORT_CAPTURE_DESC;
@@ -151,11 +118,6 @@ int main(void) {
               "closing the null handle is invalid input");
     }
 
-    /*
-     * Every remaining export is referenced so the link step proves it exists.
-     * Taking the address is enough and calls nothing, which keeps the harness
-     * a gate rather than a second integration suite.
-     */
     {
         const void *surface[] = {
             (const void *)&chur_content_index_candidates,

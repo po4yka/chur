@@ -16,14 +16,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * A credential that opens or creates a vault while another session is open.
- *
- * The repository ends that session in Rust; these pin the controller's half,
- * `PLAINTEXT_LIFECYCLE.md` §8 step 7: nothing derived from the first session
- * survives into the second, which `DECOY_VAULT.md` §10 needs when the two are
- * different identities.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionReplacementHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-replace-${System.nanoTime()}")
@@ -58,8 +50,6 @@ class SessionReplacementHostTest {
 
     @Test
     fun an_unlock_over_an_open_session_starts_from_nothing(): Unit = runBlocking {
-        // The unlock gate over an open session: a host that showed the public
-        // shell over it and then took the vault entry.
         controller.goTo(AppRoute.Unlock)
         controller.unlock(PASSWORD)
         withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
@@ -78,8 +68,6 @@ class SessionReplacementHostTest {
         withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
         withTimeout(10_000) { controller.formError.first { it != null } }
 
-        // The session ended as the attempt began, on both sides: nothing of
-        // it on screen, and nothing of it left open behind the gate.
         assertEquals(AppRoute.Unlock, controller.route.value)
         assertTrue(controller.albums.value.isEmpty(), "the first session's albums")
         assertTrue(controller.slots.value.isEmpty(), "the first session's slots")

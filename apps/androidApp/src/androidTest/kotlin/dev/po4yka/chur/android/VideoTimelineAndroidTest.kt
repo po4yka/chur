@@ -29,7 +29,6 @@ import org.junit.Before
 import org.junit.After
 import org.junit.runner.RunWith
 
-/** Real frame extraction from an encrypted source, including long GOPs and native HDR previews. */
 @RunWith(AndroidJUnit4::class)
 class VideoTimelineAndroidTest {
     private var screen: VideoTestWindow? = null
@@ -84,7 +83,6 @@ class VideoTimelineAndroidTest {
                 try {
                     val image = decode(atlas.bytes)
                     try {
-                        // 192x96 -> 160x80 centered vertically in the 160x90 cell.
                         val gray = (0..5).map { bar ->
                             val pixel = image.getPixel(((16 + bar * 32) * 160.0 / 192).toInt(), 18)
                             val rgb = listOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel))

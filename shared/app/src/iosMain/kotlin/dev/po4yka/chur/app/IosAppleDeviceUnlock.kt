@@ -17,7 +17,6 @@ import platform.LocalAuthentication.LAErrorUserCancel
 import platform.LocalAuthentication.LAPolicyDeviceOwnerAuthentication
 import platform.LocalAuthentication.LAPolicyDeviceOwnerAuthenticationWithBiometrics
 
-/** The Keychain authorizes release; Rust checks the released secret against the vault. */
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal class IosAppleDeviceUnlock : AppleDeviceUnlock {
     override val available: Boolean
@@ -55,14 +54,6 @@ internal class IosAppleDeviceUnlock : AppleDeviceUnlock {
         context = null
     }
 
-    /**
-     * Evaluates the Local Authentication policy the Keychain item of a slot
-     * would carry under [strict], with no item behind it.
-     *
-     * A policy the device cannot evaluate has no factor set up: no passcode,
-     * or under the strict policy no enrolled biometry. The strict prompt
-     * hides the passcode fallback, which that policy does not admit.
-     */
     override suspend fun confirmOwner(strict: Boolean): OwnerCheck {
         val policy = if (strict) LAPolicyDeviceOwnerAuthenticationWithBiometrics
         else LAPolicyDeviceOwnerAuthentication
@@ -74,7 +65,6 @@ internal class IosAppleDeviceUnlock : AppleDeviceUnlock {
             owner.evaluatePolicy(policy, localizedReason = "Confirm it's you to see a new recovery phrase") { passed, error ->
                 when {
                     passed -> continuation.resume(OwnerCheck.CONFIRMED)
-                    // The user, the app or the system dismissed the prompt.
                     error?.code in setOf(LAErrorUserCancel, LAErrorAppCancel, LAErrorSystemCancel) ->
                         continuation.resume(OwnerCheck.CANCELLED)
                     else -> continuation.resumeWithException(

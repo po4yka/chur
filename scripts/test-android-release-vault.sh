@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run the ordinary, minified release package on a dedicated API 35 virtual device.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 umask 077
@@ -16,7 +15,6 @@ keytool -genkeypair -alias chur-release -keyalg RSA -keysize 2048 -validity 2 \
     status=$?
     results=apps/androidApp/build/release-vault-test/outputs/androidTest-results/managedDevice/release/classicalVaultApi35
     if [[ -d "$results" ]]; then
-        # Gradle reports only a runner-local URL. UTP can fail before JUnit writes a test case.
         find "$results" -name 'TEST-*.xml' -exec head -c 16384 {} \; >&2
         find "$results" -name 'test-result.pb' -exec sh -c 'LC_ALL=C strings "$1" | head -c 16384' _ {} \; >&2
     fi

@@ -47,8 +47,8 @@
     NSAssert(NSThread.isMainThread, @"Spirit rendering is main-thread confined.");
     self.opaque = NO;
     self.backgroundColor = UIColor.clearColor;
-    self.userInteractionEnabled = NO; // Compose owns tap, hold and drag gestures.
-    self.isAccessibilityElement = NO; // Compose owns the single accessibility element.
+    self.userInteractionEnabled = NO;
+    self.isAccessibilityElement = NO;
     self.accessibilityElementsHidden = YES;
     self.clipsToBounds = NO;
     CAMetalLayer *metal = (CAMetalLayer *)self.layer;
@@ -92,7 +92,6 @@
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(willResignActive:) name:UIApplicationWillResignActiveNotification object:nil];
     [center addObserver:self selector:@selector(didBecomeActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
-    // Scene-level notifications matter for iPad multi-window transitions.
     [center addObserver:self selector:@selector(willResignActive:) name:UISceneWillDeactivateNotification object:nil];
     [center addObserver:self selector:@selector(didBecomeActive:) name:UISceneDidActivateNotification object:nil];
     return self;
@@ -102,8 +101,6 @@
     [super layoutSubviews];
     _fallback.frame = self.bounds;
     if (_disposed || !_scene) return;
-    // Cap at 2x and 1024px: a small decorative surface should not allocate a
-    // full iPad-sized HDR buffer when a window is resized.
     const CGFloat pointWidth = CGRectGetWidth(self.bounds), pointHeight = CGRectGetHeight(self.bounds);
     if (pointWidth <= 0 || pointHeight <= 0) { [self stopDisplayLink]; return; }
     const CGFloat displayScale = self.window.screen.scale ?: UIScreen.mainScreen.scale;
@@ -138,7 +135,6 @@
 }
 - (BOOL)hierarchyVisible {
     if (!self.window || self.window.hidden || self.window.alpha <= 0) return NO;
-    // Compose moves or clips the interop view without hiding it; skip frames nobody can see.
     CGRect visible = [self convertRect:self.bounds toView:nil];
     for (UIView *node = self; node; node = node.superview) {
         if (node.hidden || node.alpha <= 0) return NO;
@@ -152,8 +148,6 @@
     if (![self hostActive]) { [self stopDisplayLink]; [self stopVisibilityTimer]; return; }
     if (![self hierarchyVisible]) {
         [self stopDisplayLink];
-        // UIKit does not guarantee ancestor hidden/alpha KVO. Poll only while
-        // attached+active but hierarchy-hidden, so resuming cannot be missed.
         if (!_visibilityTimer) {
             _visibilityTimer = [NSTimer timerWithTimeInterval:.2 target:_displayTarget
                 selector:@selector(visibilityTick:) userInfo:nil repeats:YES];
@@ -173,20 +167,17 @@
     if (_scene) _scene->pauseMotion();
     [_displayLink invalidate];
     _displayLink = nil;
-    _lastTimestamp = 0; // Background time must never advance the pose clock.
+    _lastTimestamp = 0;
 }
 - (void)tick:(CADisplayLink *)link {
     if (![self canRender]) { [self refreshActivity]; return; }
     const double dt = _lastTimestamp == 0 ? 0 : link.timestamp - _lastTimestamp;
     _lastTimestamp = link.timestamp;
     if (_scene->render(dt)) _needsFrame = NO;
-    // Reduced Motion gets exactly one successful dirty frame, then no clock.
     if (_reducedMotion && !_needsFrame) [self stopDisplayLink];
 }
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    // Notifications can be missed while detached or when moving between scenes.
-    // canRender rechecks current application/scene activation on every frame.
     _suspended = NO;
     _needsFrame = YES;
     [self setNeedsLayout];

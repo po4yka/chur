@@ -38,7 +38,6 @@ final class LivePhotoNativeTests: XCTestCase {
         XCTAssertTrue(recognized)
         guard recognized else { return }
 
-        // The test runner needs its own Photos grant; this never uses the user's library on the Mac.
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         XCTAssertTrue(status == .authorized || status == .limited, "Grant Photos to the task-owned simulator test runner")
         guard status == .authorized || status == .limited else { return }
@@ -85,10 +84,8 @@ final class LivePhotoNativeTests: XCTestCase {
         let restoredFiles = try restoredBundle.extract(try XCTUnwrap(restoredURL), into: folder)
         let movieIndex = try XCTUnwrap(restoredBundle.resources.firstIndex { $0.type == 9 })
         try await assertAudiblePCM(restoredFiles[movieIndex])
-        // Simulator-created fixture assets remain in the dedicated disposable simulator for evidence.
     }
 
-    /// Decode the movie recaptured from Photos, with a fixed memory and frame budget.
     private func assertAudiblePCM(_ movie: URL) async throws {
         let asset = AVURLAsset(url: movie)
         let tracks = try await asset.loadTracks(withMediaType: .audio)

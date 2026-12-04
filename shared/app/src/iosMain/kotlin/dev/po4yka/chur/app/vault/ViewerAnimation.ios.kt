@@ -102,13 +102,11 @@ internal actual fun openViewerAnimation(original: ChurBuffer): ViewerAnimationDe
             type == "com.compuserve.gif" -> rawLoop.coerceAtMost(Int.MAX_VALUE - 1) + 1
             else -> rawLoop.coerceAtLeast(1)
         }
-        // Decode the first frame before transferring ownership to the UI.
         val first = animationFrame(source, 0) ?: return null
         return IosViewerAnimation(source, count, loops, first).also { CFRetain(source) }
     } finally { CFRelease(source) }
 }
 
-/** ImageIO composites GIF/APNG/WebP frames, including disposal, without a retained frame array. */
 private class IosViewerAnimation(
     private var source: CGImageSourceRef?,
     private val count: Int,
@@ -151,7 +149,6 @@ private class IosViewerAnimation(
                     if (loops > 0 && completedLoops >= loops) break
                     next = 0
                 }
-                // Decode on the UI thread: close cannot race a native decoder.
                 val frame = animationFrame(active, next) ?: break
                 current = frame
                 view?.image = frame
@@ -170,7 +167,6 @@ private class IosViewerAnimation(
     }
 }
 
-/** Read Core Foundation values directly: CFBridgingRelease does not produce Kotlin String/Map values. */
 private fun animationTypeString(value: CFStringRef): String? = memScoped {
     val bytes = allocArray<ByteVar>(256)
     if (CFStringGetCString(value, bytes, 256, kCFStringEncodingUTF8)) bytes.toKString() else null

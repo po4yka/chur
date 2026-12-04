@@ -22,7 +22,6 @@ import platform.posix.memcpy
 import kotlin.math.PI
 import kotlinx.coroutines.test.runTest
 
-/** Real Vision requests over an image and a rasterized PDF. No mocked recognizer is used. */
 class ContentTextExtractorIosTest {
     @Test fun local_vision_recognizes_english_and_russian_image_text() = runTest {
         val bytes = Base64.decode(IMAGE)
@@ -187,7 +186,6 @@ class ContentTextExtractorIosTest {
         finally { bounded.bytes.fill(0); huge.fill(0) }
     }
 
-    /** Counterclockwise stored pixels plus EXIF Right must recover the original upright text. */
     private fun orientedJpeg(original: ByteArray): ByteArray = autoreleasepool {
         val data = original.usePinned { NSData.create(bytes = it.addressOf(0), length = original.size.toULong()) }
         val image = assertNotNull(UIImage.imageWithData(data))

@@ -1,5 +1,3 @@
-//! Acceptance state for epoch-scoped shared-collection operation streams.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -14,13 +12,9 @@ use crate::state::MembershipState;
 
 type Participant = (Id, Id);
 
-/// What the chain checks decide about one operation, before any state changes.
 enum ChainCheck {
-    /// The operation conflicts with the accepted stream and freezes it.
     Fork,
-    /// The operation is not committed: a duplicate, a gap, or a missing cause.
     Held(ApplyOutcome),
-    /// The operation extends its participant chain.
     Admit,
 }
 
@@ -36,7 +30,6 @@ struct AcceptedRecord {
     bytes: Vec<u8>,
 }
 
-/// Signed collection records retained after a detected participant fork.
 #[derive(Clone)]
 pub struct CollectionForkEvidence {
     state: ForkState,
@@ -45,26 +38,22 @@ pub struct CollectionForkEvidence {
 }
 
 impl CollectionForkEvidence {
-    /// Current persisted fork state.
     #[must_use]
     pub const fn state(&self) -> ForkState {
         self.state
     }
 
-    /// Previously accepted signed record, if available.
     #[must_use]
     pub fn accepted_record(&self) -> &[u8] {
         &self.accepted_record
     }
 
-    /// Conflicting signed record.
     #[must_use]
     pub fn conflicting_record(&self) -> &[u8] {
         &self.conflicting_record
     }
 }
 
-/// Accepted heads and conflicts for one collection epoch selector.
 #[derive(Clone)]
 pub struct CollectionOperationLog {
     collection_id: Id,
@@ -77,7 +66,6 @@ pub struct CollectionOperationLog {
 }
 
 impl CollectionOperationLog {
-    /// Starts an empty log for one authenticated collection key domain.
     #[must_use]
     pub fn new(collection_id: Id, collection_epoch: u64, key_selector: Id) -> Self {
         Self {
@@ -91,7 +79,6 @@ impl CollectionOperationLog {
         }
     }
 
-    /// Builds the next signed operation from the accepted participant view.
     #[expect(
         clippy::too_many_arguments,
         reason = "the inputs are fresh wire values, encryption material, and authenticated state"
@@ -160,7 +147,6 @@ impl CollectionOperationLog {
             source_membership,
             collection_membership,
         )?;
-        // The checks read the log without committing, so no whole-log clone is needed.
         match self.check_chain(&operation, source_membership, collection_membership, false)? {
             ChainCheck::Admit => Ok(operation),
             ChainCheck::Fork => Err(Error::new(
@@ -174,7 +160,6 @@ impl CollectionOperationLog {
         }
     }
 
-    /// Validates and accepts one signed operation from a current participant.
     pub fn accept(
         &mut self,
         operation: &CollectionOperation,
@@ -193,9 +178,6 @@ impl CollectionOperationLog {
         self.accept_chain(operation, source_membership, collection_membership, false)
     }
 
-    /// Exactly undoes the commit of one operation the caller did not persist.
-    ///
-    /// The durable layer takes an accepted operation in before its catalog transaction, so a transaction that fails has to give the log back the state the operation found. The inverse is exact because a commit only appends one record and one operation identifier and replaces exactly the predecessor head the operation chains to. The contract is that the last commit for this exact operation is the one being undone.
     pub fn undo_accept(&mut self, operation: &CollectionOperation) {
         let participant = (
             *operation.issuer_identity_vault_id(),
@@ -228,7 +210,6 @@ impl CollectionOperationLog {
         }
     }
 
-    /// Drops fork evidence a caller took in but could not persist.
     pub fn undo_fork(&mut self, identity_vault_id: &Id, device_id: &Id) {
         self.forks.remove(&(*identity_vault_id, *device_id));
     }
@@ -255,12 +236,6 @@ impl CollectionOperationLog {
         Ok(())
     }
 
-    /// Replays one record already committed in the protected local catalog.
-    ///
-    /// `accept` authorized the record against the membership in force when it
-    /// arrived. Replay checks integrity and identity only: a later same-epoch
-    /// downgrade (`COLLECTION_MEMBERSHIP.md` §2) or key re-pin changes who may
-    /// author next, not whether history already accepted stays valid.
     pub fn restore_accepted(
         &mut self,
         operation: &CollectionOperation,
@@ -450,7 +425,6 @@ impl CollectionOperationLog {
         );
     }
 
-    /// Latest accepted head for one identity-vault device pair.
     #[must_use]
     pub fn head(&self, identity_vault_id: &Id, device_id: &Id) -> Option<(u64, Commitment)> {
         self.heads
@@ -458,13 +432,11 @@ impl CollectionOperationLog {
             .map(|head| (head.sequence, head.digest))
     }
 
-    /// Fork evidence for one frozen participant stream.
     #[must_use]
     pub fn fork(&self, identity_vault_id: &Id, device_id: &Id) -> Option<&CollectionForkEvidence> {
         self.forks.get(&(*identity_vault_id, *device_id))
     }
 
-    /// Restores fork evidence already committed in the protected catalog.
     pub fn restore_fork(
         &mut self,
         identity_vault_id: Id,
@@ -496,19 +468,16 @@ impl CollectionOperationLog {
         Ok(())
     }
 
-    /// Collection identifier bound to this log.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// Collection epoch bound to this log.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// Opaque selector bound to this log.
     #[must_use]
     pub const fn key_selector(&self) -> &Id {
         &self.key_selector

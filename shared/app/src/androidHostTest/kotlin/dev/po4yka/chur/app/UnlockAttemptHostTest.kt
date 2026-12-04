@@ -17,15 +17,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * What the unlock and recovery forms learn from an attempt, against a real
- * controller and vault.
- *
- * A second refusal leaves the repository in an equal `Locked` state, so the
- * form tells one attempt from the next only through [ChurController.unlocking]:
- * it is busy while the attempt runs and blank in its error region, and a
- * screen reader hears the refusal again when it comes back, `DESIGN.md` §23.2.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class UnlockAttemptHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-attempt-${System.nanoTime()}")
@@ -77,13 +68,11 @@ class UnlockAttemptHostTest {
     fun a_phrase_with_wrong_words_reads_apart_from_one_that_opens_nothing(): Unit = runBlocking {
         controller.goTo(AppRoute.Recover)
 
-        // `RECOVERY.md` §2.2: the checksum fails, so no slot is tried.
         controller.recover(List(24) { "abandon" }.joinToString(" "))
         val words = withTimeout(TIMEOUT_MS) { controller.formError.first { it != null } }
         assertEquals(recoveryCopy(ChurStatus.INVALID_INPUT), words)
         assertFalse(controller.unlocking.value)
 
-        // A valid phrase that belongs to no slot of this vault.
         controller.recover((List(23) { "abandon" } + "art").joinToString(" "))
         val opened = withTimeout(TIMEOUT_MS) { controller.formError.first { it != null } }
         assertEquals(recoveryCopy(ChurStatus.AUTHENTICATION_FAILED), opened)

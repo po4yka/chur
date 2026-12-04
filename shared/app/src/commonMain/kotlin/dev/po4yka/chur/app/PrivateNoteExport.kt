@@ -6,7 +6,6 @@ import dev.po4yka.chur.ffi.PrivateNoteAttachment
 import dev.po4yka.chur.app.notes.noteExportFilename
 import dev.po4yka.chur.app.notes.notePackageExportFilename
 
-/** A session-bound export reference. It holds no note body or plaintext file path. */
 class PrivateNoteExportRequest private constructor(
     val noteId: ByteArray,
     val revision: Long,

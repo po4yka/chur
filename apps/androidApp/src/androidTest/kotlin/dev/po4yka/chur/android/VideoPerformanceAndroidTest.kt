@@ -17,7 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.ceil
 
-/** Device measurements, not a universal speed budget or an optimization claim. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class VideoPerformanceAndroidTest {

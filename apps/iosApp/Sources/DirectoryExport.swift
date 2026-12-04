@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// One transient grant. No URL or bookmark is passed to the shared application.
 final class DirectoryExportSession: @unchecked Sendable {
     private let lock = NSLock()
     private var rootURL: URL?
@@ -50,9 +49,6 @@ final class DirectoryExportSession: @unchecked Sendable {
     func close() {
         lock.lock()
         active = false
-        // An active native writer owns its descriptor until its caller closes
-        // it. Keep the scope and coordination lease until that cleanup; closing
-        // the fd here could race Rust's dup and reuse an unrelated descriptor.
         let stop = operations == 0 ? stopAccess : nil
         if stop != nil { stopAccess = nil; rootURL = nil }
         lock.unlock()
@@ -62,7 +58,6 @@ final class DirectoryExportSession: @unchecked Sendable {
     deinit { close() }
 }
 
-/// A directory within the grant. Every child name is one safe path component.
 final class DirectoryExportNode: @unchecked Sendable {
     private var url: URL?
     private let session: DirectoryExportSession
@@ -114,9 +109,6 @@ final class DirectoryExportNode: @unchecked Sendable {
 
     func createFile(displayName: String, plaintextSize: Int64) -> DirectoryExportFile? {
         guard plaintextSize >= 0, let url, session.acquire() else { return nil }
-        // Cancellation ends the caller's wait, but the provider worker keeps
-        // its scope until coordination drains. Only an undelivered file can
-        // be abandoned here; a native writer keeps its fd until close().
         let result = DirectoryExportFile(session: session, displayName: Self.safeName(displayName))
         let request = DirectoryExportCreation<DirectoryExportFile> { $0.abandonBeforeDelivery() }
         let coordinator = DirectoryExportCoordinator()
@@ -149,8 +141,6 @@ final class DirectoryExportNode: @unchecked Sendable {
     }
 }
 
-/// One worker owns coordination. Foundation explicitly permits cancel()
-/// from another thread; no other coordinator operation crosses that boundary.
 private final class DirectoryExportCoordinator: @unchecked Sendable {
     private let value = NSFileCoordinator()
     func coordinate(at url: URL, accessor: (URL) -> Void) {
@@ -160,7 +150,6 @@ private final class DirectoryExportCoordinator: @unchecked Sendable {
     func cancel() { value.cancel() }
 }
 
-/// Transfers a creation once. Cancellation can discard only an unclaimed result.
 private final class DirectoryExportCreation<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private let ready = DispatchSemaphore(value: 0)
@@ -248,8 +237,6 @@ final class DirectoryExportFile: @unchecked Sendable {
     func discard() {
         lock.lock()
         published = false
-        // A batch can fail after an earlier file has been published and
-        // closed. That file still owns its identity and access lease.
         let rollback = coordinationComplete ? takeRollback() : nil
         let release = coordinationComplete && !scopeReleased
         if release { scopeReleased = true }
@@ -286,7 +273,6 @@ final class DirectoryExportFile: @unchecked Sendable {
     fileprivate func coordinationFinished() {
         lock.lock()
         coordinationComplete = true
-        // discard() can race the end of the first coordinated accessor.
         let rollback = !published ? takeRollback() : nil
         let release = !published && !scopeReleased
         if release { scopeReleased = true }
@@ -296,7 +282,6 @@ final class DirectoryExportFile: @unchecked Sendable {
         coordinated.signal()
     }
 
-    /// Called under lock. Names alone never establish ownership of an output.
     private func takeRollback() -> (URL, DirectoryExportFileIdentity)? {
         guard let url, let identity else { return nil }
         self.url = nil
@@ -314,8 +299,6 @@ final class DirectoryExportFile: @unchecked Sendable {
     }
 
     deinit {
-        // A successful batch keeps published files. Their retained capability
-        // ends when the host releases the destination object.
         if !scopeReleased { session.release() }
     }
 }

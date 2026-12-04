@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.notes.NoteAttachments
 
-/** Opens one Markdown file. Source stays in the owning screen's memory only. */
 @Composable
 expect fun NoteImportAction(
     enabled: Boolean = true,
@@ -13,7 +12,6 @@ expect fun NoteImportAction(
     onFailure: () -> Unit,
 )
 
-/** Exports public content through the platform's document picker. */
 @Composable
 expect fun PublicNoteExportAction(
     title: String,
@@ -64,7 +62,6 @@ internal fun notePackageExportFilename(title: String): String =
 internal fun publicNoteExportBytes(title: String, body: String, markdown: Boolean): ByteArray =
     (if (markdown) body else "$title\n\n$body").encodeToByteArray()
 
-/** A native picker may complete, fail and dispose in the same lifecycle transition. */
 internal class NotePickerActivityLease {
     private var end: (() -> Unit)? = null
 

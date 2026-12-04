@@ -98,7 +98,6 @@ class PrivatePlayerIosTest {
                     assertNotNull(result.importedObjectId())
                 } finally { vault.closeOperation(operation) }
             } finally { platform.posix.close(fd) }
-            // Playback must succeed after the picker copy has gone away.
             assertEquals(0, unlink(path))
             val lease = vault.leaseReader(objectId)
             val info = try { vault.readerContentInfo(lease) } finally { vault.releaseReader(lease) }
@@ -152,8 +151,6 @@ class PrivatePlayerIosTest {
             val audio = assertNotNull(asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicAudible))
             val subtitles = assertNotNull(asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicLegible))
             assertEquals(2, audio.options.size)
-            // AVFoundation adds an "English Forced" option for this single
-            // mov_text track. Select its actual full-subtitle presentation.
             val regularSubtitles = subtitles.options.filterIsInstance<AVMediaSelectionOption>()
                 .filterNot { it.hasMediaCharacteristic(AVMediaCharacteristicContainsOnlyForcedSubtitles) }
             assertEquals(1, regularSubtitles.size)
@@ -196,7 +193,6 @@ class PrivatePlayerIosTest {
         assertFalse(player.allowsExternalPlayback)
     }
     private companion object {
-        // FFmpeg: synthetic 96 x 48 H.264, two AAC tones (English/French), one mov_text subtitle.
         const val MULTITRACK_MP4 =
             "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAtbbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAGkkgQA0kkCAAAQAAAQAAAAAAAAAAAA" +
             "AAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQAAArh0cmFrAAAAXHRraGQA" +

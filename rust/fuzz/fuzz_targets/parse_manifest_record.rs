@@ -1,5 +1,3 @@
-//! `CanonicalManifest` over arbitrary bytes.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -11,7 +9,6 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     if let Ok(manifest) = CanonicalManifest::decode(data) {
-        // Decode then encode is identity for accepted bytes.
         assert_eq!(manifest.encode(), data);
         assert!(matches!(manifest.len(), 85 | 89));
         assert_eq!(

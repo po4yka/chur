@@ -1,4 +1,3 @@
-/// Fixed, content-free Home Screen commands. Never decode shortcut userInfo.
 enum LauncherQuickAction: String, CaseIterable {
     case publicNotes = "dev.po4yka.chur.action.public-notes"
     case publicCalculator = "dev.po4yka.chur.action.public-calculator"
@@ -10,8 +9,6 @@ enum LauncherQuickAction: String, CaseIterable {
     case newPrivateNote = "dev.po4yka.chur.action.new-private-note"
 }
 
-/// Scene connection can precede activation. Keep one ephemeral request and
-/// finish each UIKit callback exactly once, including rejection/disconnection.
 final class LauncherQuickActionDispatcher {
     private var pending: (LauncherQuickAction, (Bool) -> Void)?
 

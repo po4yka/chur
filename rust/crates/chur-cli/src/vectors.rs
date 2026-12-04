@@ -1,18 +1,3 @@
-//! The deterministic v1 vector set.
-//!
-//! Every value here is a fixed test-only constant. `docs/format/TEST_VECTORS.md`
-//! §3 permits deterministic keys, salts, nonces, passwords, and recovery
-//! secrets inside `test-vectors/` and requires them to be clearly marked:
-//!
-//! ```text
-//! TEST-ONLY — NEVER USE FOR REAL VAULTS
-//! ```
-//!
-//! No production API selects deterministic randomness. This module builds its
-//! bytes explicitly instead of replacing `chur_crypto::random`, so the
-//! generator and a release build share no code path that could substitute one
-//! for the other.
-
 use serde_json::json;
 
 use chur_core::limits::{ID_LEN, KEY_LEN, NONCE_LEN};
@@ -55,20 +40,16 @@ use chur_sync_protocol::payload::{OperationPayload, PayloadBody};
 
 use crate::manifest::{Vector, VectorBuilder, hex_of, number};
 
-/// The marker every generated `README` and manifest note carries.
 pub const TEST_ONLY: &str = "TEST-ONLY — NEVER USE FOR REAL VAULTS";
 
-/// A fixed identifier built from one repeated byte.
 fn id(byte: u8) -> Result<Id> {
     Id::new([byte; ID_LEN])
 }
 
-/// A fixed key built from one repeated byte.
 fn key(byte: u8) -> Key {
     Key::new([byte; KEY_LEN])
 }
 
-/// A fixed nonce built from one repeated byte.
 fn nonce(byte: u8) -> Nonce {
     Nonce::new([byte; NONCE_LEN])
 }
@@ -83,20 +64,12 @@ fn expect_rejection<T>(result: Result<T>, expected: ChurStatus) -> Result<()> {
     }
 }
 
-/// A repeatable plaintext pattern of the given length.
 fn pattern(length: usize) -> Vec<u8> {
     (0..length).map(|index| (index % 251) as u8).collect()
 }
 
-/// The chunk size every container vector uses: the v1 minimum, 64 KiB.
 const VECTOR_CHUNK_SIZE: u32 = 65_536;
 
-/// Builds the whole vector set, sorted by `vector_id`.
-///
-/// # Errors
-///
-/// Returns an error when a construction the vectors exercise fails, which for
-/// fixed inputs means the library is broken rather than the input.
 pub fn build_all() -> Result<Vec<Vector>> {
     let mut vectors = Vec::new();
     canonical_encoding(&mut vectors)?;
@@ -131,10 +104,6 @@ const ROLLBACK_SPEC: &str = "docs/sync/ROLLBACK_PROTECTION.md";
 const GRANT_SPEC: &str = "docs/sync/COLLECTION_GRANTS.md";
 const COLLECTION_MEMBERSHIP_SPEC: &str = "docs/sync/COLLECTION_MEMBERSHIP.md";
 const COLLECTION_OPERATION_SPEC: &str = "docs/sync/COLLECTION_OPERATION_LOG.md";
-
-// ---------------------------------------------------------------------------
-// Canonical encoding
-// ---------------------------------------------------------------------------
 
 fn canonical_encoding(out: &mut Vec<Vector>) -> Result<()> {
     let mut writer = Writer::new();
@@ -275,10 +244,6 @@ fn canonical_encoding(out: &mut Vec<Vector>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Key derivations
-// ---------------------------------------------------------------------------
-
 fn label_slug(label: Label) -> String {
     label.as_str().replace('/', "-").replace("chur-v1-", "")
 }
@@ -332,10 +297,6 @@ fn key_derivations(out: &mut Vec<Vector>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Key slots
-// ---------------------------------------------------------------------------
-
 fn password_binding() -> Result<SlotBinding> {
     Ok(SlotBinding::v1(id(0x11)?, id(0x55)?, SlotType::Password, 1))
 }
@@ -378,8 +339,6 @@ fn password_slots(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // The composed and decomposed spellings of one accented character are
-    // different passwords, because profile 0x0001 applies no normalization.
     let composed = "é";
     let decomposed = "e\u{0301}";
     let composed_kek = password::derive_kek(composed.as_bytes(), &salt, params)?;
@@ -575,10 +534,6 @@ fn platform_slots(out: &mut Vec<Vector>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Vault descriptors
-// ---------------------------------------------------------------------------
-
 fn minimal_descriptor() -> Result<VaultDescriptor> {
     Ok(VaultDescriptor {
         vault_id: id(0x11)?,
@@ -703,10 +658,6 @@ fn vault_descriptors(out: &mut Vec<Vector>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Key envelopes
-// ---------------------------------------------------------------------------
-
 fn collection_envelopes(out: &mut Vec<Vector>) -> Result<()> {
     let root = key(0x5a);
     let collection_key = key(0x44);
@@ -820,10 +771,6 @@ fn object_key_envelopes(out: &mut Vec<Vector>) -> Result<()> {
     );
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Object containers
-// ---------------------------------------------------------------------------
 
 fn container_identity() -> Result<StreamIdentity> {
     Ok(StreamIdentity {
@@ -1050,7 +997,6 @@ fn object_containers(out: &mut Vec<Vector>) -> Result<()> {
     padded_containers(out)
 }
 
-/// The bucket-padded container of ADR-0066.
 fn padded_containers(out: &mut Vec<Vector>) -> Result<()> {
     container_case_with_version(
         out,
@@ -1124,20 +1070,6 @@ fn padded_containers(out: &mut Vec<Vector>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Backup package
-// ---------------------------------------------------------------------------
-
-/// The deterministic structures of `BACKUP_FORMAT_V1.md`.
-///
-/// A whole package is not a vector and cannot be. §2 has it carry the encrypted
-/// catalog, which is a SQLCipher file with a random salt, so two runs over one
-/// vault produce two packages that differ in bytes and mean the same thing.
-/// What is deterministic is every structure the format defines itself: the
-/// public preamble, the record header, the two inventory entries, the ordered
-/// inventory commitment, and the two sealed records under a fixed key and
-/// nonce. Those are the bytes a second implementation has to reproduce, and
-/// they are what these vectors carry.
 fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
     use chur_format::backup::{
         BackupManifest, FinalBackupCommit, InventoryCommitter, PublicPreamble as BackupPreamble,
@@ -1324,7 +1256,6 @@ fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // Negative vectors, §5: every fixed field is checked rather than ignored.
     let mut wrong_magic = preamble.encode();
     wrong_magic[7] = b'2';
     out.push(
@@ -1340,9 +1271,6 @@ fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // A historical v1 vector: 0x0002 was unallocated when it was frozen, and
-    // `TEST_VECTORS.md` §8 keeps its bytes. ADR-0068 allocates 0x0002, and
-    // `backup-v2-unsupported-version` records the rule a current reader keeps.
     let mut wrong_version = preamble.encode();
     wrong_version[9] = 0x02;
     out.push(
@@ -1435,8 +1363,6 @@ fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // §4: the manifest repeats the preamble's backup version, and a restore
-    // rejects the package when the two differ.
     let mut contradicts = manifest.encode();
     contradicts[17] = 0x02;
     out.push(
@@ -1452,8 +1378,6 @@ fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // The final commit is sealed under the same key and a different tag, so it
-    // does not open as a manifest.
     out.push(
         VectorBuilder::reject(
             "backup",
@@ -1474,7 +1398,6 @@ fn backup_packages(out: &mut Vec<Vector>) -> Result<()> {
 
 const BACKUP_V2_SPEC: &str = "docs/format/BACKUP_FORMAT_V2.md";
 
-/// One fixed chunk sequence for the export-stream vectors.
 struct VectorChunks(std::vec::IntoIter<Vec<u8>>);
 
 impl chur_format::catalog_export::ChunkSource for VectorChunks {
@@ -1483,7 +1406,6 @@ impl chur_format::catalog_export::ChunkSource for VectorChunks {
     }
 }
 
-/// Parses a whole one-table export stream, for the negative vectors.
 fn parse_export(stream: &[u8]) -> Result<()> {
     use chur_format::catalog_export::ExportReader;
     let (mut reader, header) = ExportReader::new(VectorChunks(vec![stream.to_vec()].into_iter()))?;
@@ -1496,8 +1418,6 @@ fn parse_export(stream: &[u8]) -> Result<()> {
     reader.finish()
 }
 
-/// The version 2 package of ADR-0068: the catalog export stream and its
-/// sealed records, the record commitment, and the version 2 final commit.
 fn backup_packages_v2(out: &mut Vec<Vector>) -> Result<()> {
     use chur_format::backup::{
         BackupManifest, CatalogExportPosition, FinalBackupCommit, PublicPreamble as BackupPreamble,
@@ -1604,9 +1524,6 @@ fn backup_packages_v2(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // The non-container records of a seven-record package: the manifest, the
-    // descriptor, the catalog export, one container (not committed here), the
-    // identity envelope, and the final commit.
     let manifest = BackupManifest {
         backup_id,
         backup_version: BACKUP_VERSION_V2,
@@ -1681,7 +1598,6 @@ fn backup_packages_v2(out: &mut Vec<Vector>) -> Result<()> {
         .build(),
     );
 
-    // Negative vectors. Each is checked here to fail as it declares.
     let spliced_at = CatalogExportPosition {
         backup_id: id(0x23)?,
         ..at
@@ -1808,10 +1724,6 @@ fn backup_packages_v2(out: &mut Vec<Vector>) -> Result<()> {
     );
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Sync protocol
-// ---------------------------------------------------------------------------
 
 fn sync_protocol(out: &mut Vec<Vector>) -> Result<()> {
     let vault_id = id(0x11)?;
@@ -2144,10 +2056,6 @@ fn sync_protocol(out: &mut Vec<Vector>) -> Result<()> {
     );
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Collection sharing
-// ---------------------------------------------------------------------------
 
 fn sharing_protocol(out: &mut Vec<Vector>) -> Result<()> {
     let source_vault_id = id(0x91)?;

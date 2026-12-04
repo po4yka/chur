@@ -64,7 +64,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual private screen and JNI with public synthetic fixtures, never user notes. */
 @RunWith(AndroidJUnit4::class)
 class PrivateNotesAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -112,7 +111,6 @@ class PrivateNotesAndroidTest {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Public sample image") == true
                 } })
                 val originalSource = runBlocking { fixture.vault.privateNote(fixture.generation, note.noteId).body }
-                // Remove through the production controller while the same preview stays open.
                 fixture.fieldAction("private-note-editor-scroll") {
                     assertTrue(it.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 20_000f) == true)
                 }
@@ -283,7 +281,6 @@ class PrivateNotesAndroidTest {
         assertEquals("LOCK_SAVED_FIXTURE_5b21", note.body)
         assertTrue(fixture.await { fixture.hasText("Lock save synthetic title") })
         fixture.create("Panic synthetic title", "PANIC_DROPPED_FIXTURE_91c4")
-        // A long press on the lock control is the panic lock.
         fixture.longClickDescription("Lock now")
         assertTrue(fixture.await { fixture.hasText("Public fixture note") })
         runBlocking { fixture.vault.unlock(PASSWORD.encodeToByteArray()) }
@@ -292,7 +289,6 @@ class PrivateNotesAndroidTest {
 
     private fun present(fontScale: Float = 1f, prepare: suspend (VaultRepository) -> Unit = {}, test: (Fixture) -> Unit) {
         val root = File(instrumentation.targetContext.cacheDir, "private-notes-ui-${System.nanoTime()}").apply { mkdirs() }
-        // The controller owns the ordinary lock and its save of unsaved private text.
         val controller = ChurController(File(root, "vault").path, NoPrivacyCover, UnusedExports, clock = { System.currentTimeMillis() })
         val vault = controller.vault
         val publicFile = File(root, "public/notes.json")
@@ -344,7 +340,6 @@ class PrivateNotesAndroidTest {
         fun nodes(merged: Boolean = false): List<SemanticsNode> {
             var result = emptyList<SemanticsNode>()
             main {
-                // Compose dialogs own a separate window, outside the fixture's ComposeView.
                 val dialogRoots = WindowInspector.getGlobalWindowViews()
                     .filter { it !== activity.window.decorView }.flatMap(::roots)
                 result = (roots(view) + dialogRoots).flatMap {
@@ -406,8 +401,6 @@ class PrivateNotesAndroidTest {
         }
         fun capture(name: String, fullScreen: Boolean = false) {
             if (fullScreen) {
-                // Dialogs have their own full Activity window. Let their entrance and field
-                // label animations settle before checking geometry and capturing that window.
                 val frames = CountDownLatch(24)
                 main {
                     val choreographer = Choreographer.getInstance()

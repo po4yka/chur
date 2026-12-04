@@ -41,7 +41,6 @@ final class ClassicalVaultTests: XCTestCase {
     }
 
     private func screenState(_ app: XCUIApplication) -> String {
-        // Report screen markers only. Text field values never enter the failure report.
         let markers = ["Meet Chur", "Private vault", "Return to public screen", "Password", "Unlock",
                        "Opening", "Use recovery phrase", "Unable to unlock. Try again or use recovery.",
                        "The vault locked. Unlock it to continue.", "Library", "Lock now", "File", "proof.txt"]

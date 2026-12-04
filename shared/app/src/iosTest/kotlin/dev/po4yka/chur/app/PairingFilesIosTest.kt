@@ -29,8 +29,6 @@ class PairingFilesIosTest {
         try {
             assertContentEquals(bytes, readPairingApproval(path))
             val attributes = NSFileManager.defaultManager.attributesOfItemAtPath(path, null)
-            // Simulator does not expose NSFileProtectionKey. Test its real
-            // owner-only access mode; hardware protection requires a device.
             val permissions = attributes?.get(NSFilePosixPermissions) as? NSNumber
             assertTrue(permissions?.intValue == 384, "scratch file must have mode 0600")
         } finally { unlink(path) }

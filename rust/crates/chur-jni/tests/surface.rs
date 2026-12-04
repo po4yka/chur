@@ -1,11 +1,3 @@
-//! The adapter tracks the export surface, which is ADR-0040's follow-up item.
-//!
-//! `chur-jni` holds no logic, so it owes no behavioural test: the behaviour is
-//! `chur-ffi`'s and is tested there. What it does owe is completeness. A new
-//! `chur_*` export with no JNI function is an export Android cannot call, and a
-//! JNI function with no export is a symbol that links to nothing after a
-//! rename. This test is that check, in both directions.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
@@ -13,9 +5,6 @@ use std::collections::BTreeSet;
 const HEADER: &str = include_str!("../../chur-ffi/include/chur.h");
 const ADAPTER: &str = include_str!("../src/exports.rs");
 
-/// The JNI method name one `chur_*` export maps to.
-///
-/// The rule is the whole mapping: drop `chur_`, then camel-case what is left.
 fn method_name(export: &str) -> String {
     let stem = export.strip_prefix("chur_").unwrap_or(export);
     let mut name = String::with_capacity(stem.len());
@@ -33,7 +22,6 @@ fn method_name(export: &str) -> String {
     name
 }
 
-/// Every `chur_*` function the header declares.
 fn declared_exports() -> BTreeSet<String> {
     let mut source = String::with_capacity(HEADER.len());
     let mut rest = HEADER;
@@ -71,7 +59,6 @@ fn declared_exports() -> BTreeSet<String> {
     out
 }
 
-/// Every JNI method this adapter exports.
 fn adapter_methods() -> BTreeSet<String> {
     const PREFIX: &str = "pub extern \"system\" fn Java_dev_po4yka_chur_ffi_ChurJni_";
     let mut out = BTreeSet::new();

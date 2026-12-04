@@ -1,5 +1,3 @@
-//! Aggregate deterministic state derived from accepted decrypted operations.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result};
@@ -30,7 +28,6 @@ struct MaterializedAlbum {
     name: ScalarRegister<String>,
 }
 
-/// Authenticated immutable object information that still requires container verification.
 #[derive(Clone)]
 pub struct CommittedObject {
     store_id: Id,
@@ -41,38 +38,32 @@ pub struct CommittedObject {
 }
 
 impl CommittedObject {
-    /// Opaque server object identifier.
     #[must_use]
     pub const fn store_id(&self) -> &Id {
         &self.store_id
     }
 
-    /// Primary original stream identifier needed to authenticate its manifest.
     #[must_use]
     pub const fn stream_id(&self) -> &Id {
         &self.stream_id
     }
 
-    /// Complete encoded container length.
     #[must_use]
     pub const fn container_length(&self) -> u64 {
         self.container_length
     }
 
-    /// Authenticated container final commitment.
     #[must_use]
     pub const fn container_commitment(&self) -> &[u8; 32] {
         &self.container_commitment
     }
 
-    /// Key-free object-key commitment carried by the commit.
     #[must_use]
     pub const fn object_key_commitment(&self) -> &[u8; 32] {
         &self.object_key_commitment
     }
 }
 
-/// Convergent private state rebuilt from the accepted operation set.
 #[derive(Clone, Default)]
 pub struct MaterializedState {
     objects: BTreeMap<Id, MaterializedObject>,
@@ -85,16 +76,11 @@ pub struct MaterializedState {
 }
 
 impl MaterializedState {
-    /// Empty state before any accepted content operation.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Applies one already authenticated operation and its bound private payload.
-    ///
-    /// Atomic: an `Err` or `PendingCause` result leaves the state unchanged, so
-    /// callers apply in place and never clone the whole state to roll back.
     pub fn apply(
         &mut self,
         operation: &Operation,
@@ -149,11 +135,6 @@ impl MaterializedState {
                 if *object_generation > object.lifecycle.generation() {
                     return Ok(MergeOutcome::PendingCause);
                 }
-                // A commit for a generation the object has already been
-                // restored past still fills the one immutable commit slot:
-                // discarding it as Obsolete made the catalog depend on
-                // arrival order, because the same commit applied before the
-                // restore and then survived it.
                 if object.store_id != *store_id
                     || causal_relation(&object.created, &stamp)? != CausalRelation::Before
                     || object.committed.is_some()
@@ -183,11 +164,6 @@ impl MaterializedState {
                 if *object_generation > object.lifecycle.generation() {
                     return Ok(MergeOutcome::PendingCause);
                 }
-                // An edit of a superseded generation still reaches the
-                // register: the register resolves causal ordering on its own,
-                // and CONFLICT_RESOLUTION.md §6 keeps a concurrent edit in the
-                // retained state so a later restore shows it. Discarding it
-                // here made the catalog depend on arrival order.
                 let mut register = object
                     .metadata
                     .get(&field.id())
@@ -225,8 +201,6 @@ impl MaterializedState {
                             ));
                         }
                     }
-                    // Old backups can carry the same logical album to two
-                    // devices before either authored its first sync record.
                     album.creations.insert(*stamp.operation_id(), stamp);
                     return Ok(MergeOutcome::Applied);
                 }
@@ -236,8 +210,6 @@ impl MaterializedState {
                         collection_id: *payload.collection_id(),
                         creations: BTreeMap::from([(*stamp.operation_id(), stamp)]),
                         initial_name: name.clone(),
-                        // Creation is one shared initial value. A duplicate initial
-                        // snapshot must never compete with an explicit rename.
                         name: ScalarRegister::new(),
                     },
                 );
@@ -356,8 +328,6 @@ impl MaterializedState {
         }
     }
 
-    /// Retains an authenticated fact whose content cause was cut by revocation.
-    /// The caller must first verify its ordinary signature, chain and key domain.
     pub fn defer_revoked_content(&mut self, operation: &Operation, payload: &OperationPayload) {
         self.deferred.insert(
             *operation.operation_id(),
@@ -365,7 +335,6 @@ impl MaterializedState {
         );
     }
 
-    /// Accepted content that is still unavailable in this collection.
     #[must_use]
     pub fn pending_operations(&self, collection: Option<&Id>) -> usize {
         self.deferred
@@ -374,9 +343,6 @@ impl MaterializedState {
             .count()
     }
 
-    /// Retries facts only when a related content target changes. Unrelated
-    /// imports do not clone the gallery for each unavailable revoked object.
-    /// Returns terminal effects for the caller's same catalog transaction.
     pub fn retry_deferred_after(&mut self, trigger: &OperationPayload) -> Vec<OperationPayload> {
         let targets = content_targets(trigger.body());
         let mut purges = Vec::new();
@@ -408,8 +374,6 @@ impl MaterializedState {
                         }
                         progressed = true;
                     }
-                    // An unresolved or contradictory private effect must not
-                    // invalidate its authenticated author's unrelated branch.
                     _ => {
                         self.deferred.insert(id, (operation, payload));
                     }
@@ -422,7 +386,6 @@ impl MaterializedState {
         purges
     }
 
-    /// Whether a permanent deletion has been accepted for this object.
     #[must_use]
     pub fn object_is_purged(&self, id: &Id) -> bool {
         self.objects
@@ -430,7 +393,6 @@ impl MaterializedState {
             .is_some_and(|object| object.lifecycle.is_purged())
     }
 
-    /// Accepted immutable objects, including their converged visibility.
     pub fn committed_objects(&self) -> impl Iterator<Item = (Id, Id, u64, bool, &CommittedObject)> {
         self.objects.iter().filter_map(|(id, object)| {
             object.committed.as_ref().map(|commit| {
@@ -445,7 +407,6 @@ impl MaterializedState {
         })
     }
 
-    /// Displayed metadata bytes for one object field.
     #[must_use]
     pub fn metadata(&self, object_id: &Id, field: MetadataFieldId) -> Option<&[u8]> {
         self.objects
@@ -456,7 +417,6 @@ impl MaterializedState {
             .map(Vec::as_slice)
     }
 
-    /// Deterministically displayed album name.
     #[must_use]
     pub fn album_name(&self, album_id: &Id) -> Option<&str> {
         let album = self.albums.get(album_id)?;
@@ -468,42 +428,35 @@ impl MaterializedState {
         )
     }
 
-    /// Whether an object's live add tokens place it in an album.
     #[must_use]
     pub fn album_contains(&self, album_id: &Id, object_id: &Id) -> bool {
         self.album_memberships.contains(&(*album_id, *object_id))
     }
 
-    /// Accepted live memberships, including media not downloaded locally yet.
     pub fn album_memberships(&self) -> impl Iterator<Item = (Id, Id)> + '_ {
         self.album_memberships.elements().copied()
     }
 
-    /// Live observed add tokens for a catalog membership removal.
     #[must_use]
     pub fn album_membership_tokens(&self, album_id: &Id, object_id: &Id) -> Vec<Id> {
         self.album_memberships.add_tokens(&(*album_id, *object_id))
     }
 
-    /// Whether an object has at least one live favorite token.
     #[must_use]
     pub fn is_favorite(&self, object_id: &Id) -> bool {
         self.favorites.contains(object_id)
     }
 
-    /// Deterministically displayed tag name.
     #[must_use]
     pub fn tag_name(&self, tag_id: &Id) -> Option<&str> {
         self.tag_names.get(tag_id)?.displayed().map(String::as_str)
     }
 
-    /// Immutable commit information, before local container verification.
     #[must_use]
     pub fn committed_object(&self, object_id: &Id) -> Option<&CommittedObject> {
         self.objects.get(object_id)?.committed.as_ref()
     }
 
-    /// Deleted object identifiers that satisfy the authenticated retention gate.
     #[must_use]
     pub fn gc_candidates(
         &self,
@@ -528,7 +481,6 @@ impl MaterializedState {
             .collect()
     }
 
-    /// Whether a committed object is visible after tombstone convergence.
     #[must_use]
     pub fn is_presentable(&self, object_id: &Id) -> bool {
         self.objects

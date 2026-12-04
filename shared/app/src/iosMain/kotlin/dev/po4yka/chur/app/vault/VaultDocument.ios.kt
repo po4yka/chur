@@ -147,7 +147,6 @@ private fun PdfDocument(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: ChurFailure) {
-            // Reader failures use the same private-data-free fallback.
         } finally {
             prepared?.close()
             loading = false
@@ -184,7 +183,6 @@ private fun PdfDocument(
     }
 }
 
-/** The encoded PDF stays in a bounded native buffer and is cleared after each page. */
 private suspend fun readPdfPage(vault: VaultRepository, generation: Long, projection: ObjectProjection, page: Int): PdfPageRaster? {
     fun requireSession() {
         if ((vault.state.value as? VaultState.Unlocked)?.generation != generation) {
@@ -205,7 +203,6 @@ private suspend fun readPdfPage(vault: VaultRepository, generation: Long, projec
     } finally { vault.releaseReader(reader) }
 }
 
-/** One page raster, explicitly wiped when replaced or removed from the scene. */
 internal class PdfPageRaster(internal val bitmap: Bitmap, val pages: Int) {
     val image: ImageBitmap = bitmap.asComposeImageBitmap()
     private var closed = false
@@ -220,7 +217,6 @@ internal class PdfPageRaster(internal val bitmap: Bitmap, val pages: Int) {
     }
 }
 
-/** Core Graphics reads the native allocation directly and retains no document after return. */
 internal fun renderPdfPage(original: ChurBuffer, number: Int): PdfPageRaster? {
     if (original.capacityBytes <= 0 || original.capacityBytes > DOCUMENT_PDF_PREVIEW_MAX_BYTES || number < 1) return null
     val provider = CGDataProviderCreateWithData(null, original.pointer, original.capacityBytes.toULong(), null) ?: return null
@@ -264,7 +260,6 @@ internal fun renderPdfPage(original: ChurBuffer, number: Int): PdfPageRaster? {
     } finally { CGPDFDocumentRelease(document) }
 }
 
-/** Both the edge and decimal four-million-pixel area are hard allocation bounds. */
 internal fun pdfRasterSize(width: Double, height: Double): Pair<Int, Int>? {
     val area = width * height
     if (!width.isFinite() || !height.isFinite() || !area.isFinite() || width <= 0 || height <= 0) return null

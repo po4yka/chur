@@ -2,7 +2,6 @@ import Foundation
 import CryptoKit
 import UniformTypeIdentifiers
 
-/// The byte-preserving resource table in LIVE_PHOTO_BUNDLE_V1.md.
 struct LivePhotoBundleFile {
     static let contentType = "application/vnd.chur.live-photo"
     static let maxBytes: UInt64 = 2_147_483_648
@@ -85,7 +84,6 @@ struct LivePhotoBundleFile {
         var output: [URL] = []
         do {
             for r in resources {
-                // Original names remain metadata. They never become filesystem paths.
                 let ext = UTType(r.uti)?.preferredFilenameExtension ?? "bin"
                 let suffix = ext.range(of: "^[A-Za-z0-9]{1,10}$", options: .regularExpression) == nil ? "bin" : ext
                 let url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(suffix)

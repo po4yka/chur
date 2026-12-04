@@ -1,19 +1,3 @@
-# Enforcing workflow for the release gates.
-#
-# ADR-0031 fixes the v1 minimum job set and RELEASE_GATES.md "Enforcement" is
-# the single place the enforcement rules live. Jobs join this file as their
-# subject lands; a document may not name a job that does not exist here.
-#
-# The file is named rust.yml because ADR-0031 named it when Rust was the only
-# build. It now also runs the Gradle build; the name is kept so the ADR and
-# every document that cites it stay true.
-#
-# Every action is pinned to an immutable commit SHA per DEPENDENCY_POLICY.md
-# "Version policy". Neither toolchain is installed by an action: the runner's
-# rustup reads rust/rust-toolchain.toml and the Gradle wrapper reads
-# gradle/wrapper/gradle-wrapper.properties, whose distribution SHA-256 is
-# recorded there, so the pinned versions are the ones that run these checks.
-
 name: build
 
 on:
@@ -21,9 +5,6 @@ on:
   push:
     branches: [main]
 
-# A new push to a pull request supersedes the run on its earlier head. Each push
-# to main keeps its own run, because that run signs the release candidate and
-# saves the caches.
 concurrency:
   group: build-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -40,12 +21,6 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # A pull request that changes only top-level Markdown files or files under
-  # docs/ cannot change what the gated jobs below build or test: no build,
-  # test, or script reads those paths. Those jobs then skip, and GitHub reports
-  # a skipped job as successful. The four jobs ADR-0031 requires on every pull
-  # request and the two policy-script jobs always run, and a push to main runs
-  # every job. RELEASE_GATES.md "Enforcement" records this rule.
   changes:
     name: changed paths
     runs-on: ubuntu-latest
@@ -55,7 +30,6 @@ jobs:
     outputs:
       code: ${{ steps.paths.outputs.code }}
     steps:
-      # The pull request ref is a merge commit; its first parent is the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -120,14 +94,7 @@ jobs:
             ~/.cargo/git
             rust/target
           key: vectors-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-      # TEST_VECTORS.md section 8: a generator update must reproduce historical
-      # vectors byte for byte. `verify` rebuilds the whole set and compares it,
-      # so a change that alters one fails here rather than shipping.
       - run: cargo run --locked -p chur-cli -- vectors verify --dir ../test-vectors/v1
-      # The same section has release CI archive the vector-set digest. The
-      # formula lives in chur-cli rather than in a shell pipeline, so the value
-      # does not depend on how a platform orders `find` or formats a checksum
-      # line.
       - name: record the vector-set digest
         run: cargo run --locked -p chur-cli -- vectors digest --dir ../test-vectors/v1
           | tee ../vector-set-digest.txt
@@ -150,10 +117,6 @@ jobs:
             ~/.cargo/git
             rust/target
           key: abi-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-      # FFI_CONTRACT.md section 2 makes the handshake what a platform gate
-      # checks before a vault opens. Linking a C program against the real
-      # static library proves the symbols exist with C linkage and the declared
-      # types, which a Rust test cannot.
       - name: build and run the handshake harness
         run: ../scripts/check-c-abi.sh
 
@@ -172,16 +135,8 @@ jobs:
             ~/.cargo/bin
             rust/fuzz/target
           key: fuzz-${{ hashFiles('rust/fuzz/Cargo.toml', 'rust/Cargo.lock') }}
-      # libFuzzer needs a nightly toolchain and sanitizer flags that must not
-      # reach the library build, which is why rust/fuzz is its own workspace.
-      # The pinned stable toolchain still runs every other job.
       - run: rustup toolchain install nightly --profile minimal --component rust-src
-      # `~/.cargo/bin` is inside the cache, so a restored cache already carries
-      # the binary and a plain `cargo install` stops with "already exists".
       - run: command -v cargo-fuzz || cargo install --locked cargo-fuzz
-      # FUZZING.md section 10: a short deterministic smoke fuzz on every pull
-      # request that touches target code. A longer scheduled campaign is not
-      # this job and is still unenforced.
       - name: smoke fuzz every target
         run: |
           set -euo pipefail
@@ -198,11 +153,18 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # DEPENDENCY_POLICY.md "Vendored agent skills": every entry records a
-      # content hash and the upstream commit it came from. The offline half of
-      # the check recomputes the hash of every vendored directory, so content
-      # that drifts from the lockfile fails here.
       - run: python3 scripts/check-vendored-skills.py
+
+  comments:
+    name: comment ratchet
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/check-comments.py
+      - run: python3 -m unittest discover -s scripts -p test_check_comments.py -v
 
   backup-rules:
     name: android backup rules
@@ -212,13 +174,6 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # ANDROID.md section 13.4: release MUST fail when either rule file names a
-      # path under vaults/ or registry/, or declares an include of the root or
-      # external domain. An <include> set makes everything else excluded, so
-      # widening one is how vault storage would enter an archive, and it would
-      # enter silently. The script also checks that the public shell's own two
-      # paths are still included, which DISCREET_MODE.md requires, checks each
-      # data-extraction section on its own, and checks the manifest wiring.
       - run: python3 scripts/check-backup-rules.py
       - run: python3 -m unittest discover -s scripts -p test_check_backup_rules.py -v
 
@@ -237,7 +192,6 @@ jobs:
           - kind: apple
             os: macos-latest
             targets: aarch64-apple-ios aarch64-apple-ios-sim
-    # The script finds the repository root itself.
     defaults:
       run:
         working-directory: .
@@ -250,15 +204,9 @@ jobs:
             ~/.cargo/git
             rust/target
           key: native-${{ matrix.kind }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-      # rustup adds a target to the active toolchain. This step must run where
-      # rust-toolchain.toml applies, or the targets land on the runner's default
-      # toolchain and the pinned one builds without them.
       - name: add the targets to the pinned toolchain
         working-directory: rust
         run: rustup target add ${{ matrix.targets }}
-      # DEVELOPMENT.md "Native targets" requires these four, and an artifact
-      # that exports no `chur_` symbol is one a host would load and fail to
-      # call, so the script checks the handshake in every archive it produces.
       - run: scripts/build-native-targets.sh ${{ matrix.kind }}
 
   gradle:
@@ -266,7 +214,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # The Gradle build lives at the repository root, not in rust/.
     defaults:
       run:
         working-directory: .
@@ -276,11 +223,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      # ~/.gradle/caches holds the Gradle build cache, so a fixed key would
-      # restore the first saved copy until the version catalog changes. Each
-      # push to main saves a new copy under its run id and every run restores
-      # the newest; pull requests only restore, which keeps the repository's
-      # cache quota for main.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -288,18 +230,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}
           restore-keys: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
-      # The host tests load `libchur_jni`, which the root build compiles with
-      # Cargo (ADR-0040). The runner's rustup reads rust/rust-toolchain.toml, so
-      # no toolchain is installed by an action here either.
       - name: install the pinned toolchain
         working-directory: rust
         run: rustup show
-      # The JVM and Android host tests. The iOS target needs macOS and runs in
-      # the kotlin-native job.
-      #
-      # The isolation task is named as well as the test tasks: it is the
-      # build-graph half of SEC-019 in SECURITY_TEST_PLAN.md section 13, and a
-      # row of that section may not name a job that does not run it.
       - name: desktop control client tests
         run: python3 -m unittest discover -s scripts -p test_chur_device.py -v
       - run: ./gradlew --no-daemon jvmTest testAndroidHostTest
@@ -327,9 +260,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      # This job receives the release signing password on main. Do not save a
-      # build cache that a pull request could restore after Cargo or Gradle ran
-      # with that environment.
       - name: install the pinned toolchain
         working-directory: rust
         run: rustup show
@@ -341,26 +271,9 @@ jobs:
           ndk_version=$(sed -n 's/^ndk = "\([^"]*\)"/\1/p' gradle/libs.versions.toml)
           test -n "$ndk_version"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version"
-      # `gradle check` compiles the library modules and stops there, so nothing
-      # built the application itself: `MainActivity`, the route table, the
-      # importer, the export sink and the device-slot binding are the whole
-      # Android host and no job compiled a line of them. Assembling is also the
-      # only thing that runs the native packaging path of ADR-0040 — the Cargo
-      # cross-build, the per-ABI staging, and the `jniLibs` layout — which a
-      # library-module build never reaches. Lint runs beside it, because an
-      # Android host defect is more often a manifest or a resource than a type
-      # error. The instrumented tests are assembled here and the notes/lock
-      # and HEVC Main10 checks run that application on an owned emulator.
-      #
-      # The same run re-resolves with --write-locks: DEFAULT locking honors
-      # the committed lockfiles but does not fail on a drift, so the pin is
-      # enforced by the diff below. The assemble and lint tasks are what
-      # resolve the configurations a bare `dependencies` report never reaches.
       - run: ./gradlew --no-daemon :apps:androidApp:assembleDebug :apps:androidApp:lintDebug :apps:androidApp:assembleDebugAndroidTest --write-locks
       - name: the Gradle lockfiles pin the resolution
         run: git diff --exit-code -- '**/gradle.lockfile'
-      # ANDROID.md 13.4: the merged manifest is what the platform reads, so a
-      # library or variant manifest must not replace either backup-rules file.
       - name: check the backup wiring of the merged manifest
         run: python3 scripts/check-backup-rules.py --merged-manifest
       - name: install the Android notes UI test image
@@ -471,8 +384,6 @@ jobs:
     name: kotlin/native tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # The iOS host needs the Xcode 27.1 SDK (README.md: Xcode 27 for host
-    # builds); the macOS 26 image tops out at Xcode 26.6.
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -481,18 +392,12 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The hosted VM cannot set APFS Class A. Run its positive tests on a capable volume.
       - name: run Swift helpers that use the hosted filesystem
         run: swift test --package-path apps/iosApp --skip PrivateStorageTests
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: "21"
-      # ~/.gradle/caches holds the Gradle build cache, so a fixed key would
-      # restore the first saved copy until the version catalog changes. Each
-      # push to main saves a new copy under its run id and every run restores
-      # the newest; pull requests only restore, which keeps the repository's
-      # cache quota for main.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -502,13 +407,9 @@ jobs:
             rust/target
           key: konan-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}
           restore-keys: konan-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
-      # cinterop links `libchur_ffi.a` for each Apple target, which the Gradle
-      # build compiles with Cargo, so both targets must be installed first.
       - name: add the targets to the pinned toolchain
         working-directory: rust
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      # Vision OCR needs a fully booted simulator; standalone spawn has no
-      # complete Vision service environment. This job owns this device only.
       - name: boot an owned simulator for Vision tests
         run: |
           python3 - <<'PY'
@@ -524,18 +425,6 @@ jobs:
           subprocess.run(["xcrun", "simctl", "boot", device], check=True)
           subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"], check=True)
           PY
-      # TEST_VECTORS.md section 7 requires the vector suite to run on iOS as
-      # well. This is that run, as a real Kotlin/Native binary.
-      # All modules share this one device. Keep native tests and compilation
-      # from competing with real AVPlayer/Vision requests on the simulator.
-      #
-      # The Compose Multiplatform shell links as an iOS framework, statically
-      # against `libchur_ffi.a`. The Xcode project that embeds it is the host
-      # application's; linking here proves the framework and the static library
-      # agree on every symbol cinterop generated a binding for.
-      #
-      # --write-locks enforces the same lockfile pin as the Android job, for
-      # the Kotlin/Native configurations that only a macOS job resolves.
       - run: ./gradlew --no-daemon --no-parallel --max-workers=1 iosSimulatorArm64Test compileKotlinIosArm64 linkDebugFrameworkIosSimulatorArm64 --write-locks
       - name: remove the owned Vision test simulator
         if: always()
@@ -546,21 +435,14 @@ jobs:
           fi
       - name: the Gradle lockfiles pin the resolution
         run: git diff --exit-code -- '**/gradle.lockfile'
-      # The checksum-pinned Filament iOS SDK is large; restore it instead of
-      # downloading it on every run. The key follows the version and SHA-256
-      # that prepare-filament.sh pins, and the script rechecks the marker.
       - id: filament-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/iosApp/SpiritRenderer/.vendor/filament
           key: filament-ios-${{ hashFiles('apps/iosApp/SpiritRenderer/prepare-filament.sh') }}
-      # A failed restore only warns and can leave a partial SDK, which the
-      # prepare script refuses to overwrite. Start clean unless it was a hit.
       - name: discard a partial Filament restore
         if: steps.filament-cache.outputs.cache-hit != 'true'
         run: rm -rf apps/iosApp/SpiritRenderer/.vendor/filament
-      # Compile the actual UIKit/Metal host, not only its Kotlin framework.
-      # The prebuild script stages checksum-pinned Filament archives for this SDK.
       - name: compile the iOS app and interactive spirit host
         run: >-
           xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur
@@ -568,7 +450,6 @@ jobs:
           CODE_SIGNING_ALLOWED=NO build
       - name: build the signed ordinary iOS release and compatibility tests
         run: scripts/check-ios-classical-vault.sh --build-only
-      # Kotlin/C++ spirit motion parity. The build above staged the Filament headers.
       - name: check Kotlin and C++ spirit motion parity
         run: |
           command -v kotlinc >/dev/null || brew install kotlin
@@ -672,20 +553,11 @@ jobs:
         with:
           path: ~/.cargo
           key: deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust/Cargo.lock', 'rust/fuzz/Cargo.lock') }}
-      # The cache holds all of `~/.cargo`, the installed binary with it. A
-      # presence check would keep a restored binary of an older release, and
-      # cargo-deny 0.19 rejects the argument order of the fuzz step below. The
-      # step installs the pinned release unless that exact release is present.
-      # The pin is in the cache key, so a new pin saves a new cache.
       - name: install the pinned cargo-deny
         run: |
           cargo deny --version | grep -qxF "cargo-deny $CARGO_DENY_VERSION" \
             || cargo install --locked --force cargo-deny --version "$CARGO_DENY_VERSION"
       - run: cargo deny check
-      # The fuzz workspace is its own dependency graph: libfuzzer and its
-      # bridge join it only there, so the same policy checks it explicitly.
-      # cargo-deny 0.20 takes `--config` before the subcommand and rejects it
-      # after `check`.
       - name: cargo deny (fuzz workspace)
         working-directory: rust/fuzz
         run: cargo deny --config ../deny.toml check

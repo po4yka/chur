@@ -146,8 +146,6 @@ class IosVaultSceneTest {
         val outgoing = scenes.createController(album)
         scenes.activate(album)
         scenes.retire(album)
-        // Publishing the same key in the same session creates a new lease;
-        // the retained outgoing controller must not retain the old body.
         scenes.publish(album) {}
         val replacement = scenes.createController(album)
         scenes.activate(album)
@@ -210,8 +208,6 @@ class IosVaultSceneTest {
         val controller = ChurController(rootPath, NoPrivacyCover, NoExports, clock = { 1_700_000_000_000L })
         val chrome = IosVaultChrome()
         try {
-            // Start the actual repository directly: this test needs no app's
-            // lifetime idle timer and creates no fake unlocked controller flow.
             runBlocking { controller.vault.start() }
             controller.create("Native-scene-public-fixture", offerRecovery = false)
             await { controller.route.value == AppRoute.Vault && controller.vaultState.value is VaultState.Unlocked }
@@ -258,9 +254,6 @@ class IosVaultSceneTest {
             assertFalse(next.canObserve())
             assertTrue(next.canEscape())
             next.active = true
-            // Creation publishes Vault before its initial page load finishes.
-            // Use the actual lock/unlock lifecycle, rather than racing the
-            // create request's still-active credential-entry guard.
             controller.lock()
             assertEquals(AppRoute.PublicShell, controller.route.value)
             assertFalse(next.canAct())

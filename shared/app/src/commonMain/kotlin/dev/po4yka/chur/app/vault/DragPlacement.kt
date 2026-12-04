@@ -13,10 +13,8 @@ import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.ffi.AlbumSummary
 import kotlinx.coroutines.delay
 
-/** A validated album drop, expressed in the catalog's parent/before contract. */
 internal data class AlbumDrop(val parent: AlbumSummary?, val before: AlbumSummary?)
 
-/** Resolve a drop without cycles, self anchors, or no-op catalog writes. */
 internal fun albumDrop(
     source: AlbumSummary,
     target: AlbumSummary,
@@ -76,7 +74,6 @@ internal fun descendantOf(candidate: AlbumSummary, ancestor: AlbumSummary, album
     return true
 }
 
-/** A valid media drop; null [beforeId] means append to the fully loaded album. */
 internal data class MemberDrop(val beforeId: String?)
 
 internal fun memberDrop(
@@ -92,7 +89,6 @@ internal fun memberDrop(
     return MemberDrop(remaining.getOrNull(at))
 }
 
-/** Signed pixels per frame while a dragged pointer stays near a scroll edge. */
 internal fun edgeScrollDelta(point: Offset, viewport: Rect, margin: Float, speed: Float): Float {
     if (margin <= 0 || speed <= 0 || point.x !in viewport.left..viewport.right ||
         point.y !in viewport.top..viewport.bottom) return 0f
@@ -103,7 +99,6 @@ internal fun edgeScrollDelta(point: Offset, viewport: Rect, margin: Float, speed
     }
 }
 
-/** Scrolls either lazy list or grid while the drag stays near its visible edge. */
 @Composable
 internal fun DragEdgeScroll(
     active: Boolean,

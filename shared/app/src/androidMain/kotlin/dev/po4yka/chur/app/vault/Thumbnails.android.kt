@@ -13,15 +13,6 @@ import dev.po4yka.chur.imports.jpegXlSignature
 internal actual fun decodeThumbnail(bytes: ByteArray): ImageBitmap? =
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
-/**
- * `ImageDecoder` applies the EXIF orientation, which `BitmapFactory` does not,
- * and scales an oversized image down as it decodes rather than after.
- *
- * It reads the direct buffer in place, without a copy onto the heap, and
- * `decodeBitmap` is done with it when it returns. It throws a runtime exception
- * as well as an `IOException` for some malformed files, so every failure is
- * caught, as on iOS, and the viewer falls back to a derivative.
- */
 internal actual fun decodeForDisplay(original: ChurBuffer, maxEdgePx: Int): ImageBitmap? {
     if (jpegXlSignature(original.buffer)) {
         val decoder = runCatching { JpegXlDecoder.open(original) }.getOrNull() ?: return null

@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.cutText
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 
-/** Clipboard export is an explicit operation, never an editor side effect. */
 @Composable
 internal fun PrivateNoteInputPolicy(content: @Composable () -> Unit) {
     val clipboard = LocalClipboard.current
@@ -50,7 +49,6 @@ internal fun PrivateNoteInputPolicy(content: @Composable () -> Unit) {
     }
 }
 
-/** Field-level overrides also make accessibility Copy/Cut inert without removing editing. */
 internal fun Modifier.privateNoteTextFieldPolicy(): Modifier =
     onPreviewKeyEvent(::blocksPrivateNoteClipboardKey).semantics {
         copyText { false }
@@ -61,7 +59,6 @@ internal fun blocksPrivateNoteClipboardKey(event: KeyEvent): Boolean =
     event.key == Key.Copy || event.key == Key.Cut ||
         ((event.isCtrlPressed || event.isMetaPressed) && (event.key == Key.C || event.key == Key.X))
 
-/** Android must retain its platform clipboard subtype for paste availability checks. */
 internal expect fun privateNoteClipboard(delegate: Clipboard): Clipboard
 
 internal class PrivateNoteLegacyClipboard(delegate: ClipboardManager) : ClipboardManager by delegate {

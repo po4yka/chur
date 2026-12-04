@@ -1,17 +1,3 @@
-//! One JNI function per `chur_*` export, ADR-0040.
-//!
-//! The Java side is `dev.po4yka.chur.ffi.ChurNative`, so every symbol here is
-//! `Java_dev_po4yka_chur_ffi_ChurJni_<method>`. The mapping is one to one
-//! and deliberately mechanical: a dispatcher on an opcode would hide which
-//! export a call reaches from every tool that reads symbols.
-//!
-//! Every function is `extern "system"`, which is what the JVM calls with, and
-//! returns the export's status unchanged. Every body is wrapped in
-//! [`crate::convert::contain`], which is §11 of `docs/interop/FFI_CONTRACT.md`
-//! applied to this artifact too: a panic in the argument conversions or the
-//! result writes — the parts that run outside `chur-ffi`'s own guard —
-//! returns the §11 default rather than unwinding across `extern "system"`.
-
 #![expect(
     unsafe_code,
     reason = "ADR-0040: JNI requires an exported symbol whose name encodes the Java class and method"
@@ -31,20 +17,12 @@ use crate::convert::{
     write_bytes, write_ints, write_long, write_longs,
 };
 
-/// The identifier length of `docs/format/CANONICAL_ENCODING_V1.md` §8.
 const ID_LEN: usize = 16;
 
-/// The secret length of `docs/interop/FFI_CONTRACT.md` §6.5.
 const SECRET_LEN: usize = 32;
 
-/// The cursor length of `docs/format/CATALOG_SCHEMA_V1.md` §16.2.
 const CURSOR_LEN: usize = 42;
 
-// ---------------------------------------------------------------------------
-// Handshake, §2. None can fail, so none returns a status.
-// ---------------------------------------------------------------------------
-
-/// `abiVersionMajor` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_abiVersionMajor(
     _env: EnvUnowned<'_>,
@@ -53,7 +31,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_abiVersionMajor(
     crate::convert::contain(0, || chur_ffi::chur_abi_version_major() as jint)
 }
 
-/// `abiVersionMinor` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_abiVersionMinor(
     _env: EnvUnowned<'_>,
@@ -62,7 +39,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_abiVersionMinor(
     crate::convert::contain(0, || chur_ffi::chur_abi_version_minor() as jint)
 }
 
-/// `capabilities` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_capabilities(
     _env: EnvUnowned<'_>,
@@ -71,7 +47,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_capabilities(
     crate::convert::contain(0, || chur_ffi::chur_capabilities() as jlong)
 }
 
-/// `objectFormatMin` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectFormatMin(
     _env: EnvUnowned<'_>,
@@ -80,7 +55,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectFormatMin(
     crate::convert::contain(0xffff, || jint::from(chur_ffi::chur_object_format_min()))
 }
 
-/// `objectFormatMax` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectFormatMax(
     _env: EnvUnowned<'_>,
@@ -89,7 +63,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectFormatMax(
     crate::convert::contain(0, || jint::from(chur_ffi::chur_object_format_max()))
 }
 
-/// `keySlotFormatMin` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_keySlotFormatMin(
     _env: EnvUnowned<'_>,
@@ -98,7 +71,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_keySlotFormatMin(
     crate::convert::contain(0xffff, || jint::from(chur_ffi::chur_key_slot_format_min()))
 }
 
-/// `keySlotFormatMax` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_keySlotFormatMax(
     _env: EnvUnowned<'_>,
@@ -107,7 +79,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_keySlotFormatMax(
     crate::convert::contain(0, || jint::from(chur_ffi::chur_key_slot_format_max()))
 }
 
-/// `buildFlavor` of the handshake.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_buildFlavor(
     _env: EnvUnowned<'_>,
@@ -116,7 +87,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_buildFlavor(
     crate::convert::contain(0, || chur_ffi::chur_build_flavor() as jint)
 }
 
-/// Whether a status value is one this build allocates.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_statusIsKnown(
     _env: EnvUnowned<'_>,
@@ -128,11 +98,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_statusIsKnown(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Runtime, session, and creation
-// ---------------------------------------------------------------------------
-
-/// Opens the process runtime over a storage root.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_runtimeOpen<'local>(
     env: EnvUnowned<'local>,
@@ -159,7 +124,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_runtimeOpen<'local>(
     })
 }
 
-/// Closes the runtime and every handle it owns.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_runtimeClose(
     _env: EnvUnowned<'_>,
@@ -172,7 +136,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_runtimeClose(
     })
 }
 
-/// Stages one opaque sync record while the vault may be locked.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncStage<'local>(
     env: EnvUnowned<'local>,
@@ -215,7 +178,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncStage<'local>(
     })
 }
 
-/// Processes the current unlocked vault's sync inbox.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncProcess<'local>(
     env: EnvUnowned<'local>,
@@ -261,7 +223,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncProcess<'local>(
     })
 }
 
-/// Counts the open vault's forked device chains, detected and acknowledged.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncHeads<'local>(
     env: EnvUnowned<'local>,
@@ -283,7 +244,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncHeads<'local>(
     })
 }
 
-/// Counts the open vault's forked device chains, detected and acknowledged.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncForkState<'local>(
     env: EnvUnowned<'local>,
@@ -316,7 +276,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncForkState<'local>(
     })
 }
 
-/// Marks every detected fork as seen; each chain stays frozen.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncForkAcknowledge<'local>(
     env: EnvUnowned<'local>,
@@ -328,7 +287,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_syncForkAcknowledge<'loc
     })
 }
 
-/// Whether the storage root holds a vault.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultPresent<'local>(
     env: EnvUnowned<'local>,
@@ -352,7 +310,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultPresent<'local>(
     })
 }
 
-/// Begins vault creation.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreateBegin<'local>(
     env: EnvUnowned<'local>,
@@ -387,7 +344,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreateBegin<'local>
     })
 }
 
-/// Offers the recovery slot during creation.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationAddRecoverySlot<'local>(
     env: EnvUnowned<'local>,
@@ -414,7 +370,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationAddRecovery
     })
 }
 
-/// Reaches `ACTIVE` and opens the session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationActivate<'local>(
     env: EnvUnowned<'local>,
@@ -432,7 +387,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationActivate<'l
     })
 }
 
-/// Abandons a creation.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationAbandon(
     _env: EnvUnowned<'_>,
@@ -445,7 +399,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultCreationAbandon(
     })
 }
 
-/// Unlocks a vault.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultUnlock<'local>(
     env: EnvUnowned<'local>,
@@ -479,7 +432,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultUnlock<'local>(
     })
 }
 
-/// Locks a session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultLock(
     _env: EnvUnowned<'_>,
@@ -493,7 +445,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultLock(
     })
 }
 
-/// Closes a session handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sessionClose(
     _env: EnvUnowned<'_>,
@@ -506,7 +457,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sessionClose(
     })
 }
 
-/// Provisions or returns the ordinary local collection-sharing identity.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingIdentity<'local>(
     env: EnvUnowned<'local>,
@@ -533,7 +483,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingIdentity<'local>(
     })
 }
 
-/// Returns the default collection and active recipient devices.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingOverview<'local>(
     env: EnvUnowned<'local>,
@@ -560,7 +509,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingOverview<'local>(
     })
 }
 
-/// Authenticates an initial recipient enrollment before display.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingInspectEnrollment<'local>(
     env: EnvUnowned<'local>,
@@ -594,7 +542,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingInspectEnrollment
     })
 }
 
-/// Prepares one recipient membership and collection-key grant.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPrepare<'local>(
     env: EnvUnowned<'local>,
@@ -642,7 +589,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPrepare<'local>(
     })
 }
 
-/// Prepares a grant for one authenticated recipient device.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPrepareDevice<'local>(
     env: EnvUnowned<'local>,
@@ -703,7 +649,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPrepareDevice<'lo
     })
 }
 
-/// Revokes one recipient and writes one bounded rotation batch.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingRevoke<'local>(
     env: EnvUnowned<'local>,
@@ -750,7 +695,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingRevoke<'local>(
     })
 }
 
-/// Authenticates and installs one recipient share bundle.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingAccept<'local>(
     env: EnvUnowned<'local>,
@@ -777,7 +721,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingAccept<'local>(
     })
 }
 
-/// Returns one ordered source publication page.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPublication<'local>(
     env: EnvUnowned<'local>,
@@ -814,7 +757,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingPublication<'loca
     })
 }
 
-/// Authors one durable source object pair after ciphertext publication.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingAuthor<'local>(
     env: EnvUnowned<'local>,
@@ -866,7 +808,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingAuthor<'local>(
     })
 }
 
-/// Returns one bounded committed source ciphertext range and its SHA-256.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingObjectRead<'local>(
     env: EnvUnowned<'local>,
@@ -917,7 +858,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingObjectRead<'local
     })
 }
 
-/// Applies one bounded page of authenticated shared collection operations.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingReceive<'local>(
     env: EnvUnowned<'local>,
@@ -973,7 +913,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingReceive<'local>(
     })
 }
 
-/// Reads the durable private staging offset for an authenticated plan.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadOffset<'local>(
     env: EnvUnowned<'local>,
@@ -1011,7 +950,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadOffset<'l
     })
 }
 
-/// Appends one bounded opaque ciphertext range to an authenticated plan.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadAppend<'local>(
     env: EnvUnowned<'local>,
@@ -1059,7 +997,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadAppend<'l
     })
 }
 
-/// Verifies and activates one fully downloaded shared container.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadFinish<'local>(
     env: EnvUnowned<'local>,
@@ -1091,11 +1028,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingDownloadFinish<'l
     })
 }
 
-// ---------------------------------------------------------------------------
-// Catalog queries
-// ---------------------------------------------------------------------------
-
-/// Writes one page into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_catalogQuery<'local>(
     env: EnvUnowned<'local>,
@@ -1170,11 +1102,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_catalogQuery<'local>(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Operations
-// ---------------------------------------------------------------------------
-
-/// Starts an import from a descriptor.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_importBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1213,8 +1140,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_importBegin<'local>(
         ) else {
             return INVALID_INPUT;
         };
-        // A negative value is the JVM's way of saying absent, because a Kotlin
-        // `Long?` would box on every call.
         let request = ChurImportRequestV2 {
             requested_object_id: requested_id
                 .as_ref()
@@ -1253,7 +1178,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_importBegin<'local>(
     })
 }
 
-/// Starts an export to a descriptor.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_exportBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1281,7 +1205,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_exportBegin<'local>(
     })
 }
 
-/// Starts an integrity scan.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_integrityScanBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1291,8 +1214,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_integrityScanBegin<'loca
     out_scan: JLongArray<'local>,
 ) -> jint {
     crate::convert::contain_env(INTERNAL_FAILURE, env, |env| {
-        // A null identifier means every object, which the JVM expresses as null
-        // rather than as a flag the caller could set inconsistently.
         let single = byte_array(env, &object_id);
         let mut request = ChurScanRequestV1 {
             single_object: 0,
@@ -1315,7 +1236,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_integrityScanBegin<'loca
     })
 }
 
-/// Starts one re-encryption pass after a revocation, ADR-0069.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_reencryptionBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1333,7 +1253,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_reencryptionBegin<'local
     })
 }
 
-/// Reads the pending and failed re-encryption counts into `out_counts[0..2]`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_reencryptionCounts<'local>(
     env: EnvUnowned<'local>,
@@ -1366,7 +1285,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_reencryptionCounts<'loca
     })
 }
 
-/// Copies an operation's progress snapshot.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationPoll<'local>(
     env: EnvUnowned<'local>,
@@ -1411,7 +1329,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationPoll<'local>(
     })
 }
 
-/// Cancels an operation.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationCancel(
     _env: EnvUnowned<'_>,
@@ -1424,7 +1341,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationCancel(
     })
 }
 
-/// Closes an operation handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationClose(
     _env: EnvUnowned<'_>,
@@ -1437,11 +1353,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_operationClose(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Object reader
-// ---------------------------------------------------------------------------
-
-/// Reads one encrypted local resume position.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_playbackPositionGet<'local>(
     env: EnvUnowned<'local>,
@@ -1474,7 +1385,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_playbackPositionGet<'loc
     })
 }
 
-/// Saves one bounded encrypted local resume position.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_playbackPositionPut<'local>(
     env: EnvUnowned<'local>,
@@ -1504,7 +1414,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_playbackPositionPut<'loc
     })
 }
 
-/// Opens a random-access reader.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderOpen<'local>(
     env: EnvUnowned<'local>,
@@ -1535,7 +1444,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderOpen<'local>
     })
 }
 
-/// Writes the authenticated plaintext size.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderSize<'local>(
     env: EnvUnowned<'local>,
@@ -1559,10 +1467,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderSize<'local>
     })
 }
 
-/// Writes the content information.
-///
-/// The C structure is decomposed here rather than copied whole, because its
-/// padding is the host compiler's and the JVM has no equivalent shape.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderContentInfo<'local>(
     env: EnvUnowned<'local>,
@@ -1607,7 +1511,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderContentInfo<
     })
 }
 
-/// Reads a plaintext range into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderReadAt<'local>(
     env: EnvUnowned<'local>,
@@ -1640,7 +1543,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderReadAt<'loca
     })
 }
 
-/// Runs complete verification and writes the state it reached.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderVerifyComplete<'local>(
     env: EnvUnowned<'local>,
@@ -1665,7 +1567,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderVerifyComple
     })
 }
 
-/// Closes a reader handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderClose(
     _env: EnvUnowned<'_>,
@@ -1678,19 +1579,10 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectReaderClose(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
-/// Turns a JVM `long` into a handle.
-///
-/// The JVM has no unsigned integer, so a handle whose generation has the high
-/// bit set arrives negative. The reinterpretation is the decoding, not a loss.
 const fn handle_of(value: jlong) -> u64 {
     value as u64
 }
 
-/// Builds an object reference from a 16-byte array.
 fn object_reference(env: &mut Env<'_>, object_id: &JByteArray<'_>) -> Option<ChurObjectRefV1> {
     let bytes = fixed_array(env, object_id, ID_LEN)?;
     let mut value = [0u8; ID_LEN];
@@ -1698,7 +1590,6 @@ fn object_reference(env: &mut Env<'_>, object_id: &JByteArray<'_>) -> Option<Chu
     Some(ChurObjectRefV1 { object_id: value })
 }
 
-/// Writes a handle back on success, or reports the export's status.
 fn finish_handle(env: &mut Env<'_>, status: Status, target: &JLongArray<'_>, handle: u64) -> jint {
     if status != 0 {
         return status;
@@ -1710,7 +1601,6 @@ fn finish_handle(env: &mut Env<'_>, status: Status, target: &JLongArray<'_>, han
     }
 }
 
-/// Writes a byte count back, which the export sets on every call.
 fn finish_written(
     env: &mut Env<'_>,
     status: Status,
@@ -1726,11 +1616,6 @@ fn finish_written(
     status
 }
 
-/// Writes a 32-byte secret back and clears the local copy.
-///
-/// `docs/interop/FFI_CONTRACT.md` §12 requires immediate best-effort clearing
-/// on the foreign side; this clears the Rust side, and the Kotlin adapter
-/// clears its array as soon as it is done.
 fn finish_secret(
     env: &mut Env<'_>,
     status: Status,
@@ -1748,11 +1633,6 @@ fn finish_secret(
     outcome
 }
 
-// ---------------------------------------------------------------------------
-// The §6.5 product surface
-// ---------------------------------------------------------------------------
-
-/// Adds a recovery slot to an active vault.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultAddRecoverySlot<'local>(
     env: EnvUnowned<'local>,
@@ -1779,7 +1659,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultAddRecoverySlot<'lo
     })
 }
 
-/// Stages a recovery slot until its phrase is confirmed.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRecoveryBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1806,7 +1685,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRecoveryBegin<'loca
     })
 }
 
-/// Commits the staged recovery slot.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRecoveryCommit<'local>(
     env: EnvUnowned<'local>,
@@ -1818,8 +1696,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRecoveryCommit<'loc
     })
 }
 
-/// Adds the Apple Keychain slot. Android calls it for a decoy-free parity test
-/// only; the Android Keystore slot is a platform wrap and takes no secret here.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultAddDeviceSlot<'local>(
     env: EnvUnowned<'local>,
@@ -1845,10 +1721,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultAddDeviceSlot<'loca
     })
 }
 
-/// Begins the Android Keystore enrollment.
-///
-/// The buffer receives a root secret. The caller overwrites it as soon as the
-/// Keystore wrap returns, which ADR-0041 requires of every holder.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreBegin<'local>(
     env: EnvUnowned<'local>,
@@ -1875,7 +1747,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreBegin<'loca
     })
 }
 
-/// Stores what the Keystore wrap returned.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreCommit<'local>(
     env: EnvUnowned<'local>,
@@ -1902,8 +1773,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreCommit<'loc
     })
 }
 
-/// Writes every enrolled Keystore slot's unwrap material. Nothing in it is
-/// secret.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreMaterial<'local>(
     env: EnvUnowned<'local>,
@@ -1930,7 +1799,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultKeystoreMaterial<'l
     })
 }
 
-/// Removes one slot.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRemoveSlot<'local>(
     env: EnvUnowned<'local>,
@@ -1947,7 +1815,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultRemoveSlot<'local>(
     })
 }
 
-/// Replaces the password slot.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultChangePassword<'local>(
     env: EnvUnowned<'local>,
@@ -1973,7 +1840,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultChangePassword<'loc
     })
 }
 
-/// Writes the slot list into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultSlots<'local>(
     env: EnvUnowned<'local>,
@@ -1995,7 +1861,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultSlots<'local>(
     })
 }
 
-/// Writes one device slot's public platform identifier into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultPlatformSlotIdentifier<'local>(
     env: EnvUnowned<'local>,
@@ -2027,7 +1892,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_vaultPlatformSlotIdentif
     })
 }
 
-/// Sets or clears the favourite flag.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectSetFavorite<'local>(
     env: EnvUnowned<'local>,
@@ -2051,7 +1915,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectSetFavorite<'local
     })
 }
 
-/// Deletes an object.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectDelete<'local>(
     env: EnvUnowned<'local>,
@@ -2068,7 +1931,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectDelete<'local>(
     })
 }
 
-/// Moves or restores a packed selection in one catalog transaction.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashSet<'local>(
     env: EnvUnowned<'local>,
@@ -2099,7 +1961,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashSet<'local>(
     })
 }
 
-/// Permanently deletes verified corrupt objects.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_corruptEmpty<'local>(
     env: EnvUnowned<'local>,
@@ -2111,7 +1972,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_corruptEmpty<'local>(
     })
 }
 
-/// Permanently deletes all objects in trash.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashEmpty<'local>(
     env: EnvUnowned<'local>,
@@ -2123,7 +1983,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashEmpty<'local>(
     })
 }
 
-/// Restores all unexpired trash entries.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashRestoreAll<'local>(
     env: EnvUnowned<'local>,
@@ -2135,7 +1994,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_trashRestoreAll<'local>(
     })
 }
 
-/// Writes one object's metadata record into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectMetadata<'local>(
     env: EnvUnowned<'local>,
@@ -2167,7 +2025,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectMetadata<'local>(
     })
 }
 
-/// Creates an album.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumCreate<'local>(
     env: EnvUnowned<'local>,
@@ -2216,7 +2073,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumCreate<'local>(
     })
 }
 
-/// Renames an album.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumRename<'local>(
     env: EnvUnowned<'local>,
@@ -2247,7 +2103,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumRename<'local>(
     })
 }
 
-/// Deletes an album subtree without deleting its media.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumDelete<'local>(
     env: EnvUnowned<'local>,
@@ -2264,7 +2119,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumDelete<'local>(
     })
 }
 
-/// Moves an album in the tree.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumMove<'local>(
     env: EnvUnowned<'local>,
@@ -2296,7 +2150,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumMove<'local>(
     })
 }
 
-/// Moves a media item inside one album.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumMoveMember<'local>(
     env: EnvUnowned<'local>,
@@ -2328,7 +2181,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumMoveMember<'local>(
     })
 }
 
-/// Adds or removes one album membership.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumSetMembership<'local>(
     env: EnvUnowned<'local>,
@@ -2357,7 +2209,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumSetMembership<'loca
     })
 }
 
-/// Removes a selection from one album in one native transaction.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumRemoveObjects<'local>(
     env: EnvUnowned<'local>,
@@ -2391,7 +2242,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumRemoveObjects<'loca
     })
 }
 
-/// Places a selection in an album in one native transaction.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumPlaceObjects<'local>(
     env: EnvUnowned<'local>,
@@ -2460,7 +2310,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumPlaceObjects<'local
     })
 }
 
-/// Writes the album list into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumList<'local>(
     env: EnvUnowned<'local>,
@@ -2482,7 +2331,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_albumList<'local>(
     })
 }
 
-/// Writes the private tag list into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagList<'local>(
     env: EnvUnowned<'local>,
@@ -2504,7 +2352,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagList<'local>(
     })
 }
 
-/// Creates a tag.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagCreate<'local>(
     env: EnvUnowned<'local>,
@@ -2541,7 +2388,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagCreate<'local>(
     })
 }
 
-/// Applies or removes one tag on one object.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectSetTag<'local>(
     env: EnvUnowned<'local>,
@@ -2570,7 +2416,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectSetTag<'local>(
     })
 }
 
-/// Sets favourite state for a selection.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_favoritesSet<'local>(
     env: EnvUnowned<'local>,
@@ -2600,7 +2445,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_favoritesSet<'local>(
     })
 }
 
-/// Applies or removes one tag from a selection, optionally creating it.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagApplySelection<'local>(
     env: EnvUnowned<'local>,
@@ -2657,7 +2501,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagApplySelection<'local
     })
 }
 
-/// Renames one tag.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagRename<'local>(
     env: EnvUnowned<'local>,
@@ -2687,7 +2530,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagRename<'local>(
     })
 }
 
-/// Deletes one tag.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagDelete<'local>(
     env: EnvUnowned<'local>,
@@ -2703,7 +2545,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_tagDelete<'local>(
     })
 }
 
-/// Encrypts and records one derived asset from a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_derivedPut<'local>(
     env: EnvUnowned<'local>,
@@ -2750,7 +2591,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_derivedPut<'local>(
     })
 }
 
-/// Reads one derived asset into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_derivedRead<'local>(
     env: EnvUnowned<'local>,
@@ -2787,7 +2627,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_derivedRead<'local>(
     })
 }
 
-/// Starts a backup package write, `FFI_CONTRACT.md` §6.7.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_backupCreate<'local>(
     env: EnvUnowned<'local>,
@@ -2806,7 +2645,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_backupCreate<'local>(
     })
 }
 
-/// Starts a restore from a backup package, §6.7.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_backupRestore<'local>(
     env: EnvUnowned<'local>,
@@ -2838,7 +2676,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_backupRestore<'local>(
     })
 }
 
-/// Disposable object-key request.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyRequest<'local>(
     env: EnvUnowned<'local>,
@@ -2881,7 +2718,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyRequest<'local>
     })
 }
 
-/// Disposable object-key issue.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyIssue<'local>(
     env: EnvUnowned<'local>,
@@ -2924,7 +2760,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyIssue<'local>(
     })
 }
 
-/// Disposable object-key accept.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyAccept<'local>(
     env: EnvUnowned<'local>,
@@ -2967,7 +2802,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_objectKeyAccept<'local>(
     })
 }
 
-/// Runs one bounded own-device sync control call.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncCollections<'local>(
     env: EnvUnowned<'local>,
@@ -3007,7 +2841,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncCollections<'loca
     })
 }
 
-/// Runs one bounded own-device sync control call.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncOperations<'local>(
     env: EnvUnowned<'local>,
@@ -3047,7 +2880,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncOperations<'local
     })
 }
 
-/// Runs one bounded own-device sync control call.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncPlan<'local>(
     env: EnvUnowned<'local>,
@@ -3087,7 +2919,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncPlan<'local>(
     })
 }
 
-/// Runs one bounded own-device sync control call.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncAuthor<'local>(
     env: EnvUnowned<'local>,
@@ -3127,7 +2958,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_ownSyncAuthor<'local>(
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingPrepare<'local>(
     env: EnvUnowned<'local>,
@@ -3167,7 +2997,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingPrepare<'lo
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingInspect<'local>(
     env: EnvUnowned<'local>,
@@ -3207,7 +3036,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingInspect<'lo
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingApprove<'local>(
     env: EnvUnowned<'local>,
@@ -3247,7 +3075,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingApprove<'lo
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingStart<'local>(
     env: EnvUnowned<'local>,
@@ -3287,7 +3114,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingStart<'loca
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingFinish<'local>(
     env: EnvUnowned<'local>,
@@ -3327,7 +3153,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingFinish<'loc
     })
 }
 
-/// Reads the durable local collection-operation outbox.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingOutbound<'local>(
     env: EnvUnowned<'local>,
@@ -3359,7 +3184,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_sharingOutbound<'local>(
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingOverview<'local>(
     env: EnvUnowned<'local>,
@@ -3399,7 +3223,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingOverview<'l
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingRevoke<'local>(
     env: EnvUnowned<'local>,
@@ -3439,7 +3262,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingRevoke<'loc
     })
 }
 
-/// Runs one bounded own-device pairing call in the unlocked native session.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingCheckpoint<'local>(
     env: EnvUnowned<'local>,
@@ -3479,7 +3301,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_devicePairingCheckpoint<
     })
 }
 
-/// Bounded private-note control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNotesQuery<'local>(
     env: EnvUnowned<'local>,
@@ -3513,7 +3334,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNotesQuery<'local
     })
 }
 
-/// Bounded private-note control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteAttachments<'local>(
     env: EnvUnowned<'local>,
@@ -3553,7 +3373,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteAttachments<'
     })
 }
 
-/// Bounded private-note control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteGet<'local>(
     env: EnvUnowned<'local>,
@@ -3587,7 +3406,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteGet<'local>(
     })
 }
 
-/// Bounded private-note control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteSave<'local>(
     env: EnvUnowned<'local>,
@@ -3621,7 +3439,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteSave<'local>(
     })
 }
 
-/// Bounded private-note control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteChange<'local>(
     env: EnvUnowned<'local>,
@@ -3655,7 +3472,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteChange<'local
     })
 }
 
-/// Starts a cancellable private-note export without returning its body to Java.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteExportBegin<'local>(
     env: EnvUnowned<'local>,
@@ -3695,7 +3511,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteExportBegin<'
     })
 }
 
-/// Starts a cancellable private-note export without returning its body to Java.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteAttachmentExportBegin<'local>(
     env: EnvUnowned<'local>,
@@ -3740,7 +3555,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_privateNoteAttachmentExp
     })
 }
 
-/// Starts a bounded encrypted archive operation. The copied password is zeroed.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_selectiveExportBegin<'local>(
     env: EnvUnowned<'local>,
@@ -3780,7 +3594,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_selectiveExportBegin<'lo
     })
 }
 
-/// Starts a bounded encrypted archive operation. The copied password is zeroed.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_selectiveImportBegin<'local>(
     env: EnvUnowned<'local>,
@@ -3820,7 +3633,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_selectiveImportBegin<'lo
     })
 }
 
-/// Starts runtime-owned external file encryption with borrowed host descriptors.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_externalArchiveBegin<'local>(
     env: EnvUnowned<'local>,
@@ -3880,7 +3692,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_externalArchiveBegin<'lo
         if write_long(env, &out, 0, operation as jlong) {
             0
         } else {
-            // A failed result transfer must not leave an unreachable running operation.
             unsafe {
                 chur_ffi::api::chur_operation_close(operation);
             }
@@ -3889,7 +3700,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_externalArchiveBegin<'lo
     })
 }
 
-/// Bounded content-index control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexCandidates<'local>(
     env: EnvUnowned<'local>,
@@ -3923,7 +3733,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexCandidates<'
     })
 }
 
-/// Bounded content-index control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexPut<'local>(
     env: EnvUnowned<'local>,
@@ -3957,7 +3766,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexPut<'local>(
     })
 }
 
-/// Bounded content-index control call. Payload copies are zeroed before return.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexClear<'local>(
     env: EnvUnowned<'local>,
@@ -3991,7 +3799,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_contentIndexClear<'local
     })
 }
 
-/// Runs one bounded own-device sync control call.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_peerCall<'local>(
     env: EnvUnowned<'local>,
@@ -4031,7 +3838,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_peerCall<'local>(
     })
 }
 
-/// Opens a JPEG XL direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlOpen<'local>(
     env: EnvUnowned<'local>,
@@ -4058,7 +3864,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlOpen<'local>(
     })
 }
 
-/// Opens a borrowed JPEG XL source descriptor.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlOpenFd<'local>(
     env: EnvUnowned<'local>,
@@ -4105,7 +3910,6 @@ fn jpeg_xl_open_result(
     0
 }
 
-/// Renders a JPEG XL frame into a direct buffer.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlRender<'local>(
     env: EnvUnowned<'local>,
@@ -4145,7 +3949,6 @@ pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlRender<'local>(
     })
 }
 
-/// Closes a JPEG XL decoder.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_po4yka_chur_ffi_ChurJni_jpegXlClose(
     _env: EnvUnowned<'_>,

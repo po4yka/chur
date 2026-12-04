@@ -126,54 +126,31 @@ import dev.po4yka.chur.ffi.SharingPermission
 import dev.po4yka.chur.ffi.SharingRecipient
 import dev.po4yka.chur.sync.PeerSyncStatus
 
-/**
- * The four vault destinations of `DESIGN.md` §10.1.
- *
- * §10.1 calls the compact set decided and says a fifth destination is a change
- * to that section rather than a product option, so this enum is the section.
- * Import is not one of them: it is the primary floating action on Library and a
- * contextual action inside an open album.
- */
 enum class VaultDestination(private val englishLabel: String, private val russianLabel: String) {
-    /** The media grid. */
     LIBRARY("Library", "Библиотека"),
 
-    /** The albums list. */
     ALBUMS("Albums", "Альбомы"),
 
-    /** Catalog search, §16.4 of the catalog schema. */
     SEARCH("Search", "Поиск"),
 
-    /** Slots, auto-lock, and integrity. */
     SETTINGS("Settings", "Настройки"),
     ;
 
     val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
-/** Everything the vault shell renders, gathered so the shell itself is pure. */
 data class VaultUiState(
-    /** The current destination. */
     val destination: VaultDestination = VaultDestination.LIBRARY,
-    /** The tiles of the library or of an open album. */
     val tiles: List<LibraryTile> = emptyList(),
-    /** The albums, for the albums destination. */
     val albums: List<AlbumSummary> = emptyList(),
-    /** The search text. */
     val searchTerms: String = "",
-    /** Exact query owner for native input callbacks; never persisted. */
     val searchContext: BrowseSearchScope? = null,
     val contentIndex: dev.po4yka.chur.app.ContentIndexState = dev.po4yka.chur.app.ContentIndexState(available = false),
-    /** The key slots, for settings. */
     val slots: List<SlotSummary> = emptyList(),
-    /** The re-encryption line for settings, ADR-0069, or `null`. */
     val reencryptionNotice: String? = null,
-    /** The album whose contents the library is showing, if any. */
     val openAlbum: AlbumSummary? = null,
-    /** Active library scope, if narrower than all media. */
     val libraryScopeTitle: String? = null,
     val trashOpen: Boolean = false,
-    /** Session-only presentation choices; never written outside the unlocked vault. */
     val mediaView: ContentView = ContentView.GRID,
     val thumbnailsConcealed: Boolean = true,
     val albumView: ContentView = ContentView.LIST,
@@ -181,76 +158,42 @@ data class VaultUiState(
     val kinds: Int = 0,
     val albumOrder: AlbumOrder = AlbumOrder.MANUAL,
     val albumFilter: String = "",
-    /** The outcome of the last action, shown once as a snackbar, or a security notice until dismissed. */
     val notice: Notice? = null,
     val operation: ActiveOperation? = null,
-    /** Whether this platform can hold a device slot at all. */
     val deviceSlotAvailable: Boolean = false,
-    /**
-     * The device-slot policy of `KEY_SLOTS.md` §1, or `null` where this
-     * platform has no device slot and no row can act on one.
-     */
     val deviceSlotStrict: Boolean? = null,
-    /** Whether the lock screen also covers the public shell. */
     val appLockEnabled: Boolean = false,
-    /** How long an idle vault stays open, `DESIGN.md` §14.4. */
     val autoLock: AutoLock = AutoLock.DEFAULT,
-    /** The Android host offers an explicit, foreground desktop session. */
     val deviceControlAvailable: Boolean = false,
-    /** Android offers a lock-only action in the system Quick Settings panel. */
     val quickSettingsLockAvailable: Boolean = false,
     val quickSettingsLockBusy: Boolean = false,
     val quickSettingsLockMessage: String? = null,
-    /** How many tiles the selection holds, §11.4. */
     val selectedCount: Int = 0,
-    /** Exact session-only identity; equal counts must not reuse a retained action. */
     val selectionIds: Set<String> = emptySet(),
     val canLoadMore: Boolean = false,
-    /**
-     * The sync engine's state, or `null` when the host bound no engine.
-     *
-     * A `null` hides the whole section rather than showing an empty one: a
-     * surface that offered "Sync now" with no engine behind it would promise
-     * something nothing can deliver.
-     */
     val sync: PeerSyncStatus? = null,
     val peerInvitation: dev.po4yka.chur.app.PeerInvitationInput = dev.po4yka.chur.app.PeerInvitationInput(),
     val devicePairing: DevicePairingUiState = DevicePairingUiState(),
-    /**
-     * The system security patch line, `ANDROID.md` §25.1, or `null` where the
-     * host reads no patch level and the row is hidden.
-     */
     val systemSecurity: String? = null,
-    /** Session-only Library view ordered by import time. */
     val recentlyAdded: Boolean = false,
 )
 
-/** What the shell can ask the application to do. */
 data class VaultActions(
     val publicSettingsContent: @Composable () -> Unit = {},
-    /** Move to a destination. */
     val onDestination: (VaultDestination) -> Unit,
-    /** Open one object in the viewer. */
     val onOpen: (ObjectProjection) -> Unit,
-    /** Toggle one object's selection. */
     val onToggleSelection: (ObjectProjection) -> Unit,
-    /** Start an import. */
     val onImport: () -> Unit,
-    /** Change the search text. */
     val onSearch: (String) -> Unit,
     val onIndexContent: () -> Unit = {},
     val onRebuildContentIndex: () -> Unit = {},
     val onCancelContentIndex: () -> Unit = {},
     val onClearContentIndex: () -> Unit = {},
-    /** Open one album. */
     val onOpenAlbum: (AlbumSummary) -> Unit,
-    /** Leave an open album. */
     val onCloseAlbum: () -> Unit,
-    /** Create an album. */
     val onCreateAlbum: () -> Unit,
     val onShowAllMedia: () -> Unit = {},
     val onShowFavorites: () -> Unit = {},
-    /** Open local encrypted notes in the currently unlocked identity. */
     val onOpenPrivateNotes: (() -> Unit)? = null,
     val onShowTags: () -> Unit = {},
     val onShowTrash: () -> Unit = {},
@@ -260,7 +203,6 @@ data class VaultActions(
     val onRestoreTrash: () -> Unit = {},
     val onRenameAlbum: (AlbumSummary, String) -> Unit = { _, _ -> },
     val onDeleteAlbum: (AlbumSummary) -> Unit = {},
-    /** Export this album and every descendant to a chosen folder. */
     val onExportAlbum: (AlbumSummary) -> Unit = {},
     val onEncryptedExportAlbum: (AlbumSummary) -> Unit = {},
     val onMoveAlbum: (AlbumSummary, AlbumSummary?, AlbumSummary?) -> Unit = { _, _, _ -> },
@@ -268,61 +210,32 @@ data class VaultActions(
     val onDropMediaIntoAlbum: (List<ObjectProjection>, AlbumSummary?) -> Unit = { _, _ -> },
     val onLoadMore: () -> Unit = {},
     val onVisibleMediaChanged: (Set<String>) -> Unit = {},
-    /** Lock the vault now. */
     val onLock: () -> Unit,
-    /**
-     * Lock immediately, `DISCREET_MODE.md` "The panic gesture".
-     *
-     * It is the same security transition as [onLock] and differs only in
-     * urgency: no confirmation and no in-flight save. The default runs the
-     * ordinary lock, so a host that has not bound it is safe rather than
-     * silent.
-     */
     val onPanic: () -> Unit = onLock,
-    /** Run an integrity scan. */
     val onVerifyAll: () -> Unit,
-    /** Compare the system patch level with the published bulletin, ADR-0059. */
     val onCheckSystemSecurity: () -> Unit = {},
-    /** Add a recovery slot. */
     val onAddRecoverySlot: () -> Unit,
-    /** Change the password slot of the open vault. */
     val onChangePassword: (String) -> Unit,
-    /** Write a backup package, `BACKUP_FORMAT_V1.md` §7. */
     val onCreateBackup: () -> Unit = {},
     val onEncryptExternalFiles: (() -> Unit)? = null,
     val onImportArchive: () -> Unit = {},
     val onRestoreArchive: () -> Unit = {},
-    /** Provision a second vault identity, `DECOY_VAULT.md` §3. */
     val onCreateSecondIdentity: () -> Unit = {},
-    /** Enroll this device's platform key slot. */
     val onAddDeviceSlot: () -> Unit = {},
-    /** Switch the device-slot policy of `KEY_SLOTS.md` §1. */
     val onToggleDeviceSlotPolicy: () -> Unit = {},
-    /** Switch between locking the vault and locking the whole app. */
     val onToggleAppLock: () -> Unit = {},
-    /** Choose the auto-lock delay of `DESIGN.md` §14.4. */
     val onSetAutoLock: (AutoLock) -> Unit = {},
-    /** Open the Android-only, user-approved desktop control dialog. */
     val onDeviceControl: () -> Unit = {},
-    /** Ask Android to add its lock tile, or show the manual steps on older versions. */
     val onAddQuickSettingsLock: () -> Unit = {},
-    /** Select the fetched tiles in the current scope; do not fetch more pages. */
     val onSelectLoadedItems: () -> Unit = {},
-    /** Leave selection mode without acting. */
     val onClearSelection: () -> Unit = {},
-    /** Export every selected object. */
     val onExportSelection: () -> Unit = {},
     val onEncryptedExportSelection: () -> Unit = {},
-    /** Add the selection while retaining existing memberships. */
     val onAddSelectionToAlbum: () -> Unit = {},
-    /** Move the selection out of the open album. */
     val onMoveSelectionToAlbum: () -> Unit = {},
-    /** Assign or remove a private catalog tag. */
     val onTagSelection: () -> Unit = {},
     val onSetSelectionFavorite: (Boolean) -> Unit = {},
-    /** Remove every selected object from the open album, §11.4. */
     val onRemoveSelectionFromAlbum: () -> Unit = {},
-    /** Move or permanently delete the selection, according to the current scope. */
     val onDeleteSelection: () -> Unit = {},
     val onRestoreSelection: () -> Unit = {},
     val onMediaViewChange: (ContentView) -> Unit = {},
@@ -332,14 +245,8 @@ data class VaultActions(
     val onKindsChange: (Int) -> Unit = {},
     val onAlbumOrderChange: (AlbumOrder) -> Unit = {},
     val onAlbumFilterChange: (String) -> Unit = {},
-    /** Stop the native operation at its next cooperative cancellation point. */
     val onCancelOperation: () -> Unit = {},
-    /**
-     * The snackbar showed [VaultUiState.notice] with this id, or left a
-     * routine one, or Settings showed what the notice pointed to.
-     */
     val onNoticeShown: (Long) -> Unit = {},
-    /** Connect the vault to the server the user named, `SYNC_PROTOCOL_V1.md` §6. */
     val onListenPeer: (String) -> Unit = {},
     val onEditPeerInvitation: (String) -> Unit = {},
     val onConnectPeer: () -> Unit = {},
@@ -351,25 +258,11 @@ data class VaultActions(
     val onOpenPairingApproval: () -> Unit = {},
     val onLoadPairedDevices: () -> Unit = {},
     val onRevokePairedDevice: (dev.po4yka.chur.ffi.PairedDevice) -> Unit = {},
-    /** Open the Albums root from any level of an album path. */
     val onAlbumRoot: () -> Unit = {},
-    /** Show active media in import order, newest first. */
     val onShowRecentlyAdded: () -> Unit = {},
 )
 
-/**
- * The step system Back takes in the shell, or `null` at its root.
- *
- * It is the step a visible control already takes - the selection bar's close,
- * the top bar's Back, the Library tab - innermost first, so a press never skips
- * a level the user can see. The Library root returns `null`: Back there belongs
- * to the platform, which goes home, and the background lock of `ANDROID.md`
- * §19.1 follows as before. `DESIGN.md` §22.1 has navigation respect the
- * platform's back behavior, and §25.4 lets the gesture differ per platform.
- */
 internal fun VaultUiState.backStep(actions: VaultActions): (() -> Unit)? = when {
-    // Consume Back while an operation owns the selection: falling through to
-    // the host would background and lock the app instead of keeping progress.
     selectedCount > 0 && operation != null -> ({})
     selectedCount > 0 -> actions.onClearSelection
     openAlbum != null -> actions.onCloseAlbum
@@ -380,26 +273,11 @@ internal fun VaultUiState.backStep(actions: VaultActions): (() -> Unit)? = when 
     else -> null
 }
 
-/**
- * The private shell.
- *
- * It is a pure function of [VaultUiState]: nothing here reads a repository, so
- * a screenshot test renders any state without a vault, and a lock transition
- * cannot leave a half-rendered screen behind because there is no state to
- * leave.
- *
- * What Back does is decided here, by [backStep]. The dispatcher that delivers
- * it is [systemBack]. This module compiles against neither `activity-compose`
- * nor a common back handler, so the Android host passes its `BackHandler`, and
- * iOS, which has no system Back, passes nothing.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun VaultShell(
     state: VaultUiState,
     actions: VaultActions,
-    // No default: a host that forgot it would compile, pass every test, and
-    // send Back home, where the background lock closes the vault.
     systemBack: @Composable (enabled: Boolean, onBack: () -> Unit) -> Unit,
     searchFocusRequest: Long? = null,
     onNavigationBusyChange: (Boolean) -> Unit = {},
@@ -428,8 +306,6 @@ fun VaultShell(
             else -> back?.invoke()
         }
     }
-    // §26: a notice that only sends the user to Settings has said its part
-    // once Settings is on screen, where the banner says the same and stays.
     val notice = state.notice
     val settingsShown = state.openAlbum == null && state.destination == VaultDestination.SETTINGS
     LaunchedEffect(notice?.id, settingsShown) {
@@ -440,8 +316,6 @@ fun VaultShell(
         actions = actions,
         navigationBusy = settingsBusy || albumsBusy,
         topBar = {
-            // §11.4: selection replaces the ordinary top actions rather than
-            // adding to them, so only the lock control is in both modes.
             if (state.selectedCount > 0) {
                 SelectionHeader(state, actions, enabled = state.operation == null && !selectionMenuExpanded,
                     onClearSelection = { selectionAction { it.onClearSelection() } })
@@ -552,14 +426,8 @@ fun VaultShell(
                 }
             }
         },
-        // §26: the outcome of an action is a snackbar, which the scaffold
-        // places above the floating action and the navigation bar.
         snackbarHost = { NoticeHost(notice, actions.onNoticeShown) },
         floatingActionButton = {
-            // §10.1: import is the primary floating action on Library and a
-            // contextual action inside an open album, and a destination
-            // nowhere. §11.4 replaces the ordinary actions while a selection
-            // runs, and the floating action is one of them.
             if (state.operation == null && state.selectedCount == 0 &&
                 state.tiles.isNotEmpty() &&
                 ((state.destination == VaultDestination.LIBRARY &&
@@ -585,7 +453,6 @@ fun VaultShell(
             val location = Triple(state.destination, state.openAlbum?.id, state.libraryScopeTitle)
             val progressMaxHeight = maxHeight / 2
             Column(Modifier.fillMaxSize()) {
-                // Only the current subtree is drawn. Never retain an old private screen for an exit animation.
                 IncomingContent(location, motion.navigationDurationMillis, Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         state.openAlbum != null || state.destination == VaultDestination.LIBRARY ->
@@ -616,7 +483,6 @@ fun VaultShell(
 
 }
 
-/** Scalar entrance only. Removal, including a privacy lock, is immediate. */
 @Composable
 private fun IncomingContent(identity: Any?, durationMillis: Int, modifier: Modifier = Modifier,
     content: @Composable () -> Unit) {
@@ -625,23 +491,6 @@ private fun IncomingContent(identity: Any?, durationMillis: Int, modifier: Modif
     Box(modifier.graphicsLayer { alpha = opacity.value }) { content() }
 }
 
-/**
- * Shows [notice] once, as the snackbar of `DESIGN.md` §26.
- *
- * A routine confirmation times out, and a security notice stays until it is
- * dismissed or its action is taken. Material's host marks the snackbar a
- * polite live region, so a screen reader announces the outcome (§23.2), and
- * it lengthens the timeout to the platform's accessibility setting. Its
- * container is the inverse surface, which `ChurTheme` maps to `ink`, the
- * `surface-inverse` of the `DESIGN.md` `components.snackbar` token, and the
- * shape is that token's `md` radius of 10dp.
- *
- * [onShown] runs when the snackbar ends, so a notice shows once. A routine
- * notice is also marked shown when this host leaves the screen or is handed
- * no notice, so it never comes back. A security notice is not: it ends only
- * with a dismiss or its action, so it moves from the shell to the viewer and
- * back while the user looks at an item, where it used to be dropped.
- */
 @Composable
 internal fun NoticeHost(notice: Notice?, onShown: (Long) -> Unit, modifier: Modifier = Modifier) {
     val host = remember { SnackbarHostState() }
@@ -666,13 +515,6 @@ internal fun NoticeHost(notice: Notice?, onShown: (Long) -> Unit, modifier: Modi
     SnackbarHost(host, modifier) { Snackbar(it, shape = RoundedCornerShape(10.dp)) }
 }
 
-/**
- * Progress uses only the bounded numeric snapshot published by the FFI.
- *
- * A screen reader hears [ActiveOperation.spoken] from a polite live region,
- * `DESIGN.md` §23.2. The byte count on screen is kept out of the semantics:
- * it changes on every poll, and each change would be spoken.
- */
 @Composable
 internal fun OperationProgressCard(
     operation: ActiveOperation,
@@ -721,21 +563,6 @@ internal fun OperationProgressCard(
     }
 }
 
-/**
- * The lock control, `DISCREET_MODE.md` "The panic gesture".
- *
- * A press locks and a long press performs the panic transition, on one
- * control, and every private screen draws it in its own chrome so the
- * gesture is reachable without navigating first. That is why it is one
- * composable rather than a part of the shell's top bar: the viewer draws
- * its own chrome over the media, and a screen without the control is a
- * screen the section's property does not hold on.
- *
- * The long press is exposed as a custom accessibility action, which is the
- * accessible alternative that section requires. It is not wrapped in a
- * tooltip, because a tooltip's long-press trigger would take the gesture
- * the panic is bound to.
- */
 @Composable
 internal fun LockControl(
     onLock: () -> Unit,
@@ -763,7 +590,6 @@ internal fun LockControl(
     }
 }
 
-/** A retained menu action belongs to these exact objects and this visible scope. */
 internal data class SelectionIdentity(
     val ids: Set<String>,
     val destination: VaultDestination,
@@ -784,7 +610,6 @@ internal class SelectionActionLease(private val identity: SelectionIdentity) {
         state.operation == null && state.selectionIdentity() == identity
 }
 
-/** Count, exit and the direct concealment control stay above the shared content. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectionHeader(
@@ -805,10 +630,6 @@ private fun SelectionHeader(
     )
 }
 
-/**
- * Replaces destination tabs during selection. Height follows wrapped labels and
- * system insets so large text never requires clipping or fixed content padding.
- */
 @Composable
 private fun SelectionActions(
     state: VaultUiState,
@@ -895,7 +716,6 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
         val children = remember(state.albums, album?.id, state.albumOrder) {
             if (album == null) emptyList() else albumChildren(state.albums, album.id, state.albumOrder)
         }
-        // Large text and deep paths must not take all the media viewport.
         val visibleHeight = (maxHeight - LocalVaultBottomInset.current).coerceAtLeast(0.dp)
         val header = Modifier.fillMaxWidth().heightIn(max = visibleHeight / 2).verticalScroll(headerScroll)
         Column(modifier = Modifier.fillMaxSize()) {
@@ -934,7 +754,6 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
                 )
             }
             if (state.tiles.isEmpty()) {
-                // The progress card says an import runs; "empty" beside it reads as a failure.
                 if (state.operation?.name == "import") Spacer(Modifier.weight(1f))
                 else if (state.searchTerms.isBlank() && state.libraryScopeTitle == null && state.kinds == 0) EmptyLibrary(
                     onImport = actions.onImport.takeIf { state.operation == null },
@@ -994,8 +813,6 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
         }
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // The IME and large text can make the controls taller than the viewport.
-        // Keep them scrollable and reserve space for results in either view.
         val headerHeight = maxHeight / 2
         Column(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.heightIn(max = headerHeight)
@@ -1052,7 +869,6 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
     }
 }
 
-/** One relevant way out of an empty scope; the caller keeps its sort and location. */
 @Composable
 private fun EmptyBrowseResult(message: String, actionLabel: String, onAction: (() -> Unit)?, modifier: Modifier) {
     Column(modifier.fillMaxWidth().padding(bottom = LocalVaultBottomInset.current).padding(ChurSpacing.gutter),
@@ -1098,9 +914,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                     }
                     Text(family, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        // §10 of KEY_SLOTS: portability is what decides whether
-                        // a slot survives a lost device, so it is the fact the
-                        // row states.
                         if (slot.portable) {
                             utilityText("Portable: survives losing this device", "Подходит и при потере устройства")
                         } else {
@@ -1120,24 +933,12 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             )
         }
         item {
-            // `RECOVERY.md` §8: a confirmed phrase replaces the one before it,
-            // so once a Recovery slot exists the row says so. Either way the
-            // row opens the explanation of `DESIGN.md` §17.1 step 1, and the
-            // device authentication of step 2 follows its confirm. The phrase
-            // screen takes the place of the vault route, and a running import
-            // ends with that route, so the row waits for the operation as the
-            // other actions do.
             SettingsAction(
                 if (hasRecovery) utilityText("Replace recovery phrase", "Заменить фразу восстановления") else utilityText("Set up a recovery phrase", "Настроить фразу восстановления"),
                 { askingRecovery = true },
                 enabled = state.operation == null,
             )
         }
-        // §4 of KEY_SLOTS makes the device unlock code a vault credential in
-        // the convenient mode, so the label says which factor it enrolls
-        // rather than promising a stronger one. The strict policy enrolls
-        // biometry only, so the label then names biometrics, not a screen
-        // lock the slot does not accept.
         if (state.deviceSlotAvailable) {
             item {
                 SettingsAction(
@@ -1151,14 +952,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             }
             state.deviceSlotStrict?.let { strict ->
                 item {
-                    // `KEY_SLOTS.md` §1: the policy is a per-vault setting, and
-                    // strict is the only configuration that resists an
-                    // adversary who knows the device unlock code, so the row
-                    // shows which one is in force and what it means. The
-                    // controller re-enrolls an existing slot under the new
-                    // policy (`ANDROID.md` §9.3) and publishes the policy that
-                    // survives, so after a cancelled prompt the switch still
-                    // shows the policy in force.
                     SettingsSwitch(
                         utilityText("Biometrics only", "Только биометрия"),
                         if (strict) {
@@ -1184,8 +977,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             }
         }
         item {
-            // `DESIGN.md` §14.4: the row shows the choice in force, and the
-            // dialog it opens explains what the timer counts.
             ListItem(
                 headlineContent = { Text(utilityText("Auto-lock", "Автоблокировка")) },
                 supportingContent = { Text(state.autoLock.label) },
@@ -1248,11 +1039,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             SettingsAction(utilityText("Restore archive as a separate vault", "Восстановить архив как отдельное хранилище"), actions.onRestoreArchive, enabled = state.operation == null)
         }
         item {
-            // `BACKUP_FORMAT_V1.md` §12: rotating a password does not revoke an
-            // old package, and a user who does not know that keeps a file that
-            // an old credential still opens. §9 is the other half: the outer
-            // package reveals its size and its creation time to anyone holding
-            // it, whatever it is stored on.
             Text(
                 utilityText(
                     "A backup file is opened by the password or recovery phrase it " +
@@ -1276,10 +1062,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         state.systemSecurity?.let { line ->
             item {
-                // `ANDROID.md` §25.1: information only. The row never blocks an
-                // action, and it reads the same in every identity because it
-                // describes the device, not the vault. The tap is the only
-                // trigger for the request that ADR-0059 permits.
                 ListItem(
                     headlineContent = { Text(utilityText("System security update", "Обновление безопасности системы")) },
                     supportingContent = { Text(line) },
@@ -1300,19 +1082,10 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             item { PeerConnectionCard(sync, state.peerInvitation.text, actions.onEditPeerInvitation,
                 actions.onListenPeer, actions.onConnectPeer, actions.onStopPeer) }
         }
-        // The entry is always here, and never conditional on whether a second
-        // identity already exists. `DECOY_VAULT.md` §10 forbids a setting that
-        // differs according to whether a sibling is present: an entry that
-        // disappeared once the registry was full would answer, from inside
-        // either identity, the one question the design refuses to answer. An
-        // attempt on a full registry reports a bounded message instead.
         item {
             Text(utilityText("Another vault", "Другое хранилище"), style = MaterialTheme.typography.titleMedium)
         }
         item {
-            // The creation form takes the place of the vault route, and a
-            // running import ends with that route, so the row waits for the
-            // operation as the other actions do.
             SettingsAction(
                 utilityText("Set up a second vault", "Создать второе хранилище"),
                 actions.onCreateSecondIdentity,
@@ -1320,10 +1093,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             )
         }
         item {
-            // `DECOY_VAULT.md` §3 requires the §10 limitation to be stated
-            // before the identity is created, and §10 fixes what may be
-            // claimed: the feature is public by design, so a coercer may know a
-            // second credential can exist before demanding anything.
             Text(
                 utilityText(
                     "A second vault has its own password, its own recovery, and " +
@@ -1340,7 +1109,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 modifier = Modifier.padding(horizontal = ChurSpacing.three),
             )
         }
-        // A desktop session is not a backup, so it has a heading of its own.
         if (state.deviceControlAvailable) {
             item {
                 Text(utilityText("Advanced", "Дополнительно"), style = MaterialTheme.typography.titleMedium)
@@ -1384,14 +1152,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         )
     }
     if (askingRecovery) {
-        // `DESIGN.md` §17.1 step 1, before the prompt of step 2, for a first
-        // phrase and a replacement alike: what the phrase opens, and what no
-        // phrase brings back, `RECOVERY.md` §4. Media does not sync, so a
-        // lost device without a backup file is the loss to name. §8 there,
-        // last step: backups keep the phrase they were written under, so a
-        // replacement says the old phrase still opens them. Nothing changes
-        // until the new words are typed back, so the confirm is not
-        // destructive.
         PrivateAlertDialog(
             onDismissRequest = { askingRecovery = false },
             title = { Text(if (hasRecovery) utilityText("Replace recovery phrase?", "Заменить фразу восстановления?") else utilityText("Set up a recovery phrase?", "Настроить фразу восстановления?")) },
@@ -1454,18 +1214,6 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
     }
 }
 
-/**
- * The single choice of `DESIGN.md` §14.4, with the explanation it asks for.
- *
- * The idle clock counts vault reads and writes while Chur is open, not
- * attention. A leased read, which a photo on screen or a playing video makes,
- * does not refresh it; a running import or export does until it ends. Leaving
- * the application locks at once whatever the choice, `PLAINTEXT_LIFECYCLE.md`
- * §7, and that lock stops playback. A tap applies the choice, so the dialog
- * has no confirm button. The selected radio is the accent, not Material
- * primary, §25.2, and the unselected one `inkMuted`, as [SettingsSwitch]
- * explains.
- */
 @Composable
 private fun AutoLockDialog(current: AutoLock, onChoose: (AutoLock) -> Unit, onDismiss: () -> Unit) {
     val colors = LocalChurColors.current
@@ -1572,7 +1320,6 @@ private fun ChangePasswordDialog(
                     enabled = enabled,
                     label = { Text(if (usePin) utilityText("New PIN", "Новый ПИН-код") else utilityText("New password", "Новый пароль")) },
                     visualTransformation = PasswordVisualTransformation(),
-                    // Next moves to the repeat field, as on the creation form.
                     keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Next),
                     colors = churOutlinedTextFieldColors(),
                 )
@@ -1609,23 +1356,6 @@ private fun SettingsAction(label: String, onClick: () -> Unit, enabled: Boolean 
     }
 }
 
-/**
- * A setting that is on or off, named by what it is rather than by what a tap
- * does, so the row reads the same whichever state it is in.
- *
- * The whole row toggles, with the switch role, so a screen reader hears the
- * name and the state. The switch's shape carries the state as well as its
- * color, `DESIGN.md` §23.5, and its checked track is the accent, not Material
- * primary, §25.2. The row is transparent, as the `settings-row` token says.
- *
- * Off is the default for both rows, so the unchecked thumb and border are
- * `inkMuted`, as the unchecked Checkbox is. Material's defaults map them to
- * `outline`, the hairline token (`#DCDCD8` light, `#2A2A2A` dark), which is
- * about 1.2:1 against the `surfaceSunken` track (`#EEEEEB`) and 1.3:1 against
- * the canvas. `inkMuted` (`#5C5C58` light, `#A3A39D` dark) is about 5.8:1 on
- * the light track and 6.6:1 on the dark `surfaceRaised` track (`#1D1D1D`),
- * which meets the 3:1 of §6.4 and WCAG 2.2 SC 1.4.11.
- */
 @Composable
 private fun SettingsSwitch(
     title: String,
@@ -1656,7 +1386,6 @@ private fun SettingsSwitch(
     )
 }
 
-/** Keep launcher navigation from disposing an unfinished local UI flow. */
 @Composable
 internal fun NavigationBusyEffect(busy: Boolean, onChanged: (Boolean) -> Unit) {
     val report by rememberUpdatedState(onChanged)

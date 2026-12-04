@@ -6,11 +6,9 @@ import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.os.Build
 
-/** The user-started system add-tile prompt. This object lives with its activity. */
 internal class QuickSettingsLock(private val activity: Activity) {
     private var inFlight = false
 
-    /** All results use public action text and contain no session information. */
     fun request(onResult: (String) -> Unit) {
         fun report(message: Int) = onResult(activity.getString(message))
 

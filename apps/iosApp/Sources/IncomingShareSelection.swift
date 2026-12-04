@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
-/// One batch, with plaintext leases only after explicit vault confirmation.
 final class IncomingShareSelection: @unchecked Sendable {
     typealias Loaded = (Int32, String?, String, Int64, String?, @escaping () -> Void) -> Void
     private let lock = NSLock()
@@ -73,8 +72,6 @@ final class IncomingShareSelection: @unchecked Sendable {
                 let isMedia = jpegXl || nativeType.map {
                     $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .audio)
                 } == true
-                // Existing ImageIO/AVFoundation codecs need a file URL. Only media
-                // uses protected scratch; documents and text always stream.
                 if isMedia,
                     let budget = try? ScratchCopy.remainingBudget(in: [self.scratch,
                         FileManager.default.temporaryDirectory.appendingPathComponent("chur-media-imports"),
@@ -84,10 +81,7 @@ final class IncomingShareSelection: @unchecked Sendable {
                     let fd = Darwin.open(target.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
                     guard fd >= 0 else { throw IncomingShareFailure.unavailable }
                     defer { Darwin.close(fd) }
-                    // Keep the file until the producer exits even if cancellation
-                    // runs during decryption. unlink is safe while fd remains open.
                     lease.add { try? FileManager.default.removeItem(at: target) }
-                    // Keep data protection mandatory on iOS; host tests use owner-only files.
                     #if os(iOS)
                     try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
                     #endif

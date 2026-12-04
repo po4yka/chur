@@ -136,7 +136,6 @@ internal fun AndroidPublicCameraScreen(
     }
     LaunchedEffect(busy, recording, selected) { onNavigationBusyChange(busy || recording != null || selected != null) }
     fun complete(file: File, interrupted: Boolean = false) {
-        // Finalize on a route-independent I/O executor. A backgrounded route cannot lose completed captures.
         java.util.concurrent.CompletableFuture.supplyAsync {
             runCatching { requireNotNull(album).commit(file) }
         }.thenAccept { result -> executor.execute {

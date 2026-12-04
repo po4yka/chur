@@ -1,13 +1,3 @@
-# Fuzz targets for the Chur parsers.
-#
-# `docs/assurance/FUZZING.md` §2 lists the initial Rust targets. A target lands
-# here when its subject exists; the catalog snapshot target named
-# there is absent because its parser is.
-#
-# This is its own workspace on purpose. libFuzzer needs a nightly toolchain and
-# sanitizer flags that must not reach the library build, and the fuzz binaries
-# must not enter the release dependency graph.
-
 [package]
 name = "chur-fuzz"
 version = "0.0.0"
@@ -18,9 +8,6 @@ license = "BSD-3-Clause"
 [package.metadata]
 cargo-fuzz = true
 
-# The version beside the path keeps the `wildcards = "deny"` rule of
-# rust/deny.toml true for this graph too: a path-only requirement is a
-# wildcard to it. These are workspace members carrying 0.1.0.
 [dependencies]
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
@@ -148,7 +135,6 @@ overflow-checks = true
 
 [workspace]
 
-# Local cleanup patches; provenance and scope are in rust/vendor/README.md.
 [patch.crates-io]
 hmac = { path = "../vendor/hmac-0.13.0" }
 hkdf = { path = "../vendor/hkdf-0.13.0" }

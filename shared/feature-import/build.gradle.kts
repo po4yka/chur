@@ -1,13 +1,6 @@
 import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 
-// The platform half of `docs/interop/MEDIA_PIPELINE.md`.
-//
-// §1 splits the work: provider interaction, codec probing and decoding, and
-// image resizing are the platform's, and identity, encryption, persistence, and
-// integrity are Rust's. This module is the first half and touches none of the
-// second: it produces bounded facts and bytes and hands them across.
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
@@ -49,8 +42,6 @@ kotlin {
     }
 }
 
-// Verify the new native parser binary before Android compilation or packaging.
-// This scope does not add trust exceptions for the existing dependency graph.
 val ocrBinary = configurations.create("ocrBinary") {
     isCanBeConsumed = false
     isTransitive = false
@@ -87,8 +78,6 @@ tasks.configureEach {
     }
 }
 
-// ImageIO and the type registry need the services of a fully booted simulator.
-// Use the same explicit test device as the app's native tests.
 tasks.withType<KotlinNativeSimulatorTest>().configureEach {
     standalone.set(false)
     val selected = providers.environmentVariable("CHUR_IOS_TEST_DEVICE")

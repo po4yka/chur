@@ -40,7 +40,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Rust JPEG XL decoding and encrypted application import, preview, view, and export. */
 @RunWith(AndroidJUnit4::class)
 class JpegXlAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()

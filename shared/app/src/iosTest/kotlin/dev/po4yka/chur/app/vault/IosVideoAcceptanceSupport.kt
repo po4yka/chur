@@ -116,8 +116,6 @@ internal class IosTestVideoPlayer(val loader: ChurResourceLoader, val item: AVPl
                 val actualTime = alloc<CMTime>()
                 frame = output.copyPixelBufferForItemTime(at?.let { CMTimeMakeWithSeconds(it, 600) } ?: player.currentTime(), actualTime.ptr)
                 if (frame != null) frameSeconds = CMTimeGetSeconds(actualTime.readValue())
-                // Seek completion can precede the output queue's flush. Dispose
-                // of an old frame and wait for a frame at the requested time.
                 if (frame != null && at != null && (!frameSeconds.isFinite() || kotlin.math.abs(frameSeconds - at) > 0.15)) {
                     frame?.let { CVPixelBufferRelease(it) }
                     frame = null

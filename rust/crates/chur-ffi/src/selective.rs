@@ -1,4 +1,3 @@
-//! Independent encrypted selection archives and authenticated logical import.
 #![expect(unsafe_code, reason = "the bounded C ABI validates caller pointers")]
 use crate::{
     api::{self, Status},
@@ -241,7 +240,6 @@ impl Drop for Lease {
     }
 }
 
-/// Removes encrypted operation staging left by a stopped process, before publishing a new session.
 pub(crate) fn sweep_staging(session: &Session) -> Result<()> {
     let parent = session
         .root_dir()
@@ -407,7 +405,6 @@ fn copy(
             }
         };
         drop(lease);
-        // The original and its display metadata are now committed, as in normal batch import.
         completed += 1;
         shared.advance(completed, Stage::Running);
         objects.insert(*id, new_id);
@@ -422,7 +419,6 @@ fn copy(
             };
             target.with(|s| store::set_object_tag(s.catalog()?, &new_tag, &new_id, true))?;
         }
-        // Derived display assets are independently authenticated and rebound to the fresh object.
         let mut kinds = std::collections::BTreeSet::new();
         for stream in streams {
             let kind = stream.stream_kind;
@@ -689,7 +685,6 @@ unsafe fn begin(
         unsafe { api::write_out(out, handle) }
     })
 }
-/// Starts an independent password-protected encrypted selection archive.
 /// # Safety
 /// Request is a nonoverlapping readable range of `length` bytes (at most 65536),
 /// descriptor is writable and seekable, and out is a live writable handle.
@@ -703,7 +698,6 @@ pub unsafe extern "C" fn chur_selective_export_begin(
 ) -> Status {
     unsafe { begin(session, request, length, descriptor, out, true) }
 }
-/// Authenticates the complete archive before copying logical items into the active vault.
 /// # Safety
 /// As export, with a readable seekable descriptor.
 #[unsafe(no_mangle)]

@@ -35,7 +35,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual Media3 controls and encrypted playback, rather than a fake player. */
 @RunWith(AndroidJUnit4::class)
 class AudioArtworkPlaybackTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -116,8 +115,6 @@ class AudioArtworkPlaybackTest {
     }
 
     private fun assertNativeArtworkOff(root: View) = onMain {
-        // Media3 is an implementation dependency of shared:app. Inspect its
-        // public getter without adding a second dependency to the test app.
         val player = root.views().single { it.javaClass.name == "androidx.media3.ui.PlayerView" }
         val off = player.javaClass.getField("ARTWORK_DISPLAY_MODE_OFF").getInt(null)
         val mode = player.javaClass.getMethod("getArtworkDisplayMode").invoke(player)

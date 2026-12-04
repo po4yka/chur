@@ -1,23 +1,5 @@
 package dev.po4yka.chur.ffi
 
-/**
- * The raw C ABI of `docs/interop/FFI_CONTRACT.md`, one Kotlin function per
- * export.
- *
- * Nothing outside this package calls it. It is the mechanical half of the
- * boundary: every function returns the `chur_status_t` the export returned and
- * writes its result through an array or a buffer, exactly as the C signature
- * does. [ChurVault] is the half a feature calls, and it is what turns a status
- * into a [ChurFailure] and an out-parameter into a return value.
- *
- * The Kotlin name of an export is the export's name without `chur_`, camel
- * cased. `rust/crates/chur-jni/tests/surface.rs` checks that mapping against
- * the header in both directions, so a drift is a failing build rather than an
- * unresolved symbol at run time.
- *
- * Android reaches these through the JNI adapter of ADR-0040. iOS reaches the
- * same exports through cinterop and loads no adapter.
- */
 internal expect object ChurNative {
     fun abiVersionMajor(): Int
 
@@ -347,10 +329,6 @@ internal expect object ChurNative {
         outContentType: ByteArray,
     ): Int
 
-    /**
-     * Reads into [destination] from its byte `destinationOffset` to its end,
-     * so a caller can fill one buffer across the short reads §6.3 permits.
-     */
     fun objectReaderReadAt(
         reader: Long,
         offset: Long,
@@ -532,7 +510,6 @@ internal expect object ChurNative {
         destination: ChurBuffer,
         outWritten: IntArray,
     ): Int
-    // Local private notes. Requests contain private text and are cleared by the caller.
     fun contentIndexCandidates(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int
     fun contentIndexPut(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int
     fun contentIndexClear(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int

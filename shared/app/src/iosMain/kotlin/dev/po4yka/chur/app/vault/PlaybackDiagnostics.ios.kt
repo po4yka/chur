@@ -14,7 +14,6 @@ import platform.Foundation.NSError
 import platform.Foundation.NSNumber
 import platform.Foundation.NSUnderlyingErrorKey
 
-/** Keep native descriptions and source URLs out of both the result and UI. */
 internal fun iosPlaybackDiagnostic(
     error: NSError?,
     video: PlaybackVideoDetails? = null,
@@ -52,18 +51,16 @@ internal fun iosPlaybackDiagnostic(
                 else -> PlaybackDiagnostic(PlaybackProblem.UNSUPPORTED)
             }
         }
-        // DecodeFailed is not evidence of failed authenticated integrity or malformed bytes.
         else -> PlaybackDiagnostic(PlaybackProblem.UNAVAILABLE)
     }
 }
 
-/** Parse only bounded ISO HEVC configuration facts supplied by the native format description. */
 internal fun iosPlaybackVideoDetails(
     subtype: UInt?, hevcConfiguration: ByteArray? = null, width: Int? = null, height: Int? = null,
 ): PlaybackVideoDetails {
     val mime = when (subtype) {
-        0x68766331u, 0x68657631u -> "video/hevc" // hvc1, hev1
-        0x64766831u, 0x64766865u -> "video/dolby-vision" // dvh1, dvhe
+        0x68766331u, 0x68657631u -> "video/hevc"
+        0x64766831u, 0x64766865u -> "video/dolby-vision"
         0x61766331u, 0x61766333u -> "video/avc"
         0x61763031u -> "video/av01"
         0x76703039u -> "video/x-vnd.on2.vp9"

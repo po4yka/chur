@@ -1,55 +1,24 @@
-//! The import journal.
-//!
-//! `docs/format/CATALOG_SCHEMA_V1.md` §11 puts the journal in the catalog
-//! rather than in a file of its own, so a chunk-index reservation and the
-//! catalog state that activates the object share one transaction domain and
-//! cannot disagree after a crash.
-//!
-//! `docs/format/OBJECT_CONTAINER_V1.md` §14.2 fixes the ordering this module
-//! exists to enforce. For each chunk index `i`, in this order and no other:
-//!
-//! 1. set `reserved_index` to `i` in the journal record;
-//! 2. make that journal update durable;
-//! 3. write chunk record `i` to the container;
-//! 4. fsync the container.
-//!
-//! Steps 1 and 2 are [`reserve_chunk`], and it returns only after the catalog
-//! transaction has committed under `synchronous = FULL`. Steps 3 and 4 belong
-//! to the writer, which is why this module hands back the offset rather than
-//! writing anything itself.
-
 use chur_core::{Id, Result, ensure, limits::catalog as limits, limits::container};
 use chur_format::constants::StreamKind;
 use rusqlite::params;
 
 use crate::db::{CatalogDb, as_sqlite_integer, from_sqlite_integer, map_sqlite};
 
-/// The stage of an import transaction, `docs/format/CATALOG_SCHEMA_V1.md` §11.
-///
-/// The stage only advances. A resume never moves it back, because a lower stage
-/// would claim a durability the container has already exceeded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Stage {
-    /// The row exists; the preamble and manifest are not yet durable.
     Opening = 0x01,
-    /// The manifest is durable and chunk records are being written.
     Incoming = 0x02,
-    /// Every record is written and fsynced; the rename and the activation have
-    /// not both completed.
     Committing = 0x03,
-    /// The transaction is abandoned under §14.4 and cleanup may run.
     Dead = 0x04,
 }
 
 impl Stage {
-    /// The stored discriminant.
     #[must_use]
     pub const fn value(self) -> u8 {
         self as u8
     }
 
-    /// The stage a discriminant denotes, or `None` when it is unallocated.
     #[must_use]
     pub const fn from_value(value: u8) -> Option<Self> {
         match value {
@@ -62,54 +31,27 @@ impl Stage {
     }
 }
 
-/// One import transaction, `docs/format/OBJECT_CONTAINER_V1.md` §14.1.
-///
-/// The envelope, the nonce prefix, and the chunk size are written when the
-/// transaction opens and are never rewritten; a resume reads them and never
-/// regenerates them. Only `reserved_index` and `stage` change while it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportTransaction {
-    /// The transaction identifier.
     pub transaction_id: Id,
-    /// The opaque store identifier of the temporary container.
     pub temp_path_id: Id,
-    /// The object being imported.
     pub object_id: Id,
-    /// The stream being written.
     pub stream_id: Id,
-    /// The stream kind.
     pub stream_kind: StreamKind,
-    /// The stream revision.
     pub stream_revision: u32,
-    /// The generation of the object-key envelope this transaction holds.
     pub envelope_generation: u64,
-    /// The encoded envelope, absent once §14.4 step 1 has destroyed it.
     pub envelope_body: Option<Vec<u8>>,
-    /// The 16-byte nonce prefix every record of this container is written under.
     pub nonce_prefix: [u8; 16],
-    /// The chunk size.
     pub chunk_size: u32,
-    /// The length of the written manifest record.
     pub manifest_length: u32,
-    /// The highest chunk index ever reserved, absent when none has been.
     pub reserved_index: Option<u64>,
-    /// The source length when the adapter reported one, §3 of the media pipeline.
     pub expected_length: Option<u64>,
-    /// Whether the source can be re-read from an offset.
     pub source_seekable: bool,
-    /// The stage.
     pub stage: Stage,
-    /// When the transaction opened.
     pub opened_ms: u64,
 }
 
 impl ImportTransaction {
-    /// The journaled ciphertext length of §14.1.
-    ///
-    /// It is both the offset at which the reserved record begins and the end of
-    /// the last record the journal proves durable, which is why the
-    /// specification stores `reserved_index` and derives this rather than
-    /// storing the length twice.
     #[must_use]
     pub fn journaled_ciphertext_length(&self) -> Option<u64> {
         let index = self.reserved_index?;
@@ -148,11 +90,6 @@ impl ImportTransaction {
     }
 }
 
-/// Opens an import transaction, §14.1.
-///
-/// The row is durable before the caller writes a byte, so a crash between this
-/// call and the first record leaves a journal record whose temporary container
-/// is absent, which §14.4 classifies as dead and reconciliation cleans up.
 pub fn open(db: &mut CatalogDb, transaction: &ImportTransaction) -> Result<()> {
     transaction.check()?;
     ensure!(
@@ -170,8 +107,6 @@ pub fn open(db: &mut CatalogDb, transaction: &ImportTransaction) -> Result<()> {
         InvalidInput,
         "an original import transaction opens with its envelope"
     );
-    // A derivative reuses its existing object's key and introduces no key
-    // envelope. Its journal tracks only the new container's activation.
     let envelope = transaction.envelope_body.as_deref();
     db.transaction(|tx| {
         let live: i64 = tx
@@ -222,20 +157,14 @@ pub fn open(db: &mut CatalogDb, transaction: &ImportTransaction) -> Result<()> {
     })
 }
 
-/// Records that the preamble and the manifest record are durable, §14.2.
-///
-/// The specification requires this before index 0 is reserved, so
-/// [`reserve_chunk`] refuses a transaction still at [`Stage::Opening`].
 pub fn mark_manifest_durable(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     advance(db, transaction_id, Stage::Incoming)
 }
 
-/// Records that every record is written and fsynced, §14.
 pub fn mark_committing(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     advance(db, transaction_id, Stage::Committing)
 }
 
-/// Records the one durable stage update that makes a transaction dead, §14.4.
 pub fn mark_dead(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     advance(db, transaction_id, Stage::Dead)
 }
@@ -261,17 +190,6 @@ fn advance(db: &mut CatalogDb, transaction_id: &Id, stage: Stage) -> Result<()> 
     })
 }
 
-/// Reserves chunk index `index`, §14.2 steps 1 and 2.
-///
-/// It returns the offset at which the reserved record begins, which is the
-/// journaled ciphertext length the caller then writes at. The call returns only
-/// after the catalog transaction has committed, and the connection runs under
-/// `synchronous = FULL`, so the reservation is durable against power loss
-/// before any byte is encrypted under that index.
-///
-/// A reserved index is never encrypted a second time and `reserved_index` never
-/// decreases, so the only accepted values are `0` when none has been reserved
-/// and `reserved_index + 1` afterwards.
 pub fn reserve_chunk(db: &mut CatalogDb, transaction_id: &Id, index: u64) -> Result<u64> {
     let record = read(db, transaction_id)?;
     ensure!(
@@ -316,12 +234,6 @@ pub fn reserve_chunk(db: &mut CatalogDb, transaction_id: &Id, index: u64) -> Res
         .ok_or_else(|| chur_core::err!(InternalFailure, "a reserved index has no offset"))
 }
 
-/// Destroys the object-key envelope of a dead transaction, §14.4 step 1.
-///
-/// This is the erasure moment for an abandoned import: once it commits the
-/// `ContentKey` is unrecoverable and every byte written into the temporary
-/// container is ciphertext no reachable key opens. Steps 2 and 3 carry no
-/// security property, which is why they may run later or after a crash.
 pub fn destroy_envelope(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     db.transaction(|tx| {
         let changed = tx
@@ -343,7 +255,6 @@ pub fn destroy_envelope(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     })
 }
 
-/// Deletes a journal record, §14.4 step 3, and the success path's last step.
 pub fn close(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     db.transaction(|tx| {
         tx.execute(
@@ -355,23 +266,16 @@ pub fn close(db: &mut CatalogDb, transaction_id: &Id) -> Result<()> {
     })
 }
 
-/// Reads one journal record.
 pub fn read(db: &CatalogDb, transaction_id: &Id) -> Result<ImportTransaction> {
     db.connection()
         .query_row(SELECT, [transaction_id.as_bytes().as_slice()], decode)
         .map_err(|error| map_sqlite(error, "the journal record could not be read"))?
 }
 
-/// Every journal record that is not dead, oldest first.
-///
-/// Reconciliation walks this at the first unlock of a session: §14.4 makes a
-/// record whose temporary container is absent, and a temporary container with
-/// no record, both dead.
 pub fn live(db: &CatalogDb) -> Result<Vec<ImportTransaction>> {
     collect(db, "AND stage <> 4 ORDER BY opened_ms, transaction_id")
 }
 
-/// Every dead journal record, so cleanup can finish an interrupted abandonment.
 pub fn dead(db: &CatalogDb) -> Result<Vec<ImportTransaction>> {
     collect(db, "AND stage = 4 ORDER BY opened_ms, transaction_id")
 }
@@ -392,7 +296,6 @@ fn collect(db: &CatalogDb, tail: &str) -> Result<Vec<ImportTransaction>> {
     Ok(records)
 }
 
-/// The column list both statements below read, in the order [`decode`] expects.
 macro_rules! journal_columns {
     () => {
         "SELECT transaction_id, temp_path_id, object_id, stream_id, stream_kind, \
@@ -494,13 +397,6 @@ fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ImportTransaction>
     })())
 }
 
-/// Rejects a resume the specification declares dead, §14.3.
-///
-/// The caller supplies what it found in the container at
-/// [`ImportTransaction::journaled_ciphertext_length`]. If the record there is
-/// absent, short, or unauthentic, its index has already consumed its nonce and
-/// container §8 forbids a gap, so the transaction is dead and the container is
-/// discarded rather than rewritten.
 pub fn resume_decision(record: &ImportTransaction, reserved_record_valid: bool) -> Resume {
     if record.stage == Stage::Dead {
         return Resume::Dead;
@@ -512,21 +408,13 @@ pub fn resume_decision(record: &ImportTransaction, reserved_record_valid: bool) 
     }
 }
 
-/// What a resumed transaction does next, §14.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resume {
-    /// No index was reserved, so the container is truncated to zero and the
-    /// preamble and manifest are written again under a fresh manifest nonce.
-    /// The object key and prefix are kept and the import starts at index 0.
     RestartFromManifest,
-    /// The record at the journaled length parsed and authenticated, so the
-    /// container is truncated to its end and index `n + 1` is reserved next.
     ContinueAfter(u64),
-    /// The transaction is dead under §14.4 and the container is discarded.
     Dead,
 }
 
-/// A journal record whose temporary container is absent is dead, §14.4.
 pub fn is_dead_without_container(record: &ImportTransaction, container_present: bool) -> bool {
     !container_present || record.stage == Stage::Dead
 }
@@ -697,8 +585,6 @@ mod tests {
         mark_manifest_durable(&mut db, &written.transaction_id).expect("durable");
         reserve_chunk(&mut db, &written.transaction_id, 0).expect("reserve");
         let resumed = read(&db, &written.transaction_id).expect("read");
-        // §14.3: the index has already consumed its nonce and §8 forbids a gap,
-        // so the container is discarded rather than rewritten.
         assert_eq!(resume_decision(&resumed, false), Resume::Dead);
     }
 

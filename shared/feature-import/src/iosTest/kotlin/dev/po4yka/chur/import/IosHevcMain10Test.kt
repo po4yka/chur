@@ -17,7 +17,6 @@ import platform.UIKit.UIImage
 import platform.posix.getenv
 import kotlin.test.*
 
-/** These checked fixtures are real HEVC Main 10 streams, not H.264 in an MP4 container. */
 class IosHevcMain10Test {
     @Test fun sdr10_hvc1_produces_srgb_previews() = checkPreviews("sdr10-hvc1.mp4")
     @Test fun sdr10_hev1_is_explicitly_unplayable_without_previews() = checkUnsupportedPreviews("sdr10-hev1.mp4")
@@ -122,8 +121,6 @@ class IosHevcMain10Test {
             try { CGContextDrawImage(context, CGRectMake(0.0, 0.0, 192.0, 96.0), image) }
             finally { CGContextRelease(context) }
         }
-        // The fixture has neutral gray bars across its top 32 rows. PQ/HLG
-        // steps can compress during native tone mapping; no calibrated luminance is claimed.
         val gray = (0..5).map { bar ->
             val offset = (16 * 192 + 16 + bar * 32) * 4
             val rgb = (0..2).map { pixels[offset + it].toInt() and 255 }

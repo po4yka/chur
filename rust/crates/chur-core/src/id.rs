@@ -1,33 +1,13 @@
-//! The 16-byte opaque identifier every v1 record carries.
-//!
-//! `docs/format/CANONICAL_ENCODING_V1.md` §8 makes a v1 identifier 16 random
-//! bytes encoded exactly as bytes, reserves the all-zero value as invalid, and
-//! forbids a textual rendering from re-entering authenticated bytes.
-
 use core::fmt;
 
 use crate::error::{Error, Result};
 use crate::limits::ID_LEN;
 use crate::status::ChurStatus;
 
-/// A 16-byte opaque identifier.
-///
-/// The type refuses the all-zero value at construction, so a record that holds
-/// an [`Id`] cannot carry the reserved invalid identifier.
-///
-/// [`fmt::Debug`] deliberately prints no bytes. `DEVELOPMENT.md` forbids logging
-/// a stable private object identifier, and a derived `Debug` would put one in
-/// every panic message and every log line that formats a record. Use
-/// [`Id::to_hex`] where a rendering is intended.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Id([u8; ID_LEN]);
 
 impl Id {
-    /// Builds an identifier from 16 bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when every byte is zero.
     pub const fn new(bytes: [u8; ID_LEN]) -> Result<Self> {
         let mut index = 0;
         while index < ID_LEN {
@@ -42,12 +22,6 @@ impl Id {
         ))
     }
 
-    /// Builds an identifier from a slice.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when the slice is not 16 bytes or
-    /// holds the reserved all-zero value.
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
         let array: [u8; ID_LEN] = bytes
             .try_into()
@@ -55,16 +29,11 @@ impl Id {
         Self::new(array)
     }
 
-    /// The exact bytes, as they appear in an encoded record.
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; ID_LEN] {
         &self.0
     }
 
-    /// A lowercase hexadecimal rendering, for tooling and vector manifests.
-    ///
-    /// The result is presentation only and must not re-enter authenticated
-    /// bytes, per `CANONICAL_ENCODING_V1.md` §8.
     #[must_use]
     pub fn to_hex(&self) -> String {
         let mut out = String::with_capacity(ID_LEN * 2);

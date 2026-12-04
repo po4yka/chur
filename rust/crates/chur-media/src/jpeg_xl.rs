@@ -1,5 +1,3 @@
-//! Portable, bounded JPEG XL decoding for transient media display.
-
 use std::io::Read;
 
 use chur_core::{ChurStatus, Error, Result};
@@ -8,15 +6,10 @@ use jxl_oxide::{AllocTracker, InitializeResult, JxlImage};
 use jxl_oxide_common::Bundle;
 use zeroize::{Zeroize, Zeroizing};
 
-/// Maximum encoded source size (64 MiB).
 pub const MAX_ENCODED_BYTES: usize = 64 * 1024 * 1024;
-/// Maximum oriented pixel count accepted before loading frames.
 pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
-/// Maximum tracked decoder grid storage (256 MiB).
 pub const MAX_DECODER_BYTES: usize = 256 * 1024 * 1024;
-/// Maximum displayed keyframe count.
 pub const MAX_FRAMES: usize = 1024;
-/// Maximum output edge, which bounds one RGBA8 raster to 64 MiB.
 pub const MAX_OUTPUT_EDGE: u32 = 4096;
 
 fn invalid() -> Error {
@@ -29,14 +22,12 @@ fn limit() -> Error {
     )
 }
 
-/// Returns true for a raw codestream or the standard JPEG XL container signature.
 #[must_use]
 pub fn has_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xff, 0x0a])
         || bytes.starts_with(&[0, 0, 0, 12, b'J', b'X', b'L', b' ', 13, 10, 135, 10])
 }
 
-/// Maximum encoded and expanded ICC profile sizes.
 const MAX_ICC_BYTES: u64 = 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 2 * 1024 * 1024;
 
@@ -64,9 +55,6 @@ fn icc_varint(bytes: &[u8], position: &mut usize) -> Result<u64> {
     Err(invalid())
 }
 
-// Inspect declared ICC sizes before upstream read_icc/decode_icc can allocate.
-// The first 18 entropy symbols contain both bounded varint declarations, and
-// their context is 0 (ICC context model indices 0..128).
 fn header_ready(prefix: &[u8]) -> Result<bool> {
     let mut bits = Bitstream::new(prefix);
     let header = match jxl_oxide::ImageHeader::parse(&mut bits, ()) {
@@ -130,7 +118,6 @@ fn header_ready(prefix: &[u8]) -> Result<bool> {
     Ok(true)
 }
 
-/// Builds the decoder from the buffered prefix; `None` means more data is needed.
 fn initialize(prefix: &[u8]) -> Result<Option<JxlImage>> {
     let mut uninit = JxlImage::builder()
         .alloc_tracker(AllocTracker::with_limit(MAX_DECODER_BYTES))
@@ -165,8 +152,6 @@ fn check_frames(image: &JxlImage) -> Result<()> {
     Ok(())
 }
 
-/// One initialization attempt on the whole prefix: header pre-checks, decoder
-/// build, then the frame limits for frames that the build itself loaded.
 fn attempt(prefix: &[u8], attempted: &mut usize) -> Result<Option<JxlImage>> {
     *attempted = prefix.len();
     if !header_ready(prefix)? {
@@ -179,15 +164,11 @@ fn attempt(prefix: &[u8], attempted: &mut usize) -> Result<Option<JxlImage>> {
     Ok(image)
 }
 
-/// A decoded image. Callers serialize access and drop it when viewing stops.
 pub struct Decoder {
     image: JxlImage,
 }
 
 impl Decoder {
-    /// Loads one bounded encoded source without creating a plaintext file.
-    /// Source dimensions and ICC sizes are checked before decoder initialization.
-    /// Ancillary boxes never reach the decoder, including compressed metadata.
     pub fn read(mut source: impl Read) -> Result<Self> {
         let mut parser = ContainerParser::default();
         let mut buffer = Zeroizing::new(vec![0u8; 4096]);
@@ -225,7 +206,6 @@ impl Decoder {
                                 .map_err(|error| codec_error(error.as_ref()))?;
                         } else {
                             if prefix.len() + bytes.len() > MAX_HEADER_BYTES {
-                                // The doubling gate may have skipped the last fitting prefix.
                                 if prefix.len() > attempted {
                                     image = attempt(&prefix, &mut attempted)?;
                                 }
@@ -237,8 +217,6 @@ impl Decoder {
                                     .map_err(|error| codec_error(error.as_ref()))?;
                             } else {
                                 prefix.extend_from_slice(bytes);
-                                // Retrying on every event is quadratic for tiny boxes, and so
-                                // is re-parsing the header. Retry once the prefix has doubled.
                                 if prefix.len() >= next_attempt {
                                     next_attempt = (prefix.len() * 2).min(MAX_HEADER_BYTES);
                                     image = attempt(&prefix, &mut attempted)?;
@@ -253,8 +231,6 @@ impl Decoder {
                             check_frames(image)?;
                         }
                     }
-                    // No ancillary metadata is needed for pixel decode. Dropping
-                    // these events avoids unbounded Brotli/XML/Exif allocations.
                     _ => (),
                 }
             }
@@ -265,7 +241,6 @@ impl Decoder {
         if valid != 0 {
             return Err(invalid());
         }
-        // Skipped retries must not hide a header that completed at end of input.
         if image.is_none() && prefix.len() > attempted {
             image = attempt(&prefix, &mut attempted)?;
         }
@@ -280,7 +255,6 @@ impl Decoder {
         Ok(Self { image })
     }
 
-    /// Loads directly from an authenticated caller buffer without copying it.
     pub fn open(encoded: &[u8]) -> Result<Self> {
         if encoded.len() > MAX_ENCODED_BYTES {
             return Err(limit());
@@ -288,22 +262,18 @@ impl Decoder {
         Self::read(std::io::Cursor::new(encoded))
     }
 
-    /// Oriented source width.
     #[must_use]
     pub fn width(&self) -> u32 {
         self.image.width()
     }
-    /// Oriented source height.
     #[must_use]
     pub fn height(&self) -> u32 {
         self.image.height()
     }
-    /// Number of displayed keyframes (one for a static image).
     #[must_use]
     pub fn frame_count(&self) -> u32 {
         self.image.num_loaded_keyframes() as u32
     }
-    /// Animation repeat count; zero means infinite.
     #[must_use]
     pub fn loop_count(&self) -> u32 {
         self.image
@@ -313,7 +283,6 @@ impl Decoder {
             .as_ref()
             .map_or(0, |a| a.num_loops.min(i32::MAX as u32))
     }
-    /// Output dimensions at a bounded maximum edge. Never upscales.
     pub fn dimensions(&self, max_edge: u32) -> Result<(u32, u32)> {
         if max_edge == 0 || max_edge > MAX_OUTPUT_EDGE {
             return Err(limit());
@@ -327,8 +296,6 @@ impl Decoder {
             (u64::from(self.height()) * u64::from(max_edge) / u64::from(edge)).max(1) as u32,
         ))
     }
-    /// Renders RGBA8 sRGB with straight alpha into caller-owned storage.
-    /// Returns the frame duration in milliseconds. Scaling uses nearest samples.
     pub fn render(&self, index: u32, max_edge: u32, output: &mut [u8]) -> Result<u32> {
         if index >= self.frame_count() {
             return Err(invalid());
@@ -519,13 +486,7 @@ mod fixture_tests {
     #[test]
     fn one_byte_container_boxes_decode_like_the_whole_codestream() {
         let raw = codestream(&fixture("profiled.jxl"));
-        // The first box holds `head` bytes and the rest are one byte each, so the
-        // doubling gate (retry at 2 * head) can skip the point where the header
-        // completes. Every split must decode; some end the input between gates.
         for head in 1..raw.len() {
-            // jxl-oxide fails (rather than asks for more data) when a build ends inside the
-            // first frame header, and the doubling gate lands there for these heads. The
-            // per-event retry before the fix hit that for every head, so this is not a regression.
             if [15, 30, 60, 120, 240, 241].contains(&head) {
                 continue;
             }
@@ -579,8 +540,6 @@ mod fixture_tests {
         let mut bits: Vec<bool> = (0..offset)
             .map(|i| raw[i / 8] & (1 << (i % 8)) != 0)
             .collect();
-        // JPEG XL U64 selector3, 12 lowbits, continuation8bits at12,
-        // continuation8bits at20, then end. Declared encodedICC is2MiB.
         for (value, width) in [(3u32, 2), (0, 12), (1, 1), (0, 8), (1, 1), (2, 8), (0, 1)] {
             bits.extend((0..width).map(|i| value & (1 << i) != 0));
         }
@@ -598,8 +557,6 @@ mod fixture_tests {
     #[test]
     fn compressed_ancillary_metadata_is_never_decoded() {
         let mut encoded = fixture("still-container.jxl");
-        // This is deliberately invalid Brotli. The pixel decoder must not see it.
-        // Valid Brotli with arbitrarily large expansion follows the same skip path.
         encoded.extend_from_slice(&17u32.to_be_bytes());
         encoded.extend_from_slice(b"brobExif");
         encoded.extend_from_slice(&[255, 255, 255, 255, 255]);
@@ -616,7 +573,6 @@ mod fixture_tests {
         }
         impl Read for Counting<'_> {
             fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-                // A hostile provider can attach a huge payload after a tiny header.
                 if self.read >= self.input.len() {
                     panic!("oversized header must stop before payload");
                 }

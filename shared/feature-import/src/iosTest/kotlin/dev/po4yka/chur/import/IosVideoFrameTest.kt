@@ -21,7 +21,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Exercise the UIImage after the Copy-rule CGImage reference is released. */
 class IosVideoFrameTest {
     @Test
     fun repeated_video_probes_and_derivatives_keep_valid_frames_across_cancelled_attempts() {
@@ -54,8 +53,6 @@ class IosVideoFrameTest {
     }
 
     private companion object {
-        // Generated solid-red 64 x 32 Baseline H.264, 30 frames, one second.
-        // Tiny 16 x 8 H.264 is valid to ffmpeg but Apple rejects its decoder size.
         const val RED_VIDEO =
             "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAObbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAA" +
             "AAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA" +

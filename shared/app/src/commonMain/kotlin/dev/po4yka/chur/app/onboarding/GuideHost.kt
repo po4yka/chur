@@ -50,7 +50,6 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
     val introductory = current?.step in listOf(GuideStep.CHOOSE, GuideStep.PRIVACY)
     val show = !obscured && current != null && (current.publicOnly && publicRoute || !current.publicOnly &&
         ((!publicRoute && route != AppRoute.AppUnlock && route != AppRoute.AppRecover) || introductory && !discreet))
-    // The keyboard and the dock together leave no room for the focused field.
     val dock = show && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     DisposableEffect(dock, route) { if (!dock) onDockHeight(0f); onDispose { onDockHeight(0f) } }
     CompositionLocalProvider(LocalGuide provides if (show) guide else null) {
@@ -78,7 +77,6 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                     val targetVisible = step.target == null || target?.visible == true
                     Surface(tonalElevation = 3.dp, modifier = Modifier.onSizeChanged { onDockHeight(it.height / density) }) {
                         Column(Modifier.fillMaxWidth().heightIn(max = guideHeight).navigationBarsPadding().padding(12.dp)) {
-                            // Only the text scrolls, so that the actions below it stay on screen.
                             Row(Modifier.weight(1f, fill = false)) {
                                 if (step != GuideStep.CHOOSE && !(route == AppRoute.PublicShell && shell == PublicShell.PET)) {
                                     SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,

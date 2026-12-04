@@ -20,7 +20,6 @@ import kotlin.concurrent.Volatile
 
 public enum class PeerSyncPhase { APPROVAL_VERIFIED, PREPARING, WAITING, SYNCING, SYNCED, PARTIAL, STOPPED }
 
-/** Only the current foreground session is visible; no network configuration is saved. */
 public data class PeerSyncStatus(
     val busy: Boolean = false,
     val canApprove: Boolean = false,
@@ -34,7 +33,6 @@ public data class PeerSyncStatus(
     override fun toString(): String = "PeerSyncStatus(busy=$busy, canApprove=$canApprove, invitation=${if (invitation == null) "absent" else "redacted"}, failure=$failure)"
 }
 
-/** Two unlocked devices exchange native-verified operations and ciphertext directly. */
 public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     private val runMutex = Mutex()
     private val _status = MutableStateFlow(PeerSyncStatus())
@@ -86,13 +84,11 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         require(!peer.current)
         boundary?.prepareDeviceRevocation(device, clock()) ?: locked()
     }
-    /** Opens a one-use invitation. Caller supplies this device's reachable IP, never a service URL. */
     public suspend fun listen(address: String) = runPeer {
         val octets = address.split('.')
         require(octets.size == 4 && octets.all { part -> part.toIntOrNull()?.let { it in 0..255 && it.toString() == part } == true } && address != "0.0.0.0") { "enter this device's IPv4 address" }
         require(refresh()) { "finish pairing before offering a connection" }
         prepareMedia()
-        // Native binds only this interface address, so other interfaces cannot take the invitation.
         val encoded = io(byteArrayOf(1) + record(address.encodeToByteArray()))
         val response = PeerBytes(encoded)
         val port = response.number(2)
@@ -108,7 +104,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         request(local.copy(kind = "complete"))
         local.plusPending(remote)
     }
-    /** Connects to a device invitation; both directions finish before success is reported. */
     public suspend fun connect(
         invitation: String,
         openConnection: suspend (suspend () -> Unit) -> Unit = { it() },
@@ -162,7 +157,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             publish(generation) { it.copy(failure = ChurStatus.INVALID_INPUT, phase = null) }
             throw ChurFailure(ChurStatus.INVALID_INPUT, "invalid peer invitation or peer record")
         } finally {
-            // Lock closes the native socket independently, including a cancelled connection.
             if (generation == epoch) {
                 withContext(NonCancellable) { try { io(byteArrayOf(6)) } catch (_: ChurFailure) { } }
                 publish(generation) { it.copy(busy = false, invitation = null) }
@@ -214,14 +208,11 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         return response
     }
     private suspend fun hello() {
-        // Native verified the vault and the signed device transcript during the handshake.
-        // The remote device ID comes from that verification, never from a peer message.
         val remote = io(byteArrayOf(9))
         require(remote.size == 16) { "peer device is not authenticated" }
     }
     private suspend fun prepareMedia() {
         val vault = boundary ?: locked()
-        // Native owns causal ordering and verifies each complete local source before authoring.
         vault.ownSyncOperations(0uL) ?: locked()
         for (collection in vault.ownSyncCollections() ?: locked()) {
             var after = ByteArray(16)
@@ -262,8 +253,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                         PeerMessage("history", records = records, offset = last).also { page.end() }
                     }
                     "checkpoint" -> PeerMessage("checkpoint", bytes = checkpoint ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "request peer heads first"))
-                    // Native issues the grant only to the authenticated peer device and serves
-                    // ciphertext only while that device is active.
                     "key" -> PeerMessage("key", bytes = io(byteArrayOf(11) + request.bytes))
                     "range" -> {
                         require(request.id.size == 16)
@@ -273,7 +262,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                     else -> throw ChurFailure(ChurStatus.INVALID_INPUT, "unexpected peer request")
                 }
             } catch (failure: ChurFailure) {
-                // Native keeps the connection open after a request-level failure; answer and continue.
                 PeerMessage(request.kind, failure = failure.status.value)
             } catch (_: IllegalArgumentException) {
                 PeerMessage(request.kind, failure = ChurStatus.INVALID_INPUT.value)
@@ -329,7 +317,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         for ((i, head) in heads.withIndex()) {
             val accepted = local[i]
             if (accepted == null) {
-                // Only a verified enrollment can supply this issuer's signing keys.
                 pass.waiting = true
                 continue
             }
@@ -379,13 +366,11 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             val pass = HistoryPass()
             fetchHistory(vault, active, pass)
             retiredPages({ request(PeerMessage("retired", id = it)).heads }) { fetchHistory(vault, it, pass) }
-            // Signed local revocations remain authoritative if the serving device omitted a prefix.
             retiredPages({ retiredHeads(it, verify = false) }) { fetchHistory(vault, it, pass) }
             if (pass.waiting && !pass.advanced) {
                 throw ChurFailure(ChurStatus.RECOVERY_REQUIRED, "signed peer history has missing enrollment or dependencies")
             }
         } while (pass.waiting)
-        // Check the exact accepted operation digest at every locally signed nonzero cutoff.
         retiredPages({ retiredHeads(it, verify = true) }) {}
         val checkpoint = request(PeerMessage("checkpoint")).bytes
         io(byteArrayOf(13) + record(checkpoint))
@@ -399,8 +384,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         }
         var missing = 0L
         for (collection in vault.ownSyncCollections() ?: locked()) {
-            // Tickets place every item in this page behind older undispatched items.
-            // Seeing the first unavailable original again means this peer has had its turn.
             var firstMissing: ByteArray? = null
             collect@ while (true) {
                 val plan = vault.ownSyncPlan(collection) ?: locked()
@@ -415,7 +398,6 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                         missing++
                     }
                 }
-                // The native queue gives index 0 the last ticket in this batch.
                 if (firstMissing == null) firstMissing = missingTail ?: missingHead
             }
         }

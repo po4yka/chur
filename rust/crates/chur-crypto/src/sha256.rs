@@ -1,20 +1,13 @@
-//! Streaming SHA-256 for resource formats that specify this digest.
-//!
-//! Container commitments continue to use the suite's BLAKE3 construction.
-
 use sha2::{Digest, Sha256};
 
-/// An incremental SHA-256 digest over exact resource bytes.
 #[derive(Default)]
 pub struct ResourceSha256(Sha256);
 
 impl ResourceSha256 {
-    /// Adds the next byte range without retaining it.
     pub fn update(&mut self, bytes: &[u8]) {
         self.0.update(bytes);
     }
 
-    /// Returns the SHA-256 digest of all supplied bytes.
     #[must_use]
     pub fn finish(self) -> [u8; 32] {
         self.0.finalize().into()

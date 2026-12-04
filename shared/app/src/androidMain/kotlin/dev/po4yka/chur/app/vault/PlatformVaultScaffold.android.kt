@@ -57,11 +57,6 @@ import dev.chrisbanes.haze.rememberHazeState
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.WidthClass
 
-/**
- * A renderer owned by the unlocked shell, never by the Activity or a singleton.
- * Sources contain only the shared content. Native video surfaces remain secure
- * and outside the capture; they are never copied to make the material work.
- */
 @OptIn(ExperimentalHazeApi::class)
 @Composable
 internal actual fun PlatformVaultScaffold(
@@ -79,8 +74,6 @@ internal actual fun PlatformVaultScaffold(
     val highContrast = rememberHighContrastChrome()
     val effectsEnabled = Build.VERSION.SDK_INT >= 31 && !highContrast
     val source = rememberHazeState()
-    // Exact source semantics keep this retention policy authoritative even on
-    // newer OS versions. The experimental native window-backdrop flag stays off.
     val input = remember(source) {
         HazeInput.Sources(source, retention = HazeSourceRetention.ClearWhenUnavailable)
     }
@@ -119,8 +112,6 @@ internal actual fun PlatformVaultScaffold(
                 floatingActionButton = floatingActionButton,
             ) { padding ->
                 CompositionLocalProvider(LocalVaultBottomInset provides padding.calculateBottomPadding(), LocalWideVaultLayout provides wide) {
-                    // Disposal removes the source layer immediately on route changes.
-                    // The entire source/effect graph leaves composition at vault lock.
                     key(state.destination, state.openAlbum?.id, state.libraryScopeTitle) {
                         Box(Modifier.fillMaxSize().then(if (effectsEnabled) Modifier.hazeSource(source) else Modifier)) {
                             content(
@@ -162,7 +153,6 @@ private fun VaultNavigationRail(state: VaultUiState, actions: VaultActions) {
     }
 }
 
-/** Public Android contrast preferences; no hidden settings or extra permission. */
 @Composable
 private fun rememberHighContrastChrome(): Boolean {
     val context = LocalContext.current

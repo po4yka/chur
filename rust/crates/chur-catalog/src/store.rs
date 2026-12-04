@@ -1,15 +1,3 @@
-//! Reading and writing the catalog entities.
-//!
-//! Every function here is either one statement or one transaction. The
-//! transactions are the atomic boundaries `docs/format/CATALOG_SCHEMA_V1.md`
-//! §17 requires by name, and each one says which boundary it is.
-//!
-//! The policy bounds of §21 are enforced here rather than in the schema. SQLite
-//! can express a per-row constraint but not "at most 1000000 objects", and a
-//! bound checked in the same transaction as the insert cannot be raced by a
-//! second writer, because §8.1 of `docs/interop/FFI_CONTRACT.md` serializes
-//! catalog writes behind one mutex per session.
-
 use chur_core::{Id, Result, bail, ensure, err, limits::catalog as limits};
 use chur_format::{
     constants::{IntegritySummary, ObjectState, StreamKind},
@@ -24,34 +12,18 @@ use crate::model::{
 };
 use crate::schema::bump_generation;
 
-/// Everything one transaction needs to activate a newly imported object.
-///
-/// It is one type rather than eight arguments because §17 makes the object
-/// commit, its envelope, its stream, and its metadata revision a single atomic
-/// boundary: a caller that could pass them separately could also commit them
-/// separately.
 pub struct ObjectActivation {
-    /// The object row.
     pub object: Object,
-    /// The original stream.
     pub stream: Stream,
-    /// The encoded `ObjectKeyEnvelopeV1` that wraps this object's key.
     pub envelope: Vec<u8>,
-    /// The generation of that envelope.
     pub envelope_generation: u64,
-    /// The first metadata revision.
     pub metadata: MetadataRevision,
 }
 
-/// Inserts the collection every object of a single-vault install belongs to.
-///
-/// It is idempotent on the collection identifier, so provisioning may run it
-/// again after an interrupted first run.
 pub fn put_collection(db: &mut CatalogDb, collection: &Collection) -> Result<()> {
     db.transaction(|transaction| put_collection_in(transaction, collection))
 }
 
-/// Writes a collection and its first key envelope in one transaction, §4 and §17.
 pub fn put_collection_with_envelope(
     db: &mut CatalogDb,
     collection: &Collection,
@@ -171,7 +143,6 @@ fn put_collection_in(transaction: &Transaction<'_>, collection: &Collection) -> 
     Ok(())
 }
 
-/// The active key envelope of one collection epoch, §4.
 pub fn active_collection_envelope(
     db: &CatalogDb,
     collection_id: &Id,
@@ -192,10 +163,6 @@ pub fn active_collection_envelope(
         .map_err(|error| map_sqlite(error, "the collection envelope could not be read"))
 }
 
-/// The collection a single-vault install seals every object under, §3.
-///
-/// It returns `None` rather than failing when the vault has none yet, because
-/// a vault created but never imported into is a legitimate state.
 pub fn default_collection(db: &CatalogDb) -> Result<Option<Id>> {
     let bytes: Option<Vec<u8>> = db
         .connection()
@@ -216,7 +183,6 @@ pub fn default_collection(db: &CatalogDb) -> Result<Option<Id>> {
         .transpose()
 }
 
-/// Reads one collection.
 pub fn collection(db: &CatalogDb, collection_id: &Id) -> Result<Collection> {
     db.connection()
         .query_row(
@@ -247,29 +213,11 @@ pub fn collection(db: &CatalogDb, collection_id: &Id) -> Result<Collection> {
         })
 }
 
-/// Commits an imported object, its key envelope, its stream, and its first
-/// metadata revision in one transaction.
-///
-/// This is the "object commit plus envelope/catalog activation" boundary of
-/// §17. Nothing here touches the filesystem: the container is already renamed
-/// into the committed namespace by `docs/format/OBJECT_CONTAINER_V1.md` §14
-/// before this runs, so a crash leaves a container with no row, which §14.1 of
-/// the catalog specification sweeps.
 pub fn activate_object(db: &mut CatalogDb, activation: &ObjectActivation) -> Result<()> {
     check_activation(activation)?;
     db.transaction(|transaction| activate_in(transaction, activation))
 }
 
-/// Activates a re-encrypted copy and retires the object it replaces, in one
-/// transaction.
-///
-/// `docs/adr/0069-re-encrypt-objects-after-revocation.md`: the copy has a fresh
-/// object key and object identifier. It takes the album memberships and tags
-/// of the retired object, its display assets, metadata revisions, import
-/// time, extracted text, and Trash state, and the retired object enters step 1
-/// of the §14.1 deletion in the same commit. A crash therefore leaves either the old object
-/// alone or the new object with a deletion that the unlock sweep rolls
-/// forward, never two listable copies.
 pub fn activate_replacement(
     db: &mut CatalogDb,
     activation: &ObjectActivation,
@@ -353,8 +301,6 @@ pub fn activate_replacement(
                 ],
             )
             .map_err(|error| map_sqlite(error, "the tags could not be copied"))?;
-        // Every metadata revision, the import time, the extracted text, and
-        // the resume position carry over; none is sealed under the object key.
         let new_id = replacement.as_bytes().as_slice();
         let old_id = retired.as_bytes().as_slice();
         for (statement, context) in [
@@ -380,9 +326,6 @@ pub fn activate_replacement(
                 "the extracted text could not be copied",
             ),
             (
-                // A resume position binds the object generation and the
-                // original's revision; the copy is generation 1 with a first
-                // original, and a stale position is not carried.
                 "INSERT INTO playback_positions
                      (object_id, object_generation, source_content_revision,
                       position_ms, duration_ms)
@@ -409,7 +352,6 @@ pub fn activate_replacement(
             )
             .map_err(|error| map_sqlite(error, "the import time could not be kept"))?;
         if state == i64::from(ObjectState::Trashed.value()) {
-            // A trashed object stays in Trash with its own deadline.
             transaction
                 .execute(
                     "INSERT INTO trash_entries (object_id, deleted_ms, expires_ms)
@@ -731,12 +673,6 @@ fn insert_metadata_row(transaction: &Transaction<'_>, revision: &MetadataRevisio
     Ok(())
 }
 
-/// Activates a new metadata revision, §17.
-///
-/// The revision, the object's projection columns, and the search index are
-/// rewritten together, which is what §16.3 means by the duplicated
-/// `capture_time_ms` not being able to drift and what §16.4 means by an index
-/// that never outlives the revision it describes.
 pub fn activate_metadata_revision(db: &mut CatalogDb, revision: &MetadataRevision) -> Result<()> {
     revision.check()?;
     ensure!(
@@ -769,7 +705,6 @@ pub fn activate_metadata_revision(db: &mut CatalogDb, revision: &MetadataRevisio
                 ],
             )
             .map_err(|error| map_sqlite(error, "the object projection could not be rewritten"))?;
-        // §16.3: the duplicated sort key is rewritten in the same transaction.
         transaction
             .execute(
                 "UPDATE album_memberships
@@ -799,7 +734,6 @@ pub fn activate_metadata_revision(db: &mut CatalogDb, revision: &MetadataRevisio
     })
 }
 
-/// Records a derived asset and its stream, §10 and §17.
 pub fn put_derived_asset(db: &mut CatalogDb, asset: &DerivedAsset, stream: &Stream) -> Result<()> {
     asset.check()?;
     stream.check()?;
@@ -814,7 +748,6 @@ pub fn put_derived_asset(db: &mut CatalogDb, asset: &DerivedAsset, stream: &Stre
     })
 }
 
-/// Inserts one derived asset and its stream inside a caller's transaction.
 fn put_derived_asset_in(
     transaction: &Transaction<'_>,
     asset: &DerivedAsset,
@@ -862,7 +795,6 @@ fn put_derived_asset_in(
     }
 }
 
-/// Sets or clears the favourite flag, §9.
 pub fn set_favorite(db: &mut CatalogDb, object_id: &Id, favorite: bool, now_ms: u64) -> Result<()> {
     let added = as_sqlite_integer(now_ms, "the time is out of range")?;
     db.transaction(|transaction| {
@@ -894,7 +826,6 @@ pub fn set_favorite(db: &mut CatalogDb, object_id: &Id, favorite: bool, now_ms: 
     })
 }
 
-/// Changes the favourite state of a selection as one catalog operation.
 pub fn set_favorites(
     db: &mut CatalogDb,
     object_ids: &[Id],
@@ -954,10 +885,6 @@ pub fn set_favorites(
     })
 }
 
-/// Records a verification verdict, §5.1 and §13.
-///
-/// Proven corruption is a lifecycle change rather than a verdict, so it is
-/// [`mark_corrupt`] and not a value this function accepts.
 pub fn set_integrity_summary(
     db: &mut CatalogDb,
     object_id: &Id,
@@ -985,9 +912,6 @@ pub fn set_integrity_summary(
     })
 }
 
-/// Moves an object to the terminal `CORRUPT` lifecycle state, §5.1.
-///
-/// The transition is one-way and this is the only function that performs it.
 pub fn mark_corrupt(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     db.transaction(|transaction| {
         let changed = transaction
@@ -1007,12 +931,6 @@ pub fn mark_corrupt(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
     })
 }
 
-/// Whether the catalog already holds the object row.
-///
-/// §14.4 reconciliation reads this before it treats an open journal record as
-/// dead: a process that died between the activation and the journal close
-/// left a finished import behind, and abandoning that record would destroy
-/// the container of an object the catalog has already activated.
 pub fn object_present(db: &CatalogDb, object_id: &Id) -> Result<bool> {
     let present: Option<i64> = db
         .connection()
@@ -1026,7 +944,6 @@ pub fn object_present(db: &CatalogDb, object_id: &Id) -> Result<bool> {
     Ok(present.is_some())
 }
 
-/// Whether an import identity is committed, permanently deleted, or reserved by a live import.
 pub fn object_id_reserved(db: &CatalogDb, object_id: &Id) -> Result<bool> {
     db.connection()
         .query_row(
@@ -1039,8 +956,6 @@ pub fn object_id_reserved(db: &CatalogDb, object_id: &Id) -> Result<bool> {
         .map_err(|error| map_sqlite(error, "the import identity could not be checked"))
 }
 
-/// Lists original objects for verification, including quarantined and known corrupt rows.
-/// Trashed and deleted objects are outside the active-library integrity scan.
 pub fn integrity_scan_targets(db: &CatalogDb) -> Result<Vec<Id>> {
     let mut statement = db
         .connection()
@@ -1059,7 +974,6 @@ pub fn integrity_scan_targets(db: &CatalogDb) -> Result<Vec<Id>> {
     .collect()
 }
 
-/// Reads one object row.
 pub fn object(db: &CatalogDb, object_id: &Id) -> Result<Object> {
     db.connection()
         .query_row(
@@ -1074,7 +988,6 @@ pub fn object(db: &CatalogDb, object_id: &Id) -> Result<Object> {
         .map_err(|error| map_sqlite(error, "the object could not be read"))?
 }
 
-/// Reads the streams of one object, in kind order.
 pub fn streams(db: &CatalogDb, object_id: &Id) -> Result<Vec<Stream>> {
     let connection = db.connection();
     let mut statement = connection
@@ -1097,26 +1010,11 @@ pub fn streams(db: &CatalogDb, object_id: &Id) -> Result<Vec<Stream>> {
     Ok(streams)
 }
 
-/// Visits every stream of the vault in the total order of
-/// `docs/format/BACKUP_FORMAT_V1.md` §7.1.
-///
-/// The order is ascending `object_id`, then ascending `stream_id`, then
-/// ascending `stream_revision`. Those three keys are unique together, so the
-/// order is total and two conforming writers that back up the same content emit
-/// the same sequence.
-///
-/// It visits rather than collects. A vault holds up to a million objects under
-/// `docs/format/CATALOG_SCHEMA_V1.md` §21, and a vector of that many stream rows
-/// is hundreds of megabytes: a backup that materialized its own inventory would
-/// scale memory with the vault, which is what
-/// `docs/assurance/PERFORMANCE_BUDGETS.md` §4 forbids.
 pub fn for_each_stream_ordered(
     db: &CatalogDb,
     mut visit: impl FnMut(&Id, &Stream) -> Result<()>,
 ) -> Result<()> {
     let connection = db.connection();
-    // The stream columns keep the order `row::stream` reads, and `object_id`
-    // follows them, so one mapper serves this walk and the per-object query.
     let mut statement = connection
         .prepare(
             "SELECT stream_id, stream_kind, stream_revision, source_content_revision,
@@ -1144,7 +1042,6 @@ pub fn for_each_stream_ordered(
     Ok(())
 }
 
-/// Reads the active key envelope of one object, §7.
 pub fn active_envelope(db: &CatalogDb, object_id: &Id) -> Result<Vec<u8>> {
     db.connection()
         .query_row(
@@ -1160,7 +1057,6 @@ pub fn active_envelope(db: &CatalogDb, object_id: &Id) -> Result<Vec<u8>> {
         .map_err(|error| map_sqlite(error, "the object key envelope could not be read"))
 }
 
-/// Reads the active metadata revision of one object, §8.
 pub fn active_metadata(db: &CatalogDb, object_id: &Id) -> Result<MetadataRevision> {
     db.connection()
         .query_row(
@@ -1173,7 +1069,6 @@ pub fn active_metadata(db: &CatalogDb, object_id: &Id) -> Result<MetadataRevisio
         .map_err(|error| map_sqlite(error, "the metadata revision could not be read"))?
 }
 
-/// Creates an album, §9.
 pub fn put_album(db: &mut CatalogDb, album: &Album) -> Result<()> {
     crate::own_sync::mark_albums_dirty(db);
     db.transaction(|transaction| put_album_in(transaction, album))
@@ -1217,20 +1112,14 @@ pub(crate) fn put_album_in(transaction: &Transaction<'_>, album: &Album) -> Resu
     bump_generation(transaction)
 }
 
-/// One logical album with its user-controlled place in the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumListing {
-    /// Stable logical album.
     pub album: Album,
-    /// Number of live media objects directly in this album.
     pub member_count: u64,
-    /// Parent, absent at the root.
     pub parent_id: Option<Id>,
-    /// Order among siblings.
     pub position: u64,
 }
 
-/// The name of one existing album, without enumerating the entire library.
 pub fn album_name(db: &CatalogDb, album_id: &Id) -> Result<Option<String>> {
     db.connection()
         .query_row(
@@ -1242,7 +1131,6 @@ pub fn album_name(db: &CatalogDb, album_id: &Id) -> Result<Option<String>> {
         .map_err(|error| map_sqlite(error, "the album name could not be read"))
 }
 
-/// Every album, with its membership count and tree position, §9.
 pub fn albums(db: &CatalogDb) -> Result<Vec<AlbumListing>> {
     let connection = db.connection();
     let mut statement = connection
@@ -1290,7 +1178,6 @@ pub fn albums(db: &CatalogDb) -> Result<Vec<AlbumListing>> {
     Ok(albums)
 }
 
-/// Every tag in name order, for the private picker.
 pub fn tags(db: &CatalogDb) -> Result<Vec<Tag>> {
     let connection = db.connection();
     let mut statement = connection
@@ -1318,7 +1205,6 @@ pub fn tags(db: &CatalogDb) -> Result<Vec<Tag>> {
     Ok(tags)
 }
 
-/// The tags on one object, in name order, §9.
 pub fn object_tags(db: &CatalogDb, object_id: &Id) -> Result<Vec<Tag>> {
     let connection = db.connection();
     let mut statement = connection
@@ -1375,7 +1261,6 @@ pub(crate) fn clear_pending_album_add(
     Ok(())
 }
 
-/// Adds or removes an album membership, §9.
 pub fn set_album_membership(
     db: &mut CatalogDb,
     album_id: &Id,
@@ -1469,14 +1354,6 @@ pub(crate) fn set_album_membership_in(
     bump_generation(transaction)
 }
 
-/// Removes a selection from one album in one catalog transaction.
-/// The objects and their other album memberships stay in the catalog.
-///
-/// # Errors
-///
-/// Returns `InvalidInput` for an empty, repeated, or oversized selection,
-/// `NotFound` for an absent album, or `Conflict` for a stale membership.
-/// Database failures roll back the complete selection.
 pub fn remove_album_members(db: &mut CatalogDb, album_id: &Id, object_ids: &[Id]) -> Result<()> {
     crate::own_sync::mark_albums_dirty(db);
     db.transaction(|transaction| remove_album_members_in(transaction, album_id, object_ids))
@@ -1533,16 +1410,11 @@ pub(crate) fn remove_album_members_in(
     bump_generation(transaction)
 }
 
-/// Destination for one atomic selection placement.
 pub enum AlbumDestination<'a> {
-    /// Use an existing album.
     Existing(&'a Id),
-    /// Create a new album under the optional parent before placing the objects.
     New(&'a Album, Option<&'a Id>),
 }
 
-/// Adds a selection to an album, or moves it from one album, in one catalog transaction.
-/// Creating the destination is part of the same transaction.
 pub fn place_album_members(
     db: &mut CatalogDb,
     destination: AlbumDestination<'_>,
@@ -1739,7 +1611,6 @@ pub(crate) fn place_album_members_in(
     Ok(target)
 }
 
-/// Changes only an album's label; its identifier, descendants, and members stay put.
 pub fn rename_album(db: &mut CatalogDb, album_id: &Id, name: &str) -> Result<()> {
     crate::own_sync::mark_albums_dirty(db);
     db.transaction(|transaction| rename_album_in(transaction, album_id, name))
@@ -1767,7 +1638,6 @@ pub(crate) fn rename_album_in(
     bump_generation(transaction)
 }
 
-/// Deletes a subtree of logical albums, retaining every media object.
 pub fn delete_album(db: &mut CatalogDb, album_id: &Id) -> Result<()> {
     db.transaction(|transaction| {
         let present = count_with(
@@ -1792,8 +1662,6 @@ pub fn delete_album(db: &mut CatalogDb, album_id: &Id) -> Result<()> {
     })
 }
 
-/// Moves an album to a parent and a place before one of that parent's children.
-/// A missing `before` appends it. Cycles and cross-parent targets are refused.
 pub fn move_album(
     db: &mut CatalogDb,
     album_id: &Id,
@@ -1893,7 +1761,6 @@ pub fn move_album(
     })
 }
 
-/// Reorders a member inside one album without changing its membership.
 pub fn move_album_member(
     db: &mut CatalogDb,
     album_id: &Id,
@@ -1951,7 +1818,6 @@ pub fn move_album_member(
     })
 }
 
-/// Creates a tag, §9.
 pub fn put_tag(db: &mut CatalogDb, tag: &Tag) -> Result<()> {
     tag.check()?;
     let created = as_sqlite_integer(tag.created_ms, "the time is out of range")?;
@@ -1982,7 +1848,6 @@ pub fn put_tag(db: &mut CatalogDb, tag: &Tag) -> Result<()> {
     })
 }
 
-/// Renames a tag and refreshes every affected search projection atomically.
 pub fn rename_tag(db: &mut CatalogDb, tag_id: &Id, name: &str) -> Result<()> {
     Tag {
         tag_id: *tag_id,
@@ -2006,7 +1871,6 @@ pub fn rename_tag(db: &mut CatalogDb, tag_id: &Id, name: &str) -> Result<()> {
     })
 }
 
-/// Deletes a tag, removes its memberships, and refreshes search in one transaction.
 pub fn delete_tag(db: &mut CatalogDb, tag_id: &Id) -> Result<()> {
     db.transaction(|transaction| {
         let ids = tag_member_ids(transaction, tag_id)?;
@@ -2046,7 +1910,6 @@ fn tag_member_ids(transaction: &Transaction<'_>, tag_id: &Id) -> Result<Vec<Id>>
     .collect()
 }
 
-/// Uses an existing tag or creates one together with its selected memberships.
 pub fn apply_tag_selection(
     db: &mut CatalogDb,
     tag_id: Option<&Id>,
@@ -2159,10 +2022,6 @@ pub fn apply_tag_selection(
     })
 }
 
-/// Adds or removes a tag on one object, §9.
-///
-/// The search index is rewritten in the same transaction, which is the second
-/// half of the §16.4 rule that an index never outlives the row it describes.
 pub fn set_object_tag(db: &mut CatalogDb, tag_id: &Id, object_id: &Id, tagged: bool) -> Result<()> {
     let object_id = *object_id;
     db.transaction(|transaction| {
@@ -2205,17 +2064,9 @@ pub fn set_object_tag(db: &mut CatalogDb, tag_id: &Id, object_id: &Id, tagged: b
     })
 }
 
-/// Rewrites one object's row in the FTS5 index, §16.4.
-///
-/// The index is external-content, so the catalog writes it explicitly. The
-/// delete-then-insert pair is how FTS5 replaces a row of such a table: an
-/// `INSERT` with the `delete` command supplies the old column values, and
-/// storing them would duplicate the source of truth, so the row is deleted by
-/// its identifier through the `delete-all`-free path of a rowid delete.
 pub(crate) fn reindex_search(transaction: &Transaction<'_>, object_id: &Id) -> Result<()> {
     let rowid = search_rowid(transaction, object_id)?;
     let Some(rowid) = rowid else {
-        // The object row is gone, so nothing describes it any more.
         transaction
             .execute(
                 "DELETE FROM object_search WHERE rowid = ?1",
@@ -2245,7 +2096,6 @@ pub(crate) fn reindex_search(transaction: &Transaction<'_>, object_id: &Id) -> R
     Ok(())
 }
 
-/// The FTS5 rowid of one object, or `None` when the object row is gone.
 fn search_rowid(transaction: &Transaction<'_>, object_id: &Id) -> Result<Option<i64>> {
     let present: i64 = transaction
         .query_row(
@@ -2257,16 +2107,6 @@ fn search_rowid(transaction: &Transaction<'_>, object_id: &Id) -> Result<Option<
     Ok((present == 1).then(|| row_key(object_id)))
 }
 
-/// The stable FTS5 rowid of an object.
-///
-/// FTS5 keys on an `INTEGER` rowid, and an object is keyed on 16 opaque bytes,
-/// so a mapping is unavoidable. The first eight bytes of the identifier are
-/// used, big-endian, with the sign bit cleared so the value is positive. The
-/// identifier is CSPRNG output, so a collision needs about 2^31 objects in one
-/// vault by the birthday bound and the vault holds at most 10^6 under §21. The
-/// `objects.search_key` column carries the same value under a `UNIQUE`
-/// constraint, so the case the bound makes improbable is still refused rather
-/// than served as a wrong page.
 pub(crate) fn row_key(object_id: &Id) -> i64 {
     let bytes = object_id.as_bytes();
     let mut head = [0u8; 8];
@@ -2510,8 +2350,6 @@ mod tests {
             revision: 1,
         };
         put_album(&mut fixture.db, &album).expect("album");
-        // Populate the real SQLCipher schema in one transaction. Foreign key
-        // checks stay enabled; the calls under test enforce the production bound.
         fixture
             .db
             .transaction(|tx| {
@@ -3007,8 +2845,6 @@ mod tests {
     fn an_activation_rolls_back_whole_when_one_row_fails() {
         let mut fixture = fixture();
         let mut activation = activation(&fixture, 1, "a.jpg");
-        // A collection the vault does not hold fails the foreign key, which is
-        // the last statement of the transaction to run.
         activation.object.collection_id = random::id().expect("id");
         assert!(activate_object(&mut fixture.db, &activation).is_err());
         assert_eq!(
@@ -3138,9 +2974,6 @@ mod tests {
         );
     }
 
-    /// A stored all-zero `object_id` is a malformed row, which `row` reports as
-    /// `CATALOG_CORRUPT`. `Id::new` alone would report `INVALID_INPUT`, the
-    /// status of a bad caller argument, to a backup that passed no argument.
     #[test]
     fn a_reserved_object_id_in_the_stream_walk_is_catalog_corrupt() {
         let Fixture { db, .. } = fixture();

@@ -9,7 +9,6 @@ enum class PetAction { GREET, TREAT, TOY, SLEEP, OFFER_HAND }
 
 enum class PetDisposition(val treatDurationMs: Int) { CALM(650), DROWSY(1250), PLAYFUL(480) }
 
-/** Session-only public artwork. No clock, score, identity, or persistent progression. */
 data class PetState(
     val interaction: SpiritInteraction = SpiritInteraction(),
     val activity: PetActivity = PetActivity.REST,
@@ -56,7 +55,6 @@ data class PetState(
             interaction = interaction.copy(render = render.copy(lookX = 0f, lookY = 0f, clip = "release_settle", clipSerial = render.clipSerial + 1)))
     }
 
-    /** A sleepy reach is toward the arriving treat. A playful catch rises to meet it. */
     fun treatY(progress: Float, size: Float): Float {
         if (activity != PetActivity.TREAT) return interaction.y
         val p = progress.coerceIn(0f, 1f)
@@ -77,7 +75,6 @@ data class PetState(
         }
     }
 
-    /** Toy centre on the far side of the scene, so the pet visibly travels to it. */
     fun toyOffer(size: Float): Pair<Float, Float> {
         val destination = moveToFarEdge().interaction
         return Pair(destination.x + size / 2, destination.y + size / 2)
@@ -93,7 +90,6 @@ data class PetState(
         )))
     }
 
-    /** A damped spring retains momentum when the light changes direction. Speed is in pet widths per second. */
     fun follow(x: Float, y: Float, seconds: Float, size: Float): PetState {
         if (activity != PetActivity.TOY || !x.isFinite() || !y.isFinite() ||
             !seconds.isFinite() || seconds <= 0f || !size.isFinite() || size <= 0f) return this

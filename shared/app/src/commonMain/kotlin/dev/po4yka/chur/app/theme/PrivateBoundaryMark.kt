@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** A quiet echo of the launcher cord on private surfaces only. */
 @Composable
 fun PrivateBoundaryMark(size: Dp, media: Boolean = false, modifier: Modifier = Modifier) {
     val colors = LocalChurColors.current

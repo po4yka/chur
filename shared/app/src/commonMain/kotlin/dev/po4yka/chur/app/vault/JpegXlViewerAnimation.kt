@@ -15,10 +15,8 @@ import dev.po4yka.chur.ffi.JpegXlFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-/** Copies the frame's straight-alpha sRGB pixels before the native frame is cleared. */
 internal expect fun jpegXlFrameBitmap(frame: JpegXlFrame): ImageBitmap?
 
-/** Owns one bounded decoder; the UI thread serializes frame decode and disposal. */
 internal fun openJpegXlViewerAnimation(original: ChurBuffer): ViewerAnimationDecoder? {
     val decoder = try { JpegXlDecoder.open(original) } catch (_: Exception) { return null }
     try {
@@ -59,7 +57,6 @@ internal class JpegXlViewerAnimation(private var decoder: JpegXlDecoder?) : View
         } finally { frame.close() }
     }
 
-    /** The same transition drives playback and native lifecycle tests. */
     internal fun advanceFrame(): Boolean {
         val active = decoder ?: return false
         if (finished) return false
@@ -94,7 +91,6 @@ internal class JpegXlViewerAnimation(private var decoder: JpegXlDecoder?) : View
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // A failed animation retains its last valid frame and the original.
                 finished = true
             }
         }

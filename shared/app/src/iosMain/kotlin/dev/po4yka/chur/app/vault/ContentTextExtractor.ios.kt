@@ -23,16 +23,11 @@ import platform.Vision.*
 import platform.posix.memcpy
 import platform.posix.memcmp
 
-/** Observes the real native request; it cannot supply results or replace Vision execution. */
 internal interface IosVisionObserver {
     fun progress(fraction: Double)
     fun finished(errorCode: Long?)
 }
 
-/**
- * Vision receives cancellation while its synchronous request drains before image release.
- * Core Graphics decode and page rendering have no cancellation API and drain before release.
- */
 class IosContentTextExtractor internal constructor(private val observer: IosVisionObserver?) : ContentTextExtractor {
     constructor() : this(null)
     override suspend fun extract(
@@ -135,8 +130,6 @@ class IosContentTextExtractor internal constructor(private val observer: IosVisi
             val coroutine = currentCoroutineContext()
             coroutine.ensureActive()
             if (cancelled()) throw CancellationException("Content extraction ended")
-            // Rendering produces RGBA8888. Compare visible rows without stride padding;
-            // every nonwhite pixel continues through Vision, including faint text.
             val visibleRowBytes = bitmap.width * 4
             val whiteRow = ByteArray(visibleRowBytes) { 0xff.toByte() }
             var opaqueWhite = true
@@ -164,8 +157,6 @@ class IosContentTextExtractor internal constructor(private val observer: IosVisi
             try {
                 if (context == null) throw ContentExtractionException(ContentExtractionFailure.UNAVAILABLE)
                 val image = CGBitmapContextCreateImage(context) ?: throw ContentExtractionException(ContentExtractionFailure.UNAVAILABLE)
-                // The viewer raster is in Skia's top-left coordinates. Tell Vision about
-                // its vertical mirror instead of changing the shared preview pixels.
                 try { return recognize(image, kCGImagePropertyOrientationDownMirrored, cancelled) } finally { CGImageRelease(image) }
             } finally { if (context != null) CGContextRelease(context) }
         } finally { pixels.close() }
@@ -185,12 +176,9 @@ class IosContentTextExtractor internal constructor(private val observer: IosVisi
         val languages = listOf("en-US", "ru-RU").filter { it in supported }
         if (languages.isEmpty()) throw ContentExtractionException(ContentExtractionFailure.UNAVAILABLE)
         request.recognitionLanguages = languages
-        // Vision may deliver progress on another queue. No Kotlin exception may cross this callback.
         request.progressHandler = { _, fraction, _ ->
             if (runCatching { observer?.progress(fraction); cancelled() }.getOrDefault(true)) request.cancel()
         }
-        // A child starts its cancellation wait before performRequests enters native code.
-        // Job cancellation resumes it even while this worker is inside synchronous Vision.
         val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
             try { awaitCancellation() } finally { request.cancel() }
         }
@@ -206,7 +194,6 @@ class IosContentTextExtractor internal constructor(private val observer: IosVisi
                 }
             }
         } finally {
-            // Keep the request and image alive until both native execution and cancellation drain.
             cancellation.cancel()
             withContext(NonCancellable) { cancellation.join() }
             request.progressHandler = null

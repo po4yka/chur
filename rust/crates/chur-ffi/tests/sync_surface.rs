@@ -1,5 +1,3 @@
-//! Locked staging and unlocked processing through the real C ABI.
-
 #![allow(clippy::expect_used)]
 #![expect(unsafe_code, reason = "the test drives the C ABI pointer contract")]
 
@@ -136,8 +134,6 @@ fn locked_stage_is_validated_and_removed_after_unlock() {
     std::fs::remove_dir_all(path).expect("cleanup");
 }
 
-/// `ROLLBACK_PROTECTION.md` §4 through §6.24: the fork state outlives the pass
-/// that found it and a restart, and acknowledging it leaves the chain frozen.
 #[test]
 fn a_fork_state_survives_a_restart_and_acknowledging_it_keeps_the_chain_frozen() {
     let path = std::env::temp_dir().join(format!(
@@ -169,8 +165,6 @@ fn a_fork_state_survives_a_restart_and_acknowledging_it_keeps_the_chain_frozen()
         &enrollment,
     )
     .expect("provision sync");
-    // A second signed record at the sequence the device already used, in a
-    // collection this vault holds the key of, as the chur-catalog fork case.
     let collection_id = chur_crypto::random::id().expect("collection id");
     let collection_key = chur_crypto::Key::new([31; 32]);
     let envelope = chur_format::envelope::CollectionKeyEnvelope::seal(
@@ -287,13 +281,10 @@ fn a_fork_state_survives_a_restart_and_acknowledging_it_keeps_the_chain_frozen()
     assert_eq!(state(session), (1, 0));
     close((runtime, session));
 
-    // The pass reported the fork once; after a restart the state still says so.
     let (runtime, session) = open();
     assert_eq!(state(session), (1, 0));
     assert_eq!(chur_sync_fork_acknowledge(session), 0);
     assert_eq!(state(session), (0, 1));
-    // The record the chain already accepted is a duplicate on a live chain;
-    // on a frozen one it is refused as the fork it belongs to.
     assert_eq!(pass(runtime, session, &accepted.encode()), fork_status);
     assert_eq!(state(session), (0, 1));
     close((runtime, session));

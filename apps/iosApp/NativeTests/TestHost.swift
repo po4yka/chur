@@ -1,6 +1,5 @@
 import UIKit
 
-/// Dedicated simulator identity for PhotoKit tests; no vault or user content.
 @main
 final class LivePhotoTestHost: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {

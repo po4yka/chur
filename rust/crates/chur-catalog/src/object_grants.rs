@@ -1,5 +1,3 @@
-//! Disposable object-key requests and mutable local key custody.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::{Key, Nonce, random};
 use chur_format::envelope::ObjectKeyEnvelope;
@@ -17,8 +15,6 @@ use crate::{
     sync_membership,
 };
 
-/// Requests the key of an authenticated pending object. A deleted object can
-/// never cause another request, even when its server replays the creation log.
 pub fn request(
     db: &mut CatalogDb,
     root: &Key,
@@ -83,9 +79,6 @@ pub fn request(
             Err(error) if error.status() == ChurStatus::NotFound => {}
             Err(error) => return Err(error),
         }
-        // A restored backup can retain an unaccepted request addressed to the
-        // former device. After approved pairing, only a fresh request signed
-        // by the new ordinary identity may be sent. Keep ready envelopes.
         db.transaction(|tx| {
             tx.execute(
                 "DELETE FROM object_key_requests WHERE object_id = ?1 AND collection_id = ?2",
@@ -131,8 +124,6 @@ pub fn request(
     Ok(prekey)
 }
 
-/// Delivers a key only for the exact active object requested by an authorized
-/// recipient. Public grants can be retained without retaining a decryption key.
 pub fn issue(
     db: &mut CatalogDb,
     root: &Key,
@@ -225,8 +216,6 @@ pub fn issue(
         {
             return Ok(grant);
         }
-        // An authorized sibling reissues a public response whose old signer
-        // was revoked or rotated. The recipient's disposable request survives.
     }
     let envelope = ObjectKeyEnvelope::decode(&store::active_envelope(db, prekey.object_id())?)?;
     let collection_key = sync_keys::collection_key(
@@ -254,8 +243,6 @@ pub fn issue(
             [prekey.prekey_id().as_bytes().as_slice()],
         )
         .map_err(|error| map_sqlite(error, "stale public object grant could not be retired"))?;
-        // This is a public response cache, not key custody or chain state.
-        // Eviction is safe because a retry can issue another equivalent grant.
         tx.execute(
             "DELETE FROM issued_object_key_grants WHERE rowid IN (
             SELECT rowid FROM issued_object_key_grants ORDER BY rowid
@@ -278,8 +265,6 @@ pub fn issue(
     Ok(grant)
 }
 
-/// Accepts a grant once, stores a local envelope, and destroys its disposable
-/// private key before success. A restart or duplicate grant does not need it.
 pub fn accept(
     db: &mut CatalogDb,
     root: &Key,
@@ -425,8 +410,6 @@ pub fn accept(
             AuthenticationFailed,
             "object has a different pending request"
         );
-        // The signature and accepted commit were checked above. A response
-        // reissued after public-cache eviction can have a new HPKE nonce.
         return db.checkpoint();
     }
     let (record, private): (Vec<u8>, Vec<u8>) = db.connection().query_row(
@@ -493,7 +476,6 @@ pub fn accept(
     db.checkpoint()
 }
 
-/// Reads the local key custody row required by container activation.
 pub fn pending_envelope(
     db: &CatalogDb,
     collection_id: &Id,
@@ -520,7 +502,6 @@ pub fn pending_envelope(
     Ok(envelope)
 }
 
-/// Removes temporary local key custody after atomic object activation.
 pub fn remove_pending(tx: &Transaction<'_>, collection_id: &Id, object_id: &Id) -> Result<()> {
     tx.execute(
         "DELETE FROM pending_object_keys WHERE object_id = ?1 AND collection_id = ?2",
@@ -533,7 +514,6 @@ pub fn remove_pending(tx: &Transaction<'_>, collection_id: &Id, object_id: &Id) 
     Ok(())
 }
 
-/// Returns a stable not-found verdict for locally erased objects.
 pub(crate) fn ensure_not_deleted(db: &CatalogDb, collection_id: &Id, object_id: &Id) -> Result<()> {
     let deleted: i64 = db
         .connection()
@@ -652,7 +632,6 @@ mod tests {
             true,
         )
         .expect("authorized share");
-        // A Contribute member whose modified client signs records recipients must skip.
         let member_vault = id(43);
         let member_root = Key::new([41; 32]);
         let mut member_db = CatalogDb::open(
@@ -775,12 +754,8 @@ mod tests {
             }
             objects.push((object, content));
         }
-        // The rejected record stalls its device chain, so only a variant without later records from that device injects it.
         let rejected_id = random::id().expect("operation id");
         if !check_scope {
-            // A modified client signs a second creation for an existing object.
-            // Recipients must skip it, not fail the page. This test signs it
-            // with the source device; the foreign-issuer cases are unit tests in sharing_log.
             source
                 .transaction(|transaction| {
                     transaction
@@ -816,9 +791,6 @@ mod tests {
                 .expect("signed repeated creation"),
             );
         }
-        // The member signs a purge, which only the source may author, a payload for another
-        // collection, and a payload version this build cannot read. All reach `receive` after the
-        // source records and must not fail the page, whatever status each failure carries.
         let member_ids = [
             random::id().expect("operation id"),
             random::id().expect("operation id"),
@@ -895,8 +867,6 @@ mod tests {
             assert_eq!(stored, 0);
         }
         if member_share.is_some() {
-            // A record sealed for a key this device does not hold yet is not the issuer's fault,
-            // so it fails the page for the source and for a member alike.
             let payload = OperationPayload::new(
                 collection,
                 1,
@@ -1021,9 +991,6 @@ mod tests {
             "only accepted replies consume their own private keys"
         );
         if check_scope {
-            // Both collections have real source-signed membership, metadata grants,
-            // and causally valid content logs. The adversarial source controls the
-            // object IDs of its own collection, not custody in another collection.
             let foreign = id(90);
             let foreign_key = Key::new([91; 32]);
             let envelope = CollectionKeyEnvelope::seal(
@@ -1112,8 +1079,6 @@ mod tests {
                     );
                 }
             }
-            // A second valid foreign create/commit copies a victim's public
-            // container binding. It must not reuse or rotate the victim request.
             {
                 let index = 2;
                 let (object, content) = &objects[index];

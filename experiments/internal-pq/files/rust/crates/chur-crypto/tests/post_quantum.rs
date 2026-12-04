@@ -1,4 +1,3 @@
-//! Interoperability with Go's independent HPKE and ML-DSA providers.
 #![allow(clippy::expect_used)]
 use chur_crypto::Key;
 use chur_crypto::post_quantum::{IdentitySigner, open_key, recipient_public, seal_key, verify};

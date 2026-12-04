@@ -16,7 +16,6 @@ import dev.po4yka.chur.app.peerCopy
 import dev.po4yka.chur.sync.PeerSyncPhase
 import dev.po4yka.chur.sync.PeerSyncStatus
 
-/** One foreground connection. Invitations are secrets and are never saved or copied automatically. */
 @Composable
 internal fun PeerConnectionCard(
     state: PeerSyncStatus,

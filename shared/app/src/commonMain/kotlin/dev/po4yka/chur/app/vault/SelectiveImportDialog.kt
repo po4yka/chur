@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.utf8Size
 
-/** Import adds copies to the open vault; it does not replace that vault. */
 @Composable
 fun SelectiveImportDialog(
     enabled: Boolean = true,

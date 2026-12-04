@@ -257,13 +257,9 @@ class ContentIndexControllerTest {
         val fatal = DecoderCleanupException("private child diagnostics")
         val cancellation = CancellationException("private cancellation details").apply { addSuppressed(fatal) }
         var attempts = 0
-        // The real withContext boundary in the controller also exercises JVM
-        // stack-trace recovery, which can wrap this cancellation as its cause.
         val controller = ContentIndexController(access.state, access,
             Engine { _, _, _, _, _ ->
                 attempts++
-                // Android retains cancellation and attaches its unconfirmed
-                // shutdown as a direct suppressed failure at the boundary.
                 if (attempts == 1) throw cancellation else throw fatal
             }, this, {}, StandardTestDispatcher(testScheduler))
         controller.start(); advanceUntilIdle()
@@ -335,7 +331,6 @@ class ContentIndexControllerTest {
             action(source, contentType, mediaClass, cancelRequested, onPage)
     }
 
-    /** Models a worker paused after it reads a generation while Main resets the run. */
     private class InterleavingState(private val backing: StateFlow<VaultState>) : StateFlow<VaultState> by backing {
         var afterSnapshot: (() -> Unit)? = null
         override val value: VaultState
@@ -368,7 +363,6 @@ class ContentIndexControllerTest {
                 { (state.value as? VaultState.Unlocked)?.generation == generation })) { closed++ }
         }
         override suspend fun put(generation: Long, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) {
-            // The native commit is synchronous: cancellation cannot interrupt it.
             withContext(NonCancellable) {
                 beforePut()
                 check(!refuseWrites)

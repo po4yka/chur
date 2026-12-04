@@ -1,17 +1,3 @@
-//! The corruption harness.
-//!
-//! `docs/CRYPTOGRAPHY.md` §66 and `docs/format/OBJECT_CONTAINER_V1.md` §17 ask
-//! for a systematic adversarial matrix rather than a handful of cases. This
-//! harness walks every byte of every frozen record and asserts two properties:
-//!
-//! - no single-byte change is ever accepted silently;
-//! - every rejection carries a classified status, so a caller can tell an
-//!   unsupported artifact from a damaged one from a wrong credential.
-//!
-//! It is separate from the unit tests because it is exhaustive and slow, and
-//! because a reader of `docs/assurance/` should find one file that answers
-//! "what happens when the bytes are wrong".
-
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use std::collections::BTreeMap;
@@ -65,10 +51,6 @@ fn container(plaintext: &[u8]) -> Vec<u8> {
     encode_container(&key(0x77), manifest, nonce(0x36), plaintext, nonce(0x37), 1).unwrap()
 }
 
-/// Applies every single-byte change to every byte and records what happened.
-///
-/// `open` returns `Ok` only when the damaged bytes were accepted, which the
-/// harness then treats as a failure of the record under test.
 fn sweep<F>(name: &str, bytes: &[u8], mut open: F) -> BTreeMap<ChurStatus, usize>
 where
     F: FnMut(&[u8]) -> Result<()>,
@@ -113,9 +95,6 @@ fn every_bit_of_a_small_container_is_caught() {
         let reader = ContainerReader::open(damaged, &key(0x77), &identity())?;
         reader.verify_complete().map(|_| ())
     });
-    // Structure, version, and authentication failures must all appear: a sweep
-    // that only ever reported one of them would mean the classification is not
-    // reachable rather than that the record is safe.
     assert!(classified.contains_key(&ChurStatus::ObjectCorrupt));
     assert!(
         classified.contains_key(&ChurStatus::UnsupportedVersion)
@@ -125,9 +104,6 @@ fn every_bit_of_a_small_container_is_caught() {
 
 #[test]
 fn every_bit_of_a_structural_container_scan_is_caught_without_a_key() {
-    // The scan runs with no key at all, so a change it accepts must be one the
-    // AEAD later catches. Here the assertion is narrower: the scan must never
-    // panic and must classify whatever it rejects.
     let bytes = container(&(0..64u8).collect::<Vec<_>>());
     let mut classified: BTreeMap<ChurStatus, usize> = BTreeMap::new();
     for index in 0..bytes.len() {
@@ -203,9 +179,6 @@ fn every_bit_of_a_vault_descriptor_is_caught() {
     let classified = sweep("vault descriptor", &bytes, |damaged| {
         VaultDescriptor::authenticate(damaged, Some(&key(0x5a))).map(|_| ())
     });
-    // A damaged descriptor and a wrong credential must be indistinguishable
-    // externally, so most of the sweep lands on AUTHENTICATION_FAILED and the
-    // rest on a parser code that fires before any credential is used.
     assert!(classified.contains_key(&ChurStatus::AuthenticationFailed));
     assert!(classified.contains_key(&ChurStatus::VaultCorrupt));
 }
@@ -224,10 +197,6 @@ fn every_bit_of_a_password_and_a_recovery_slot_is_caught() {
     )
     .unwrap()
     .encode();
-    // Argon2 at the frozen floor costs about 70 ms, so a full 8-bit sweep of a
-    // 108-byte body would run for a minute. The password body is swept
-    // structurally: every damaged body must fail to decode or fail to open, and
-    // the decode half is what the sweep here proves.
     let mut rejected = 0usize;
     for index in 0..body.len() {
         let mut damaged = body.clone();

@@ -2,7 +2,6 @@ package dev.po4yka.chur.ffi
 
 enum class PrivateNoteFormat { PLAIN_TEXT, MARKDOWN }
 
-/** Private plaintext exists only in the unlocked session. Never log or save these records. */
 data class PrivateNote(
     val noteId: ByteArray,
     val revision: Long,
@@ -41,7 +40,6 @@ data class PrivateNotePage(val notes: List<PrivateNoteSummary>, val nextCursor: 
     override fun toString(): String = "PrivateNotePage(<redacted>)"
 }
 
-/** Catalog metadata; like note text it belongs only to the unlocked session. */
 data class PrivateNoteOrganization(val folder: String = "", val tags: List<String> = emptyList()) {
     override fun toString(): String = "PrivateNoteOrganization(<redacted>)"
 }
@@ -68,7 +66,6 @@ internal class PrivateNoteWriter(size: Int) {
     fun count(value: Int) { for (shift in 24 downTo 0 step 8) byte(value ushr shift) }
     fun sized(value: ByteArray) { for (shift in 24 downTo 0 step 8) byte(value.size ushr shift); raw(value) }
 }
-/** Unsaved text from the current vault's encrypted recovery record. */
 class PrivateNoteDraft(
     val noteId: ByteArray?,
     val revision: Long,
@@ -129,12 +126,10 @@ internal fun PrivateNoteReader.attachments(): List<PrivateNoteAttachment> {
     }
 }
 
-/** Metadata for a note-owned encrypted file. Never persist outside the unlocked session. */
 data class PrivateNoteAttachment(val attachmentId: ByteArray, val name: String, val mimeType: String, val size: Long) {
     val id: String get() = attachmentId.joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
     override fun toString(): String = "PrivateNoteAttachment(<redacted>)"
 }
-/** Import payload; the caller must erase [data] after the operation, including failure. */
 data class PrivateNoteAttachmentData(val attachmentId: ByteArray, val name: String, val mimeType: String, val data: ByteArray) {
     override fun toString(): String = "PrivateNoteAttachmentData(<redacted>)"
 }

@@ -137,30 +137,8 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.posix.memcpy
 
-/**
- * The iOS codec side of `MEDIA_PIPELINE.md` §1.
- *
- * A `PHPickerViewController` result is a file URL, so the source is a path
- * rather than a content URI. Every decode reopens from the URL rather than
- * reusing the descriptor the import is reading, for the reason the Android side
- * gives: two readers of one descriptor share a file position, and the
- * descriptor belongs to the import.
- */
 class IosMediaCodec : MediaCodec {
 
-    /**
-     * Opens a picked file URL, §3.
-     *
-     * The descriptor comes from `open(2)` rather than from an `NSFileHandle`,
-     * because the handle owns what it opened and closing it is its own
-     * business; §13 of `docs/interop/FFI_CONTRACT.md` has the caller close the
-     * descriptor on its own schedule, which is what [PickedMedia.close] does.
-     *
-     * [name] is the item's own name, which the picker gave, and it is what the
-     * catalog records and a search finds. The file at [url] is a scratch copy
-     * with a random name, because `IOS.md` §12 keeps a file name from telling
-     * the filename, so its last path component means nothing to the user.
-     */
     fun open(url: NSURL, name: String?): PickedMedia? {
         val path = url.path ?: return null
         val descriptor = platform.posix.open(path, platform.posix.O_RDONLY)
@@ -182,7 +160,6 @@ class IosMediaCodec : MediaCodec {
         )
     }
 
-    /** Uses a scoped, coordinated source owned by the document picker host. */
     fun openDocument(
         descriptor: Int,
         name: String?,
@@ -204,7 +181,6 @@ class IosMediaCodec : MediaCodec {
         )
     }
 
-    /** Keeps the host's security-scoped URL valid until import releases its lease. */
     fun openMediaDocument(
         url: NSURL,
         descriptor: Int,
@@ -230,21 +206,8 @@ class IosMediaCodec : MediaCodec {
         )
     }
 
-    /**
-     * The capture time the file records, `MEDIA_PIPELINE.md` §4.
-     *
-     * The picker hands over a copy of the file and no date: the asset's own
-     * date needs photo library access, which an import does not ask for,
-     * `IOS.md` §15.1. So the copy is read, as Android reads a file whose
-     * provider publishes no date: a photo's EXIF original time, and a video
-     * container's creation date. The value is a hint, §3, and Rust stores a
-     * substituted time for an absent one, §8.1 of the catalog.
-     */
     private fun embeddedCaptureTime(url: NSURL, type: String): Long? = when {
-        // The ImageIO names are kCGImagePropertyExifDictionary and its
-        // DateTimeOriginal and OffsetTimeOriginal keys.
         type.startsWith("image/") -> imageCaptureTime(url)
-        // A container with no date stores zero seconds since 1904.
         type.startsWith("video/") -> mediaAsset(url).creationDate?.dateValue
             ?.let { (it.timeIntervalSince1970 * 1_000).toLong() }
             ?.takeIf { it >= 0 }
@@ -275,7 +238,6 @@ class IosMediaCodec : MediaCodec {
         return ProbedMedia(MediaBounds.CLASS_IMAGE, dimensions.first, dimensions.second, 0, type)
     }
 
-    /** Read track metadata before any frame decode; preserve full upright dimensions. */
     private fun probeVideo(url: NSURL, type: String): ProbedMedia {
         val asset = mediaAsset(url)
         val seconds = CMTimeGetSeconds(asset.duration)
@@ -330,8 +292,6 @@ class IosMediaCodec : MediaCodec {
             else -> null
         } ?: return null
         val decoded = image.size.useContents { this.width.toInt() to this.height.toInt() }
-        // Some RAW decoders expose only an embedded preview. Keep its actual
-        // pixels; a preview must not be enlarged to the RAW image dimensions.
         if (decoded.first < width || decoded.second < height) {
             val bounded = MediaBounds.targetSize(kind, decoded.first, decoded.second) ?: return null
             width = bounded.first
@@ -341,9 +301,6 @@ class IosMediaCodec : MediaCodec {
             return videoSdrDerivative(image, width, height, kind, cancelRequested)
         }
 
-        // A scale of 1.0 keeps the pixel size the target names rather than
-        // multiplying it by the screen scale: §11 makes the derivative's size a
-        // format decision and not a display one.
         UIGraphicsBeginImageContextWithOptions(
             CGSizeMake(width.toDouble(), height.toDouble()),
             opaque = true,
@@ -352,7 +309,6 @@ class IosMediaCodec : MediaCodec {
         image.drawInRect(CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()))
         val scaled = UIGraphicsGetImageFromCurrentImageContext()
         UIGraphicsEndImageContext()
-        // §12: baseline JPEG, at the quality the kind names.
         if (cancelRequested()) return null
         val data = scaled?.let { UIImageJPEGRepresentation(it, MediaBounds.quality(kind) / 100.0) }
             ?: return null
@@ -361,13 +317,10 @@ class IosMediaCodec : MediaCodec {
         return Derivative(kind, bytes, width, height)
     }
 
-    /** Native tags are optional: an absent, oversized, or invalid image adds no visual asset. */
     private fun deriveAudioArtwork(url: NSURL, kind: StreamKind, cancelRequested: () -> Boolean): Derivative? = autoreleasepool {
         if (MediaBounds.longEdge(kind) == null || kind == StreamKind.VIDEO_POSTER || cancelRequested()) return@autoreleasepool null
         val asset = mediaAsset(url)
         try {
-            // commonMetadata normalizes supported ID3 APIC and iTunes covr tags.
-            // AVFoundation owns its initial NSData allocation; app checks happen before image decode.
             for (value in asset.commonMetadata.take(256)) {
                 if (cancelRequested()) return@autoreleasepool null
                 val item = value as? AVMetadataItem ?: continue
@@ -381,18 +334,6 @@ class IosMediaCodec : MediaCodec {
         } finally { asset.cancelLoading() }
     }
 
-    /**
-     * Reads the audio track as PCM and folds it into the §6.1 waveform record.
-     *
-     * `AVAssetReader` yields one sample buffer at a time and the accumulator
-     * holds one bucket array whatever the recording's length, so a four-hour
-     * import costs the same memory as a four-second one. That is the bound §12
-     * puts on every other import buffer.
-     *
-     * The output is asked for as 16-bit signed little-endian linear PCM, which
-     * `AVAssetReaderAudioMixOutput` produces for every input format the platform
-     * decodes, so the folding code is the same on both hosts.
-     */
     private fun deriveWaveform(
         url: NSURL,
         probe: ProbedMedia,
@@ -415,8 +356,6 @@ class IosMediaCodec : MediaCodec {
         try {
             if (!reader.startReading()) return null
 
-            // The reader preserves the track rate and channel count. Count interleaved
-            // samples, since the common accumulator advances once per channel sample.
             var accumulator: Waveform.Accumulator? = null
             while (true) {
                 if (cancelRequested()) { reader.cancelReading(); return null }
@@ -460,8 +399,6 @@ class IosMediaCodec : MediaCodec {
     }
 
     private fun loadImage(url: NSURL, maxEdge: Int): UIImage? = withImageSource(url) { source ->
-        // ImageIO applies orientation and can use native RAW thumbnails. Unsupported
-        // RAW files remain original files with no invented preview.
         val frame = boundedThumbnail(source, maxEdge) ?: return@withImageSource null
         try { UIImage.imageWithCGImage(frame) } finally { CGImageRelease(frame) }
     }
@@ -469,17 +406,12 @@ class IosMediaCodec : MediaCodec {
     private fun posterFrame(url: NSURL, maxEdge: Int): UIImage? = memScoped {
         val asset: AVAsset = mediaAsset(url)
         val generator = AVAssetImageGenerator(asset)
-        // iOS 18 is the minimum deployment target. AVFoundation converts PQ/HLG
-        // to SDR; the bitmap step below also converts wide primaries to sRGB.
         generator.dynamicRangePolicy = AVAssetImageGeneratorDynamicRangePolicyForceSDR
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSizeMake(maxEdge.toDouble(), maxEdge.toDouble())
         val error = alloc<ObjCObjectVar<NSError?>>()
         error.value = null
         val frame = generator.copyCGImageAtTime(CMTimeMake(0, 1), null, error.ptr) ?: run {
-            // Some native configurations can decode PQ but fail ForceSDR's
-            // conversion with AVErrorDecodeFailed. Decode the source image and
-            // let the SDR sRGB CGContext below perform Apple's native tone map.
             val failure = error.value
             if (failure == null || failure.domain != AVFoundationErrorDomain || failure.code != AVErrorDecodeFailed) return@memScoped null
             val fallback = AVAssetImageGenerator(asset)
@@ -491,7 +423,6 @@ class IosMediaCodec : MediaCodec {
         try { UIImage.imageWithCGImage(frame) } finally { CGImageRelease(frame) }
     }
 
-    /** Video previews use an explicit 8-bit sRGB JPEG; original video is unchanged. */
     private fun videoSdrDerivative(
         image: UIImage,
         width: Int,
@@ -521,7 +452,6 @@ class IosMediaCodec : MediaCodec {
 
     private fun urlOf(media: PickedMedia): NSURL? = media.platformHandle as? NSURL
 
-    /** Prefer decoded image type, then the platform's registered extension type. */
     private fun detectedType(url: NSURL, name: String?): String {
         val imageType = withImageSource(url) { source ->
             CGImageSourceGetType(source)?.let(::cfStringValue)
@@ -537,7 +467,6 @@ class IosMediaCodec : MediaCodec {
 
 }
 
-/** Read CF strings through UTF-8 rather than an untyped Foundation bridge cast. */
 private fun cfStringValue(value: CFStringRef): String? = memScoped {
     val length = CFStringGetLength(value)
     if (length !in 0..1024) return@memScoped null
@@ -552,7 +481,6 @@ internal fun waveformExpectedSamples(durationMs: Long, sampleRate: Double, chann
     return if (samples < Long.MAX_VALUE.toDouble()) samples.toLong() else null
 }
 
-/** Import must not follow media references to files or network resources. */
 private fun mediaAsset(url: NSURL): AVURLAsset = AVURLAsset(
     url,
     options = mapOf(AVURLAssetReferenceRestrictionsKey to NSNumber(unsignedLongLong = AVAssetReferenceRestrictionForbidAll)),
@@ -591,8 +519,6 @@ private fun imageCaptureTime(url: NSURL): Long? = withImageSource(url) { source 
 private fun imageDimensions(source: CGImageSourceRef): Pair<Int, Int>? {
     val properties = CGImageSourceCopyPropertiesAtIndex(source, 0u, null) ?: return null
     try {
-        // iOS may report an embedded preview as PixelWidth/Height for RAW.
-        // DNG DefaultCropSize names the actual image, even in that fallback.
         val rawCrop = if (CGImageSourceGetType(source)?.let(::cfStringValue) == "com.adobe.raw-image") dngCropDimensions(properties) else null
         val width = rawCrop?.first ?: imageInteger(properties, kCGImagePropertyPixelWidth) ?: return null
         val height = rawCrop?.second ?: imageInteger(properties, kCGImagePropertyPixelHeight) ?: return null
@@ -630,10 +556,8 @@ private fun boundedThumbnail(source: CGImageSourceRef, maxEdge: Int) = memScoped
     } finally { CFRelease(options); CFRelease(number) }
 }
 
-/** Decode only a bounded upright thumbnail, then write a new metadata-free JPEG. */
 internal fun audioArtworkDerivative(data: NSData, kind: StreamKind, cancelRequested: () -> Boolean): Derivative? {
     if (cancelRequested() || data.length == 0uL || data.length > MediaBounds.AUDIO_ART_ENCODED_MAX_BYTES.toULong()) return null
-    // A retained CFData copy gives ImageIO deterministic ownership without a borrowed NSData pointer.
     val encoded = CFDataCreate(null, data.bytes?.reinterpret(), data.length.toLong()) ?: return null
     try {
         val options = CFDictionaryCreateMutable(null, 1, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr)
@@ -699,17 +623,6 @@ private fun imageInteger(properties: CFDictionaryRef, key: CFStringRef?): Long? 
     if (CFNumberGetValue(number.reinterpret(), kCFNumberSInt64Type, value.ptr)) value.value else null
 }
 
-/**
- * An EXIF `DateTimeOriginal`, "2019:05:01 12:00:00", in milliseconds since
- * the epoch, as the Android codec reads it.
- *
- * EXIF records the time on the camera's clock. `OffsetTimeOriginal`,
- * "+02:00", says which zone that clock was in; a time with no offset, or with
- * one that does not parse, is read in [zone], the device's zone at import,
- * `MEDIA_PIPELINE.md` §4. A value that does not parse, as the
- * "0000:00:00 00:00:00" of a camera whose clock was never set, is no capture
- * time.
- */
 internal fun exifCaptureTimeMs(dateTime: String?, offset: String?, zone: NSTimeZone): Long? {
     val local = dateTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val formatter = NSDateFormatter().apply {
@@ -727,7 +640,6 @@ internal fun exifCaptureTimeMs(dateTime: String?, offset: String?, zone: NSTimeZ
     return date?.let { (it.timeIntervalSince1970 * 1_000).toLong() }?.takeIf { it >= 0 }
 }
 
-/** Copies an `NSData` into a Kotlin array. */
 private fun NSData.toByteArray(): ByteArray {
     val size = length.toInt()
     val out = ByteArray(size)

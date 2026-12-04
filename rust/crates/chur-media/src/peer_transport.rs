@@ -1,8 +1,3 @@
-//! Ephemeral, authenticated, direct device connections. No relay or durable service.
-//!
-//! Version 2 adds an X25519 exchange to the invitation secret and a signed
-//! transcript: each device proves its enrolled device key before any frame of
-//! the caller is sent or received.
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::peer::{EphemeralKey, HELLO_LEN};
 use chur_crypto::{Key, Nonce, aead, random};
@@ -12,22 +7,16 @@ use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
-/// Maximum plaintext in one bounded peer frame.
 pub const FRAME_MAX: usize = 4 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"CHURP2P2";
-/// The version-1 hello magic, refused with `UNSUPPORTED_VERSION`.
 const LEGACY_MAGIC: &[u8; 8] = b"CHURP2P1";
-/// The initiator role signs 1 and the listener role signs 0.
 const INITIATOR: u8 = 1;
 const LISTENER: u8 = 0;
-/// Unproven connections that one invitation examines at the same time.
 const CANDIDATES_MAX: usize = 4;
-/// Failed connections after which an invitation closes.
 const ATTEMPTS_MAX: u32 = 32;
 const CANDIDATE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// One foreground-only invitation or connected peer. Secrets never enter durable storage.
 pub struct Peer {
     listener: Option<TcpListener>,
     candidates: Vec<Channel>,
@@ -41,8 +30,6 @@ pub struct Peer {
     legacy: bool,
 }
 impl Peer {
-    /// Opens a one-use invitation on a random port of one device interface address.
-    /// The listener never binds all interfaces.
     pub fn listen(address: IpAddr, credential: PeerCredential) -> Result<(Self, u16, Key)> {
         ensure!(
             !address.is_unspecified() && !address.is_multicast(),
@@ -57,7 +44,6 @@ impl Peer {
         peer.listener = Some(listener);
         Ok((peer, port, secret))
     }
-    /// Connects directly to a literal device IP address, without DNS, discovery, or relays.
     pub fn connect(
         address: IpAddr,
         port: u16,
@@ -90,17 +76,12 @@ impl Peer {
             legacy: false,
         }
     }
-    /// The device whose enrolled key signed this session, once verified.
     pub const fn remote_device(&self) -> Option<&Id> {
         self.remote.as_ref()
     }
-    /// Pumps bounded nonblocking IO; true means both devices proved the invitation
-    /// secret and the remote device signature verified against its enrolled key.
     pub fn poll(&mut self) -> Result<bool> {
         if self.channel.is_none() {
             self.accept()?;
-            // Give the session owner a chance to check the newly identified
-            // device before flushing the listener's queued proof.
             return Ok(false);
         }
         let Some(channel) = self.channel.as_mut() else {
@@ -108,7 +89,6 @@ impl Peer {
         };
         channel.pump(self.remote.is_some())?;
         if channel.handshake(&self.secret, self.initiator)? {
-            // The initiator proves itself first; the listener answers only a verified peer.
             channel.authenticate(&self.credential, INITIATOR)?;
         }
         if self.remote.is_none()
@@ -120,8 +100,6 @@ impl Peer {
         }
         Ok(self.remote.is_some() && channel.outgoing.is_empty())
     }
-    /// Examines bounded unproven connections until one opens its first frame with the
-    /// invitation keys. A failed connection is closed and the invitation stays open.
     fn accept(&mut self) -> Result<()> {
         if Instant::now() >= self.deadline {
             return Err(self.closed(ChurStatus::NetworkFailure, "peer invitation expired"));
@@ -149,8 +127,6 @@ impl Peer {
             match self.candidates[index].prove(&self.secret) {
                 Ok(None) => index += 1,
                 Ok(Some(record)) => {
-                    // The frame opened, so this host holds the invitation. A device
-                    // signature that does not verify fails the invitation.
                     let mut channel = self.candidates.swap_remove(index);
                     self.candidates.clear();
                     self.listener = None;
@@ -180,9 +156,6 @@ impl Peer {
         }
         Ok(())
     }
-    /// Closes the invitation. This is reached only while no connection has proven the
-    /// invitation, so a version-1 hello is reported only as a refused connection. It
-    /// is not a session result, and an unauthenticated host can send it.
     fn closed(&self, status: ChurStatus, message: &'static str) -> Error {
         if self.legacy {
             Error::new(
@@ -193,7 +166,6 @@ impl Peer {
             Error::new(status, message)
         }
     }
-    /// Queues exactly one authenticated frame. Call flush before another send.
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
         let channel = self
             .channel
@@ -207,14 +179,12 @@ impl Peer {
         );
         channel.seal(bytes)
     }
-    /// Whether the next socket poll can transmit queued bytes.
     pub fn has_pending_output(&self) -> bool {
         self.channel
             .as_ref()
             .is_some_and(|channel| channel.sent < channel.outgoing.len())
     }
 
-    /// Flushes queued output without blocking.
     pub fn flush(&mut self) -> Result<bool> {
         self.poll()?;
         Ok(self
@@ -222,7 +192,6 @@ impl Peer {
             .as_ref()
             .is_some_and(|channel| channel.outgoing.is_empty()))
     }
-    /// Polls without consuming the next caller frame or allocating a caller-sized buffer.
     pub fn frame_ready(&mut self) -> Result<bool> {
         self.poll()?;
         let Some(channel) = self.channel.as_ref().filter(|_| self.remote.is_some()) else {
@@ -240,7 +209,6 @@ impl Peer {
         Ok(channel.incoming.len() - 4 >= length)
     }
 
-    /// Receives a full verified frame, retaining incomplete TCP reads for the next poll.
     pub fn receive(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>> {
         self.poll()?;
         match self.channel.as_mut() {
@@ -250,7 +218,6 @@ impl Peer {
     }
 }
 
-/// One TCP stream with its handshake state and direction keys.
 struct Channel {
     stream: TcpStream,
     hello: [u8; HELLO_LEN],
@@ -295,20 +262,17 @@ impl Channel {
             binding: None,
         })
     }
-    /// Advances an unproven listener connection; a frame means the secret is proven.
     fn prove(&mut self, secret: &Key) -> Result<Option<Zeroizing<Vec<u8>>>> {
         self.pump(false)?;
         self.handshake(secret, false)?;
         self.open()
     }
-    /// Pumps bounded nonblocking IO. An established stream extends its idle deadline.
     fn pump(&mut self, extend: bool) -> Result<()> {
         ensure!(
             Instant::now() < self.deadline,
             NetworkFailure,
             "peer connection timed out"
         );
-        // A bounded pump never holds up a vault lock waiting for a peer.
         for _ in 0..16 {
             if self.sent == self.outgoing.len() {
                 break;
@@ -331,7 +295,6 @@ impl Channel {
         }
         let mut chunk = [0; 64 * 1024];
         let hello = if self.tx_key.is_none() { HELLO_LEN } else { 0 };
-        // Leave bytes for the next frame in the socket when TCP coalesces them.
         let limit = hello + 4 + self.frame_max + 16;
         for _ in 0..16 {
             let available = (limit - self.incoming.len()).min(chunk.len());
@@ -340,7 +303,6 @@ impl Channel {
             }
             match self.stream.read(&mut chunk[..available]) {
                 Ok(0) => {
-                    // A full final frame survives FIN; a truncated frame fails immediately.
                     let complete = if self.tx_key.is_none() {
                         self.incoming.len() >= HELLO_LEN || self.incoming.starts_with(LEGACY_MAGIC)
                     } else if self.incoming.len() >= 4 {
@@ -367,7 +329,6 @@ impl Channel {
         }
         Ok(())
     }
-    /// Derives both direction keys when the remote hello is complete; true once.
     fn handshake(&mut self, secret: &Key, initiator: bool) -> Result<bool> {
         if self.tx_key.is_some() || self.incoming.len() < 8 {
             return Ok(false);
@@ -414,7 +375,6 @@ impl Channel {
         self.binding = Some(keys.binding);
         Ok(true)
     }
-    /// Queues the signed authentication record as this direction's first frame.
     fn authenticate(&mut self, credential: &PeerCredential, role: u8) -> Result<()> {
         let binding = self
             .binding
@@ -423,7 +383,6 @@ impl Channel {
         let record = credential.sign(role, &self.transcript, binding.expose());
         self.seal(&record)
     }
-    /// Verifies the remote authentication record against the enrolled device keys.
     fn verify(&self, credential: &PeerCredential, role: u8, record: &[u8]) -> Result<Id> {
         let binding = self
             .binding
@@ -456,7 +415,6 @@ impl Channel {
         self.outgoing.extend_from_slice(&sealed);
         Ok(())
     }
-    /// Opens the next complete frame. Unauthenticated plaintext is never returned.
     fn open(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>> {
         if self.tx_key.is_none() || self.incoming.len() < 4 {
             return Ok(None);
@@ -516,7 +474,6 @@ mod tests {
     use chur_sync_protocol::identity::DeviceIdentity;
     use std::net::Ipv4Addr;
     const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
-    /// Device 2 listens, device 3 connects, and device 4 is another active member.
     const MEMBERS: [(u8, u8); 3] = [(2, 0x20), (3, 0x30), (4, 0x40)];
     fn id(byte: u8) -> Id {
         Id::new([byte; 16]).unwrap()
@@ -560,7 +517,6 @@ mod tests {
         let connector = join(&mut listener, port, secret);
         (listener, connector)
     }
-    /// Polls the listener until it fails, while the connector side is pumped.
     fn listener_failure(listener: &mut Peer, mut connector: impl FnMut()) -> Error {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
@@ -588,7 +544,6 @@ mod tests {
         source.send(bytes)?;
         receive_sent(source, target)
     }
-    /// Polls the listener until it closed the given number of failed connections.
     fn await_failures(listener: &mut Peer, failures: u32, mut connector: impl FnMut()) {
         let deadline = Instant::now() + Duration::from_secs(3);
         while listener.failures < failures {
@@ -642,7 +597,6 @@ mod tests {
             assert!(Instant::now() < deadline);
         }
 
-        // Wait until both encrypted frames are available in the same TCP receive buffer.
         let mut together = vec![0; RECORD_LEN + payload.len() + 2 * (4 + 16)];
         let socket = &connector.channel.as_ref().unwrap().stream;
         loop {
@@ -701,7 +655,6 @@ mod tests {
             &*transfer(&mut listener, &mut right, b"after").unwrap(),
             b"after"
         );
-        // A proven connection closes the invitation for every later host.
         assert!(listener.listener.is_none());
     }
     #[test]
@@ -751,7 +704,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(error.status(), ChurStatus::UnsupportedVersion);
-        // A listener closes the old connection, stays open, and reports the version at expiry.
         let (mut listener, port, _) = invitation();
         let mut old = TcpStream::connect((LOOPBACK, port)).unwrap();
         old.write_all(LEGACY_MAGIC).unwrap();
@@ -765,7 +717,6 @@ mod tests {
     }
     #[test]
     fn a_handshake_with_a_key_other_than_the_enrolled_device_key_fails() {
-        // Device 3 is enrolled with seed 0x30; this connector signs with another key.
         let (mut listener, port, secret) = invitation();
         let mut connector = Peer::connect(LOOPBACK, port, secret, credential(3, 0x50)).unwrap();
         let error = listener_failure(&mut listener, || {
@@ -776,7 +727,6 @@ mod tests {
     }
     #[test]
     fn a_peer_that_asserts_another_member_or_an_unknown_device_fails() {
-        // Device 3 claims active member 4, then an unenrolled identifier.
         for claimed in [4, 9] {
             let (mut listener, port, secret) = invitation();
             let mut connector =
@@ -786,7 +736,6 @@ mod tests {
             });
             assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
         }
-        // The listener also fails when the listener signs with a key it does not own.
         let (mut listener, port, secret) = Peer::listen(LOOPBACK, credential(4, 0x20)).unwrap();
         let mut connector = Peer::connect(LOOPBACK, port, secret, credential(3, 0x30)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -813,7 +762,6 @@ mod tests {
         );
         let (mut second, port, _) = invitation();
         second.secret = secret.duplicate();
-        // A host that holds the invitation completes the handshake and sends the old record.
         let stream = TcpStream::connect((LOOPBACK, port)).unwrap();
         let mut replayer = Channel::create(stream, FRAME_MAX, IDLE_TIMEOUT).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);

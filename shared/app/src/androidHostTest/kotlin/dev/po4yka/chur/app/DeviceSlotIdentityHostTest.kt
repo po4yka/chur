@@ -13,14 +13,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * `DECOY_VAULT.md` §10: one identity holds a device slot.
- *
- * A device unlock opens the first identity whose slot verifies, so a second
- * device slot let the registry order choose the vault. The second enrolment is
- * refused before the platform wraps anything, and the refusal reads as any
- * device unlock that is not available.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DeviceSlotIdentityHostTest {
     @Test

@@ -27,7 +27,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
-/** Always pass the full original, including when a viewing copy is selected. */
 @Composable
 internal fun rememberVideoPlaybackTimeline(source: PlaybackSource): VideoPlaybackTimeline {
     val state by source.vault.state.collectAsState()
@@ -42,7 +41,6 @@ internal fun rememberVideoPlaybackTimeline(source: PlaybackSource): VideoPlaybac
     return timeline
 }
 
-/** One generation owns its resume checkpoint, decoded atlas, and pending work. */
 internal class VideoPlaybackTimeline(
     private val source: PlaybackSource,
     private val generation: Long?,
@@ -83,17 +81,14 @@ internal class VideoPlaybackTimeline(
         if (current()) initialPositionMs = position.coerceAtLeast(0L)
     }
 
-    /** Keep the latest position when the wrapper replaces its native player. */
     fun resumePositionMs(): Long? = if (current()) pendingPosition?.first ?: initialPositionMs else null
 
-    /** The player calls this only after its initial seek has completed. */
     fun sample(positionMs: Long, durationMs: Long) {
         if (!current() || initialPositionMs == null || durationMs !in 1L..14_400_000L) return
         pendingPosition = positionMs.coerceIn(0L, durationMs) to durationMs
         if (checkpoint.elapsedNow().inWholeMilliseconds >= 5_000) flush()
     }
 
-    /** Pause and explicit player teardown can request an immediate checkpoint. */
     fun flush() {
         if (!current() || pendingPosition == null) return
         checkpoint = TimeSource.Monotonic.markNow()
@@ -107,7 +102,7 @@ internal class VideoPlaybackTimeline(
                     }
                     if (current()) savedPosition = value
                 } catch (failure: CancellationException) { throw failure }
-                catch (_: Exception) { /* Playback remains usable when a checkpoint cannot be saved. */ }
+                catch (_: Exception) { }
             }
         }
     }
@@ -150,7 +145,6 @@ internal class VideoPlaybackTimeline(
     }
 }
 
-/** Apply after the native player has loaded its actual duration. */
 internal fun videoResumePosition(positionMs: Long, durationMs: Long): Long =
     if (durationMs <= 0 || positionMs >= (durationMs - 2_000L).coerceAtLeast(0L)) 0L
     else positionMs.coerceIn(0L, durationMs)
@@ -173,7 +167,6 @@ internal fun TimelinePreview(timeline: VideoPlaybackTimeline, modifier: Modifier
     }
 }
 
-/** Reject an oversized or malformed JPEG before the platform allocates a bitmap. */
 internal fun timelineJpegHasExpectedSize(bytes: ByteArray): Boolean {
     fun byte(index: Int) = bytes[index].toInt() and 255
     if (bytes.size < 4 || byte(0) != 255 || byte(1) != 216) return false

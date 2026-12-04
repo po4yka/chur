@@ -136,8 +136,6 @@ class IosPriorityFormatsTest {
                 val thumbnail = assertNotNull(codec.derive(source, probe, StreamKind.THUMBNAIL))
                 try {
                     val nativeSize = nativeRawThumbnailSize(data)
-                    // iOS can expose a 256 x 144 embedded preview when it cannot
-                    // render this camera's full RAW. Never invent more pixels.
                     assertTrue(thumbnail.width in 1..minOf(320, nativeSize.first))
                     assertTrue(thumbnail.height in 1..minOf(179, nativeSize.second))
                     val scaleX = thumbnail.width.toDouble() / nativeSize.first
@@ -204,7 +202,6 @@ class IosPriorityFormatsTest {
         assertNull(waveformExpectedSamples(1000, 48_000.0, 0))
     }
 
-    /** Read this runtime's actual RAW thumbnail capability independently of the codec. */
     private fun nativeRawThumbnailSize(data: NSData): Pair<Int, Int> = memScoped {
         val encoded = assertNotNull(CFDataCreate(null, data.bytes?.reinterpret(), data.length.toLong()))
         try {
@@ -225,7 +222,6 @@ class IosPriorityFormatsTest {
         } finally { CFRelease(encoded) }
     }
 
-    /** One second of PCM: silence then equal constant samples in all channels. */
     private fun wave(rate: Int, channels: Int): ByteArray {
         val size = rate * channels * 2
         val bytes = ByteArray(44 + size)
@@ -241,7 +237,6 @@ class IosPriorityFormatsTest {
     private fun ByteArray.asData(): NSData = usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }
 
     private companion object {
-        // Real 24 x 12 solid-color files encoded with Pillow; no renamed substitutes.
         const val TIFF =
             "SUkqAFwAAACANwPBSBQSBwWEQeFQaGQmGwuHRGIROHxWJRaKReNRmORiPRuPx2QSORSWQyeSSiTSmWSuXSqYS2Yy+ZTWaTeZzmbTqcTufT2gTy" +
             "hT+h0GiSCAgAAKAAABAwABAAAAGAAAAAEBAwABAAAADAAAAAIBAwADAAAA2gAAAAMBAwABAAAABQAAAAYBAwABAAAAAgAAABEBBAABAAAACAAA" +

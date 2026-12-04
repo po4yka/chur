@@ -1,6 +1,5 @@
 import XCTest
 
-/// Run on a fresh synthetic simulator with one image in Photos. No app test hooks.
 @MainActor
 final class PrivateOnboardingTests: XCTestCase {
     private let app = XCUIApplication()
@@ -21,7 +20,6 @@ final class PrivateOnboardingTests: XCTestCase {
         tap("Create vault")
         XCTAssertTrue(app.staticTexts["Your recovery phrase"].waitForExistence(timeout: 30))
         tap("Show words")
-        // Only this disposable test vault is read. Never attach its phrase screen.
         var words: [Int: String] = [:]
         for _ in 0..<5 {
             for text in app.staticTexts.allElementsBoundByIndex {
@@ -53,7 +51,6 @@ final class PrivateOnboardingTests: XCTestCase {
         tap("Continue")
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         lesson("In Library, use Import")
-        // The guide stays on Import after cancel, then advances only after the saved image.
         tap("Import")
         tap("Photos and videos")
         tap("Cancel")
@@ -68,7 +65,6 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Keep original"].waitForExistence(timeout: 30))
         tap("Keep original")
         lesson("Open an item in Library")
-        // Pick the single imported library item, not a control or guide decoration.
         let item = app.buttons.matching(NSPredicate(format: "label == 'Photo'")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10))
         item.tap()
@@ -100,9 +96,7 @@ final class PrivateOnboardingTests: XCTestCase {
         tap("Start")
         XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 15))
         field("Password", password)
-        app.typeText("\n") // The Go key submits authentication.
-        // The OS icon confirmation makes the scene inactive. Keep normal privacy
-        // locking and authenticate again if it returned to the public app.
+        app.typeText("\n")
         let iconAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if iconAlert.waitForExistence(timeout: 5) {
             XCTAssertTrue(iconAlert.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'icon'")).firstMatch.exists)
@@ -113,7 +107,7 @@ final class PrivateOnboardingTests: XCTestCase {
             field("Minutes", "01234567")
             tap("Start")
             field("Password", password)
-            app.typeText("\n") // The Go key submits authentication.
+            app.typeText("\n")
         }
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Finish tutorial"].exists)
@@ -121,7 +115,6 @@ final class PrivateOnboardingTests: XCTestCase {
         reveal(app.buttons["Public applications"], up: false)
         tap("Public applications")
         XCTAssertTrue(app.buttons["Disable discreet mode"].exists)
-        // Manual replay is allowed only here; background revokes the private guide.
         reveal(app.buttons["Learn with Chur"], up: false)
         tap("Learn with Chur")
         lesson("In Library, use Import")
@@ -130,7 +123,6 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In Library, use Import'")).firstMatch.exists)
     }
 
-    /// Seed the CLI-produced fixtures in Files / On My iPhone / Chur restore fixtures.
     func testRestoreArchiveOnboarding() throws {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -146,7 +138,6 @@ final class PrivateOnboardingTests: XCTestCase {
         field("Archive or backup password", password)
         dismissKeyboard()
         tap("Choose backup or archive")
-        // The system Files toolbar can expose Cancel as a group or put it in More.
         let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Cancel'")).firstMatch
         if !cancel.waitForExistence(timeout: 10) { tap("More") }
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
@@ -281,7 +272,6 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [stable], timeout: 15), .completed)
     }
     private func dismissKeyboard() {
-        // The simulator may use a hardware keyboard; its offscreen Return AX node is not tappable.
         app.typeText("\n")
     }
 }

@@ -35,7 +35,6 @@ import dev.po4yka.chur.ffi.ObjectQuery
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.TagSummary
 
-/** The catalog's four allocated media classes, encoded as ObjectQuery.kinds bits. */
 enum class MediaKindFilter(private val englishLabel: String, private val russianLabel: String, mediaClass: Int) {
     PHOTOS("Photos", "Фото", MEDIA_CLASS_IMAGE),
     VIDEOS("Videos", "Видео", MEDIA_CLASS_VIDEO),
@@ -50,7 +49,6 @@ enum class MediaKindFilter(private val englishLabel: String, private val russian
 
 private val allKindsMask = MediaKindFilter.entries.fold(0) { mask, kind -> mask or kind.bit }
 
-/** Zero means all classes. Toggling the last selected kind returns to all. */
 fun toggleKindFilter(current: Int, kind: MediaKindFilter): Int {
     val next = if (current == 0) kind.bit else current xor kind.bit
     return if (next == 0 || next == allKindsMask) 0 else next
@@ -68,7 +66,6 @@ fun sortLabel(sort: QuerySort, trash: Boolean): String = when (sort) {
     QuerySort.IMPORT_DESC -> utilityText("Recently imported", "Сначала недавно импортированные")
 }
 
-/** The visible search owner, excluding its text so consecutive edits share one scope. */
 data class BrowseSearchScope(
     val destination: VaultDestination,
     val album: String?,
@@ -84,7 +81,6 @@ fun browseSearchScope(
     favorites: Boolean, trash: Boolean, quarantine: Boolean, recentlyAdded: Boolean,
 ) = BrowseSearchScope(destination, album?.id, tag?.id, favorites, trash, quarantine, recentlyAdded)
 
-/** Keeps the same native search responder only while a text edit registers its query. */
 internal data class BrowseQueryLocation(
     val scope: BrowseSearchScope,
     val terms: String,
@@ -96,7 +92,6 @@ internal data class BrowseQueryLocation(
         previous.terms != terms && previous.copy(terms = terms) == this
 }
 
-/** One query builder for both hosts, so a filter always runs before paging. */
 fun browseQuery(
     destination: VaultDestination,
     album: AlbumSummary?,
@@ -116,7 +111,6 @@ fun browseQuery(
             kinds = kinds, scopeId = album.albumId)
         destination == VaultDestination.LIBRARY && trash ->
             ObjectQuery(QueryScope.TRASH, sort = mediaSort, kinds = kinds)
-        // `DESIGN.md` §20.3: quarantined objects stay out of the ordinary library; this is where they stay reachable.
         destination == VaultDestination.LIBRARY && quarantine ->
             ObjectQuery(QueryScope.QUARANTINE, sort = mediaSort, kinds = kinds)
         destination == VaultDestination.LIBRARY && tag != null ->
@@ -131,12 +125,10 @@ fun browseQuery(
             ObjectQuery(QueryScope.SEARCH, sort = mediaSort, kinds = kinds)
         else -> null
     }?.let { query ->
-        // Trash has no retained FTS rows; its contents are deliberately not searchable.
         query.copy(terms = normalizedTerms.takeUnless { query.scope == QueryScope.TRASH })
     }
 }
 
-/** Controls query-backed ordering and class filtering before pagination occurs. */
 @Composable
 fun MediaSortFilterControls(
     sort: QuerySort,
@@ -205,7 +197,6 @@ fun MediaSortFilterControls(
     }
 }
 
-/** The state and label form one switch node, including during selection. */
 @Composable
 fun MediaPresentationControls(
     view: ContentView,

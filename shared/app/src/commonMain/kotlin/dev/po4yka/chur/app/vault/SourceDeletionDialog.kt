@@ -6,14 +6,6 @@ import androidx.compose.runtime.Composable
 import dev.po4yka.chur.app.MediaImporter
 import dev.po4yka.chur.app.publicshell.utilityText
 
-/**
- * The copy of the source-deletion step, `DESIGN.md` §15.3.
- *
- * The step follows an import that committed and says what the import did not
- * do: the original is still where the user picked it. The operating system
- * deletes it, so nothing here says that an original is erased, and the copies
- * it does not reach are named, §27. The two labels are the section's own.
- */
 object SourceDeletionCopy {
     fun keep(count: Int): String = if (count == 1) utilityText("Keep original", "Оставить оригинал")
         else utilityText("Keep originals", "Оставить оригиналы")
@@ -32,11 +24,6 @@ object SourceDeletionCopy {
             "Удалением управляет система. Копии могут остаться в разделе «Недавно удалённые», резервных копиях или других приложениях.",
         )
 
-    /**
-     * What a review ended in: of [picked] originals, the host found [found]
-     * where the system can delete them, and the system deleted [deleted] after
-     * it asked the user. [place] is where the user deletes the rest.
-     */
     fun outcome(picked: Int, found: Int, deleted: Int, place: String): String {
         val rest = picked - deleted
         return when {
@@ -59,7 +46,6 @@ object SourceDeletionCopy {
         }
     }
 
-    /** A source that fails the complete-copy check must never get manual deletion advice. */
     fun verifiedOutcome(picked: Int, found: Int, deleted: Int): String {
         if (found == 0) return if (picked == 1) utilityText(
             "Kept the original. Chur could not verify a complete copy or access the source.",
@@ -82,14 +68,6 @@ object SourceDeletionCopy {
         else utilityText("Deleted $count originals.", "Удалено оригиналов: $count.")
 }
 
-/**
- * The choice that follows an import, `DESIGN.md` §15.3 and `ANDROID.md` §14.5.
- *
- * A dialog, the §26 surface for a short decision whose consequence is outside
- * Chur. Keeping is the default: the scrim and Back keep, and keeping asks for
- * nothing. Reviewing is where the host asks for access to the library, and
- * the system then shows the items and asks before it deletes them.
- */
 @Composable
 fun SourceDeletionDialog(count: Int, onKeep: () -> Unit, onReview: () -> Unit) {
     PrivateAlertDialog(
@@ -101,13 +79,5 @@ fun SourceDeletionDialog(count: Int, onKeep: () -> Unit, onReview: () -> Unit) {
     )
 }
 
-/**
- * The picked items whose originals the step may offer to delete.
- *
- * `SECURITY_INVARIANTS.md` SEC-022 keeps a source until its encrypted import
- * is durably committed, and [MediaImporter.Outcome.Imported] is the only
- * outcome that says so. [outcomes] are in pick order and end where the pick
- * stopped, so an item past their end was never imported.
- */
 fun <T> importedOriginals(picked: List<T>, outcomes: List<MediaImporter.Outcome>): List<T> =
     picked.filterIndexed { index, _ -> outcomes.getOrNull(index) is MediaImporter.Outcome.Imported }

@@ -29,7 +29,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** A partial MediaStore export is not left in shared storage after the process dies. */
 @RunWith(AndroidJUnit4::class)
 class MediaExportCleanupTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -37,7 +36,6 @@ class MediaExportCleanupTest {
 
     @Test
     fun aNewProcessDeletesThePendingRowsThatAnEarlierProcessLeft() {
-        // An earlier process inserted the row and died before publish or discard.
         val abandoned = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "chur-abandoned-${System.nanoTime()}.bin")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
@@ -102,7 +100,6 @@ class MediaExportCleanupTest {
         } finally { sink.cancelPending() }
     }
 
-    /** A DocumentsProvider rejects ContentResolver.delete, so only DocumentsContract removes a picked document. */
     private inner class PickedDocuments {
         val authority = "dev.po4yka.chur.test.picked-${System.nanoTime()}"
         val deleted = CopyOnWriteArrayList<String>()

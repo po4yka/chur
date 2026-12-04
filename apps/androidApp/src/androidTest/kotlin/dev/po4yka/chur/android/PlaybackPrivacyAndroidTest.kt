@@ -39,7 +39,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real encrypted Media3 playback with two audio languages and a non-forced embedded subtitle. */
 @RunWith(AndroidJUnit4::class)
 class PlaybackPrivacyAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -189,8 +188,6 @@ class PlaybackPrivacyAndroidTest {
                 index to (format.javaClass.getField("language").get(format) as String?)
             }
         }
-        // Media3 Format normalizes ISO639-2/T (fra/eng) to ISO639-1 (fr/en).
-        // Compare the language identity, while retaining the exact overridden track indices.
         private fun canonicalLanguage(value: String?): String? = value?.let { Locale.forLanguageTag(it).getISO3Language() }
         fun overrideLanguages(): List<String?> = main { rawOverrideLanguages().map { canonicalLanguage(it.second) } }
         fun selectedLanguages(typeName: String): List<String?> = main {

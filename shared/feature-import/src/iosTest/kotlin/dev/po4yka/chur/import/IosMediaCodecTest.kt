@@ -18,12 +18,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The photo picker's copy has a random name, `IOS.md` §12, so the catalog
- * must record the name the picker gave the item and not the copy's. The
- * picker gives no capture time, so the copy's own is read,
- * `MEDIA_PIPELINE.md` §4.
- */
 class IosMediaCodecTest {
     @Test
     fun a_picked_copy_keeps_the_items_own_name_and_type() {
@@ -88,7 +82,6 @@ class IosMediaCodecTest {
         try {
             val picked = assertNotNull(IosMediaCodec().open(NSURL.fileURLWithPath(path), "IMG_0002.jpg"))
             picked.close()
-            // 2019:05:01 12:00:00 at +02:00.
             assertEquals(1_556_704_800_000, picked.captureTimeMs)
         } finally {
             unlink(path)
@@ -114,7 +107,6 @@ class IosMediaCodecTest {
     }
 
     private companion object {
-        /** An 8 by 8 JPEG whose EXIF says 2019:05:01 12:00:00, offset +02:00. */
         const val EXIF_JPEG =
             "/9j/4AAQSkZJRgABAQAAAQABAAD/4QBcRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAApADAAIAAAAU" +
             "AAAAOJARAAIAAAAHAAAATAAAAAAyMDE5OjA1OjAxIDEyOjAwOjAwACswMjowMAAA/9sAQwAQCwwODAoQDg0OEhEQ" +

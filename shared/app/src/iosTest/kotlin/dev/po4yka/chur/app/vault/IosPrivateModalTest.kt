@@ -105,7 +105,6 @@ class IosPrivateModalTest {
         assertEquals(UIModalPresentationPopover, native.modalPresentationStyle)
         assertTrue(native.view.accessibilityViewIsModal())
         val popover = assertNotNull(native.popoverPresentationController)
-        // Objective-C getters may return a different Kotlin wrapper of the same object.
         assertEquals(anchor.objcPtr(), assertNotNull(popover.sourceItem).objcPtr())
         assertTrue(popover.passthroughViews.isNullOrEmpty())
         assertEquals(2, popover.adaptiveSheetPresentationController.detents.size)
@@ -158,7 +157,6 @@ class IosPrivateModalTest {
         assertTrue(chrome.privateModalActive)
         chrome.performPrimary()
         assertEquals(0, imports)
-        // An ordinary shared update cannot release the independent modal fence.
         chrome.update(state, callbacks, Color.Blue, false)
         chrome.performPrimary()
         assertEquals(0, imports)
@@ -253,7 +251,6 @@ class IosPrivateModalTest {
         val viewer = chrome.navigationControllers[VaultDestination.ALBUMS.ordinal].topViewController!!
         val viewerLock = lock(viewer)
         assertEquals(3, setOf(albumLock.objcPtr(), libraryLock.objcPtr(), viewerLock.objcPtr()).size)
-        // Parent bars retain their own privacy escape during native Back interpolation.
         assertEquals(albumLock.objcPtr(), lock(albums).objcPtr())
         assertEquals(libraryLock.objcPtr(), lock(library).objcPtr())
         chrome.reconcile(1L, listOf(IosVaultScreen.Root(VaultDestination.ALBUMS)), VaultDestination.ALBUMS, animated = false)
@@ -297,7 +294,6 @@ class IosPrivateModalTest {
         fun oldPrimary() = sender.sendAction(retainedPrimary)
         fun oldBackAction() = sender.sendAction(retainedBack)
         fun oldLockAction() = sender.sendAction(retainedLock)
-        // Prove these exact native action paths work while their frame owns the controls.
         oldPrimary()
         oldBackAction()
         assertEquals(1, imports)

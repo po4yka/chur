@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Compile the C consumer against this source tree's release library and header.
 set -euo pipefail
 cd "$(dirname "$0")/../rust"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"

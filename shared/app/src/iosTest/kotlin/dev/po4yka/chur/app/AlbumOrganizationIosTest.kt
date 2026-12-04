@@ -31,7 +31,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Actual iOS C ABI and SQLCipher, with disposable public fixture files. */
 class AlbumOrganizationIosTest {
     @Test
     fun removing_a_selection_is_atomic_and_preserves_other_albums_and_originals_after_restart(): Unit = runBlocking {

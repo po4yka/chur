@@ -161,7 +161,6 @@ internal class NotePickerDelegate(private val completion: (NSURL?) -> Unit) : NS
     }
 }
 
-/** UIKit delegates are weak; retain them exactly as long as their presentation. */
 internal class NotePickerPresentation {
     private var picker: UIDocumentPickerViewController? = null
     private var delegate: NotePickerDelegate? = null

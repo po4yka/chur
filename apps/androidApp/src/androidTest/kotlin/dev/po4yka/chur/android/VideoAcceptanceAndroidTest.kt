@@ -25,7 +25,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Extended bytes are checked independently of file names and provider MIME. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class VideoAcceptanceAndroidTest {
@@ -146,8 +145,6 @@ class VideoAcceptanceAndroidTest {
                     }
                     result.put("result", "decoded")
                 } else {
-                    // Metadata acceptance and exact-byte export remain required
-                    // on devices with no decoder. No decoder case is skipped.
                     assertTrue("$name must expose its unsupported video track", onVideoMain {
                         player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
                     })

@@ -1,5 +1,3 @@
-//! Durable source-side publication of committed objects to a shared collection.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -16,39 +14,25 @@ use rusqlite::params;
 use crate::db::map_sqlite;
 use crate::{CatalogDb, sharing, sharing_log, store, sync_keys, sync_membership, sync_rotation};
 
-/// Maximum source objects returned to a host in one call.
 pub const PAGE_MAX: usize = 64;
 
-/// One active original stream in the requested source collection.
 #[derive(Clone, Copy)]
 pub struct Candidate {
-    /// Stable object identifier.
     pub object_id: Id,
-    /// Generation of the committed source object.
     pub object_generation: u64,
-    /// Primary original stream identifier.
     pub stream_id: Id,
-    /// Revision of the primary original stream.
     pub stream_revision: u32,
-    /// Per-object remote transfer identifier; the source's local container path ID.
     pub store_id: Id,
-    /// Committed container byte count.
     pub container_length: u64,
-    /// Authenticated ordered chunk commitment.
     pub container_commitment: [u8; 32],
 }
 
-/// Stable signed records and ciphertext identity for one published object.
 pub struct Publication {
-    /// Source container identity.
     pub candidate: Candidate,
-    /// Durable signed creation operation.
     pub create_operation: CollectionOperation,
-    /// Durable signed commit operation.
     pub commit_operation: CollectionOperation,
 }
 
-/// Lists active originals in ascending object ID order. A zero cursor is the start.
 pub fn candidates(
     db: &CatalogDb,
     collection_id: &Id,
@@ -84,7 +68,6 @@ pub fn candidates(
         .collect()
 }
 
-/// Resolves an active original stream without accepting an arbitrary file path.
 pub fn candidate(db: &CatalogDb, collection_id: &Id, object_id: &Id) -> Result<Candidate> {
     candidate_in(db, collection_id, object_id, false)
 }
@@ -140,7 +123,6 @@ fn candidate_in(
     })
 }
 
-/// Refuses source transfer while the collection's forward-only rotation is open.
 pub fn ensure_ready(
     db: &CatalogDb,
     root: &Key,
@@ -175,7 +157,6 @@ pub fn ensure_ready(
     Ok(())
 }
 
-/// Authors one CreateObject/CommitObject pair and reuses durable bytes on retry.
 pub fn publish_page(
     db: &mut CatalogDb,
     root: &Key,
@@ -390,8 +371,6 @@ fn publish_page_in(
     Ok(published)
 }
 
-/// Publishes a source tombstone before key erasure. The durable transport outbox
-/// retains it after the object row and its ciphertext are collected.
 pub fn publish_deletion(
     db: &mut CatalogDb,
     root: &Key,
@@ -435,8 +414,6 @@ pub fn publish_deletion(
         return Ok(());
     }
     let item = candidate_in(db, &collection, object_id, true)?;
-    // An epoch can change after the original publication. Recreate its
-    // key-free causal prefix in the current stream before signing deletion.
     publish_page_in(db, root, vault_id, collection, &[item], true)?;
     let membership = sync_membership::load(db)?.ok_or_else(|| {
         Error::new(

@@ -1,29 +1,3 @@
-//! Re-encryption of objects whose key a revoked member may hold, ADR-0069.
-//!
-//! A rotation rewraps each object key under the new epoch and keeps the key.
-//! A member removed by the rotation that already opened an object therefore
-//! still opens every container of it. This module replaces each such object
-//! with a copy under a fresh object key: the original is written again through
-//! the import writer, so the journal of ADR-0012 and the padding of ADR-0066
-//! apply, and the copy activates, with its display assets, in the catalog
-//! transaction that starts the deletion of the old object. The deletion sweep
-//! then destroys the old envelope, truncates the WAL, and unlinks the old
-//! containers.
-//!
-//! The work is an operation that the host starts after unlock, in the
-//! foreground, and that a lock cancels. It never runs inside an unlock. It
-//! holds the session only for one chunk or one catalog step at a time, so host
-//! calls proceed while a large object is copied, and it observes cancellation
-//! between chunks. The candidates come from catalog state, not from a cursor,
-//! so the next run resumes after a cancellation or a crash. A cancelled copy
-//! restarts from its first chunk under new key material, because a dead
-//! import is never resumed; the smallest objects come first, so a large
-//! object that needs an uninterrupted session does not hold back the rest.
-//!
-//! An object that fails is not retried by this process until its backoff
-//! ends, so it does not block the others. An original that does not
-//! authenticate is marked corrupt, which is durable and which the host shows.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
@@ -37,9 +11,6 @@ use crate::operation::{Operation, OperationKind, Shared, Stage};
 use crate::panic::guard_status_for;
 use crate::registry::{self, Entry, Handle, Kind};
 
-/// The largest display asset that is copied. A larger one is not copied, and
-/// the host shows the original in its place, as it does for any object
-/// without a display asset.
 const DERIVED_ASSET_MAX: u64 = 32 * 1024 * 1024;
 
 const DERIVED_KINDS: [StreamKind; 7] = [
@@ -52,18 +23,12 @@ const DERIVED_KINDS: [StreamKind; 7] = [
     StreamKind::VideoStoryboard,
 ];
 
-/// The first backoff after a failure. Each further failure doubles it.
 const BACKOFF_FIRST_MS: u64 = 60_000;
 
-/// The longest backoff, one day.
 const BACKOFF_MAX_MS: u64 = 86_400_000;
 
-/// Failures of this process, per object: the count and the earliest time of
-/// the next attempt. Object identifiers are random, so one map serves every
-/// identity a process opens.
 static FAILURES: Mutex<BTreeMap<Id, (u32, u64)>> = Mutex::new(BTreeMap::new());
 
-/// The delay before an object that failed `count` times is tried again.
 #[must_use]
 const fn backoff_ms(count: u32) -> u64 {
     let shift = if count == 0 { 0 } else { count - 1 };
@@ -95,9 +60,6 @@ fn backing_off(object_id: &Id, now_ms: u64) -> bool {
         .is_some_and(|(_, retry_at)| *retry_at > now_ms)
 }
 
-/// The objects still to re-encrypt, and the objects that cannot be
-/// re-encrypted now: an original that does not authenticate, or an object
-/// whose last attempt in this process failed.
 pub(crate) fn counts(session: &Session) -> Result<(u64, u64)> {
     let root = session.root_secret()?.duplicate();
     let db = session.catalog_ref()?;
@@ -113,10 +75,6 @@ pub(crate) fn counts(session: &Session) -> Result<(u64, u64)> {
     Ok((pending, corrupt.saturating_add(failing)))
 }
 
-/// Runs one pass over the candidates.
-///
-/// It returns `CANCELLED` when the operation is cancelled, and success
-/// otherwise, also when some objects failed: [`counts`] reports them.
 pub(crate) fn run(
     guarded: &Mutex<Session>,
     now_ms: &dyn Fn() -> u64,
@@ -159,9 +117,6 @@ fn run_with(
                 let mut session = registry::lock(guarded);
                 crate::product::finish_pending_deletions(&mut session, now_ms())?;
             }
-            // A lock cancels the operation before it closes the session; a
-            // session that is already locked or expired ends the pass the
-            // same way, and no object is charged with a failure.
             Err(error)
                 if matches!(
                     error.status(),
@@ -178,8 +133,6 @@ fn run_with(
                     error.status(),
                     ChurStatus::ObjectCorrupt | ChurStatus::ObjectIncomplete
                 ) {
-                    // The original does not authenticate, so no copy can be
-                    // made. The corrupt state is durable and the host shows it.
                     let mut session = registry::lock(guarded);
                     let _ = store::mark_corrupt(session.catalog()?, retired);
                 }
@@ -191,13 +144,6 @@ fn run_with(
     Ok(())
 }
 
-/// Copies one object under a fresh key and commits the copy, with its
-/// display assets, together with the start of the old object's deletion. It
-/// does not run the deletion.
-///
-/// The session is locked for one chunk or one catalog step at a time, and
-/// `cancelled` is observed between chunks. A cancellation or an error leaves
-/// the old object as it was and no copy behind.
 pub(crate) fn replace(
     guarded: &Mutex<Session>,
     retired: &Id,
@@ -225,7 +171,6 @@ fn replace_bounded(
         );
         let metadata = store::active_metadata(db, retired)?;
         let streams = store::streams(db, retired)?;
-        // Opening a reader authenticates the manifest and the final commit.
         let source = reader::open(&session, retired, StreamKind::Original)?;
         let mut assets = Vec::new();
         let mut kinds = BTreeSet::new();
@@ -234,8 +179,6 @@ fn replace_bounded(
             if !DERIVED_KINDS.contains(&kind) || !kinds.insert(kind.value()) {
                 continue;
             }
-            // A display asset that cannot be read, or that is above the
-            // bound, is not copied; it does not fail the object.
             if let Ok(asset) = reader::open(&session, retired, kind)
                 && asset.size() <= asset_max
             {
@@ -263,8 +206,6 @@ fn replace_bounded(
         (object, metadata, source, assets, writing)
     };
 
-    // The copy and the display assets. Each chunk is read without the
-    // session and written under it.
     let mut sealed_assets = Vec::new();
     let copied = (|| {
         let mut offset = 0;
@@ -282,7 +223,6 @@ fn replace_bounded(
                 break;
             }
         }
-        // One display asset is in memory at a time.
         for (kind, asset) in &mut assets {
             ensure!(!cancelled(), Cancelled, "re-encryption was cancelled");
             let (width, height) = asset.dimensions();
@@ -307,9 +247,6 @@ fn replace_bounded(
     drop(source);
     drop(assets);
     let transaction = writing.transaction_id();
-    // Only the journal records of this copy are abandoned. A host import or
-    // display asset that runs on the same session between chunks keeps its
-    // own live record.
     let mut own = vec![transaction];
     own.extend(
         sealed_assets
@@ -327,7 +264,6 @@ fn replace_bounded(
         abandon(&mut session);
         return Err(error);
     }
-    // The verification of the written container needs no session.
     let sealed = match writing.seal(cancelled) {
         Ok(sealed) => sealed,
         Err(error) => {
@@ -363,13 +299,6 @@ fn replace_bounded(
     }
 }
 
-/// Starts one re-encryption pass, ADR-0069.
-///
-/// The host starts it after unlock while the application is in the
-/// foreground, polls it with `chur_operation_poll`, and cancels it with
-/// `chur_operation_cancel`; a lock cancels it. `processed` and `total` count
-/// objects. A pass that finds no candidate ends at once with success.
-///
 /// # Safety
 ///
 /// `out_operation` points to a writable handle.
@@ -397,10 +326,6 @@ pub unsafe extern "C" fn chur_reencryption_begin(
     })
 }
 
-/// Reports the objects still to re-encrypt and the objects that cannot be
-/// re-encrypted now, ADR-0069. Both are zero in an identity with no
-/// completed rotation that it owns.
-///
 /// # Safety
 ///
 /// `out_pending` and `out_failed` point to writable values.
@@ -486,9 +411,6 @@ mod tests {
         .expect("import")
     }
 
-    /// A shared vault with four objects, one published to the own-device log
-    /// and the sharing log, one trashed, one with two metadata revisions and
-    /// extracted text, whose recipient was revoked and whose rewrap completed.
     fn fixture() -> Fixture {
         let directory = Directory(
             std::env::temp_dir().join(format!("chur-reencrypt-{}", random::id().unwrap().to_hex())),
@@ -535,7 +457,6 @@ mod tests {
             NOW,
         )
         .unwrap();
-        // A second metadata revision and extracted text.
         let captioned = objects[2];
         let mut revision =
             store::active_metadata(session.catalog_ref().unwrap(), &captioned).unwrap();
@@ -577,7 +498,6 @@ mod tests {
             true,
         )
         .unwrap();
-        // Peers learn of one object through both logs.
         let published = objects[1];
         let candidate =
             sharing_publication::candidate(session.catalog_ref().unwrap(), &collection, &published)
@@ -599,7 +519,6 @@ mod tests {
         )
         .unwrap();
         let trashed = objects[3];
-        // A video with a saved resume position.
         let video = chur_media::import::import_bytes(
             &mut session,
             import::SourceCapability {
@@ -647,7 +566,6 @@ mod tests {
         }
     }
 
-    /// Locks, then runs what every unlock runs before the session becomes a handle.
     fn reopen(fixture: &mut Fixture) {
         fixture.session.get_mut().unwrap().lock().unwrap();
         let mut session = vault::unlock_with_password(&fixture.root, PASSWORD, NOW + 5).unwrap();
@@ -661,7 +579,6 @@ mod tests {
         fixture.session.lock().unwrap()
     }
 
-    /// Every object id that is active or trashed.
     fn stored_ids(session: &Session) -> Vec<Id> {
         let mut ids = chur_catalog::transfer::all(session.catalog_ref().unwrap())
             .unwrap()
@@ -683,7 +600,6 @@ mod tests {
         all
     }
 
-    /// No stored container opens under any of `keys`, and no old container is left.
     fn old_keys_open_nothing(session: &Session, keys: &[(Id, Key, Vec<Id>)]) {
         let mut streams = 0;
         store::for_each_stream_ordered(session.catalog_ref().unwrap(), |id, stream| {
@@ -782,13 +698,11 @@ mod tests {
         old_keys_open_nothing(&session, &keys);
         assert_eq!(counts(&session).unwrap(), (0, 0));
         let ids = stored_ids(&session);
-        // The import time is kept.
         let kept: BTreeSet<u64> = ids
             .iter()
             .map(|id| store::object(db, id).unwrap().import_time_ms)
             .collect();
         assert_eq!(kept, import_times);
-        // Favourite, album, display asset, Trash state.
         assert_eq!(
             ids.iter()
                 .filter(|id| store::object(db, id).unwrap().favorite)
@@ -817,14 +731,12 @@ mod tests {
                 .count(),
             1
         );
-        // The resume position of the video.
         let video = ids
             .iter()
             .find(|id| store::object(db, id).unwrap().media_kind == MediaClass::Video)
             .unwrap();
         assert_ne!(*video, fixture.video);
         assert_eq!(chur_catalog::playback::get(db, video).unwrap(), 4_000);
-        // Both metadata revisions and the extracted text.
         let captioned = ids
             .iter()
             .find(|id| store::active_metadata(db, id).unwrap().caption.is_some())
@@ -842,7 +754,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].object_id, *captioned);
         assert_ne!(*captioned, fixture.captioned);
-        // Every copy is under the current epoch at generation 1.
         for id in &ids {
             let collection = store::object(db, id).unwrap().collection_id;
             let current = store::collection(db, &collection).unwrap().current_epoch;
@@ -867,7 +778,6 @@ mod tests {
         let state =
             sync_receive::load_materialized_state(session.catalog_ref().unwrap(), &keys).unwrap();
         assert!(state.object_is_purged(&fixture.published));
-        // The sharing log carries the purge of the published identifier.
         let collection = chur_media::keys::ensure_default_collection(&mut session).unwrap();
         let sharing = chur_catalog::sharing::load(session.catalog_ref().unwrap(), &collection)
             .unwrap()
@@ -903,7 +813,6 @@ mod tests {
         )
         .unwrap();
         assert!(purged);
-        // The old identifier is gone and stays reserved, so no peer can fetch it.
         assert!(store::object(session.catalog_ref().unwrap(), &fixture.published).is_err());
         assert!(
             store::object_id_reserved(session.catalog_ref().unwrap(), &fixture.published).unwrap()
@@ -920,7 +829,6 @@ mod tests {
         let largest = *ids.last().unwrap();
         let calls = Cell::new(0);
         let cancelled = || {
-            // Between chunks, the session is free for host calls.
             assert!(fixture.session.try_lock().is_ok());
             calls.set(calls.get() + 1);
             calls.get() > 1
@@ -942,7 +850,6 @@ mod tests {
         assert_eq!(counts(&session(&fixture)).unwrap(), (0, 0));
     }
 
-    /// A host import that is still writing when re-encryption stops.
     fn host_import(fixture: &Fixture) -> import::Import {
         let mut session = session(fixture);
         let mut writing = import::begin(
@@ -967,7 +874,6 @@ mod tests {
     fn a_stopped_pass_leaves_a_host_import_on_the_same_session_intact() {
         let fixture = fixture();
         let ids = stored_ids(&session(&fixture));
-        // Cancellation.
         let writing = host_import(&fixture);
         let calls = Cell::new(0);
         let cancelled = || {
@@ -988,7 +894,6 @@ mod tests {
                 .commit(&mut session, "application/octet-stream", NOW + 3)
                 .unwrap()
         };
-        // An error: the original no longer authenticates.
         let writing = host_import(&fixture);
         {
             let session = session(&fixture);
@@ -1057,7 +962,6 @@ mod tests {
                     .root_dir()
                     .container(&session.object_store_id(), &stream.container_path_id)
             };
-            // One original no longer authenticates; another is unreadable.
             let corrupt_path = path(&corrupt);
             let mut bytes = std::fs::read(&corrupt_path).unwrap();
             let middle = bytes.len() / 2;
@@ -1074,10 +978,8 @@ mod tests {
                     .state,
                 ObjectState::Corrupt
             );
-            // The others were replaced; the two failures are reported.
             assert_eq!(counts(&session).unwrap(), (1, 2));
         }
-        // The unreadable object is not retried before its backoff ends.
         assert!(backing_off(&missing, NOW + 10 + BACKOFF_FIRST_MS - 1));
         assert!(!backing_off(&missing, NOW + 10 + BACKOFF_FIRST_MS));
         assert_eq!(backoff_ms(1), 60_000);
@@ -1094,8 +996,6 @@ mod tests {
             let ids = stored_ids(&session);
             (contents(&session), old_keys(&session, &ids))
         };
-        // The process dies after one chunk: the journal is live and nothing
-        // is activated.
         {
             let mut session = session(&fixture);
             let mut writing = import::begin(
@@ -1133,8 +1033,6 @@ mod tests {
             let ids = stored_ids(&session);
             (contents(&session), ids.clone(), old_keys(&session, &ids))
         };
-        // Kill point 1: the copy is active and the old object is in step 1 of
-        // its deletion. No listable duplicate exists.
         let first = replace(&fixture.session, &ids[0], NOW + 2, &|| false).unwrap();
         {
             let session = session(&fixture);
@@ -1152,8 +1050,6 @@ mod tests {
             assert!(store::object(session.catalog_ref().unwrap(), &ids[0]).is_err());
             assert!(store::object(session.catalog_ref().unwrap(), &first).is_ok());
         }
-        // Kill point 2: the old key envelope is erased, the containers and
-        // rows are not yet removed.
         replace(&fixture.session, &ids[1], NOW + 3, &|| false).unwrap();
         {
             let mut session = session(&fixture);
@@ -1203,7 +1099,6 @@ mod tests {
                 )
                 .unwrap();
             }
-            // The first asset can no longer be read.
             let stream = store::streams(session.catalog_ref().unwrap(), &ids[0])
                 .unwrap()
                 .into_iter()
@@ -1218,7 +1113,6 @@ mod tests {
             ids
         };
         let unreadable = replace(&fixture.session, &targets[0], NOW + 2, &|| false).unwrap();
-        // The second asset is above a lowered bound.
         let oversized =
             replace_bounded(&fixture.session, &targets[1], NOW + 2, &|| false, 512).unwrap();
         let session = session(&fixture);
@@ -1231,8 +1125,6 @@ mod tests {
     #[test]
     fn unlock_does_not_reencrypt_and_the_c_abi_runs_the_pass() {
         let mut fixture = fixture();
-        // The runtime unlocks at the real time, when the fixture's Trash
-        // deadline has passed, so the trashed object is restored first.
         chur_catalog::trash::set(
             session(&fixture).catalog().unwrap(),
             &[fixture.trashed],

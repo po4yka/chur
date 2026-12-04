@@ -21,7 +21,6 @@ class MediaDetailsTest {
             favorite = true, state = 1, integritySummary = 4, thumbnailReady = false,
         )
         assertEquals("1:05 · 1920×1080 · 1 MB · Favorite", mediaDetails(item))
-        // A row speaks every fact its details line shows, in words.
         assertEquals("Video, 1 minute 5 seconds, Favorite, 1920 by 1080, 1 MB", rowLabel(item, 1))
         assertEquals("Audio, 0 B", rowLabel(item.copy(mediaKind = 3, plaintextSize = 0, width = 0, height = 0,
             durationMs = 0, favorite = false), 2))
@@ -29,7 +28,6 @@ class MediaDetailsTest {
             durationMs = 0, favorite = false)))
     }
 
-    /** `DESIGN.md` §23.2: a tile is spoken as its kind, its length in words, and its state. */
     @Test
     fun a_tile_speaks_its_kind_length_favorite_and_state_and_nothing_private() {
         val photo = ObjectProjection(
@@ -55,15 +53,10 @@ class MediaDetailsTest {
         labels.forEach { (expected, item) ->
             val label = tileLabel(item)
             assertEquals(expected, label)
-            // §23.2 do-not-announce: no object ID, not even a part of it.
             assertFalse(Regex("[0-9a-f]{6}").containsMatchIn(label), label)
         }
     }
 
-    /**
-     * The viewer's Info names the capture date it has, §8.1 of the catalog,
-     * and never one that was substituted, and it gives a video its length.
-     */
     @Test
     fun info_shows_the_capture_date_and_the_length() {
         val video = ObjectDetail(

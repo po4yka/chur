@@ -9,7 +9,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Executes the shared mosaic through the native Skia canvas. */
 class ThumbnailMosaicIosTest {
     @Test
     fun square_portrait_and_panorama_use_only_the_center_square() {
@@ -52,13 +51,10 @@ class ThumbnailMosaicIosTest {
         paint.color = Color.Green
         canvas.drawRect(Rect(0f, 16f, 16f, 32f), paint)
         val output = pixels(thumbnailMosaic(image))
-        // These stripes disappear only when reduced to 8 px before enlargement.
-        // A direct 32 -> 16 resize keeps alternating white and black.
         for (x in listOf(1, 2, 5)) assertRgbNear(output[3 * 16 + x], 128, 128, 128)
         assertRgbNear(output[3 * 16 + 13], 64, 64, 192)
         assertRgbNear(output[13 * 16 + 2], 0, 255, 0)
         assertRgbNear(output[13 * 16 + 13], 128, 128, 128)
-        // Low interpolation mixes 1/4 and 3/4 of the two adjacent cells here.
         assertRgbNear(output[3 * 16 + 7], 112, 112, 144)
         assertRgbNear(output[3 * 16 + 8], 80, 80, 176)
         assertTrue(output.all { (it ushr 24) == 255 })

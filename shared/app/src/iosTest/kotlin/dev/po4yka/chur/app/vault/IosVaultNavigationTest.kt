@@ -32,8 +32,6 @@ class IosVaultNavigationTest {
         val viewerController = nav.topViewController
         val creations = scene.created.size
         scene.show(listOf(root, parent, child, viewer), VaultDestination.ALBUMS)
-        // ObjC getters can create a new Kotlin wrapper for the same native
-        // controller. UIViewController's NSObject equality checks its identity.
         assertTrue(viewerController!!.isEqual(nav.topViewController))
         assertEquals(creations, scene.created.size)
         assertTrue(nav.navigationBarHidden)
@@ -76,8 +74,6 @@ class IosVaultNavigationTest {
         scene.show(listOf(root, album, viewer), VaultDestination.ALBUMS)
         val nav = scene.chrome.navigationControllers[VaultDestination.ALBUMS.ordinal]
         val original = nav.topViewController!!
-        // UIKit announces the prospective target, then re-shows the original
-        // top when an edge gesture is cancelled. No shared pop may run early.
         scene.chrome.navigationController(nav, willShowViewController = scene.controllers.getValue(album), animated = true)
         assertTrue(scene.chrome.transitionInFlight)
         assertTrue(scene.popped.isEmpty())
@@ -139,7 +135,6 @@ class IosVaultNavigationTest {
         scene.chrome.tabBarController(scene.chrome.controller,
             shouldSelectViewController = scene.chrome.navigationControllers.last())
         assertEquals(0, destinations)
-        // Browse callbacks captured before suspension also honor the guard.
         val menu = nav.topViewController!!.navigationItem.rightBarButtonItems!!
             .filterIsInstance<platform.UIKit.UIBarButtonItem>().mapNotNull { it.menu }.single()
         val item = menu.children.filterIsInstance<platform.UIKit.UIAction>().first { it.title == "All media" }
@@ -262,9 +257,6 @@ class IosVaultNavigationTest {
 
         fun pop(nav: UINavigationController) {
             nav.popViewControllerAnimated(false)
-            // UIKit need not send appearance callbacks when a unit-test
-            // controller is not window-backed. Deliver the completion only
-            // after the actual native stack operation; duplicate delivery is safe.
             chrome.navigationController(nav, didShowViewController = nav.topViewController!!, animated = false)
         }
     }

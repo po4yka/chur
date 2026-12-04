@@ -27,23 +27,8 @@ import kotlin.math.sqrt
 
 public const val DefaultBlockRatio: Float = 0.22f
 
-/** Historical text-rendering reference. This value is not a photo privacy guarantee. */
 public const val MinimumSafeBlockRatio: Float = 0.18f
 
-/**
- * Draws content through software bitmap canvases as a mosaic.
- *
- * [blockRatio] sets the nominal cell size as a fraction of the content height, before the
- * [minBlockSize] and [maxBlockSize] limits apply. [featherEdges] reduces alpha at the edges;
- * it does not blur the mosaic or blend it with the original content.
- *
- * Android hardware bitmaps and content that requires hardware graphics layers are not supported.
- * Decode images to software bitmaps before use. Rendering errors propagate; the effect does not
- * display the original content as a fallback. Semantics and the source data remain accessible.
- * Use the thumbnail rendition cache for the gallery, rather than this per-frame effect.
- *
- * Buffer storage is limited to 16 MiB. Extreme layouts use a coarser grid to meet this limit.
- */
 public fun Modifier.mosaic(
     blockRatio: Float = DefaultBlockRatio,
     minBlockSize: Dp = 4.dp,
@@ -63,12 +48,6 @@ public fun Modifier.mosaic(
     }
 }
 
-/**
- * Draws [content] as one mosaic, with the same parameters as [Modifier.mosaic].
- * [modifier] applies to the outer container; its padding and background stay outside the mosaic.
- * This changes pixels only. It does not remove content from accessibility or protect source data.
- * See [Modifier.mosaic] for the software canvas restriction and buffer limit.
- */
 @Composable
 public fun Mosaic(
     modifier: Modifier = Modifier,
@@ -94,7 +73,6 @@ internal fun validateMosaicParameters(blockRatio: Float, minBlockSize: Dp, maxBl
     require(minBlockSize <= maxBlockSize) { "minBlockSize must not exceed maxBlockSize" }
 }
 
-// An ARGB pixel uses four bytes. The intermediate bitmap has four times the coarse pixel count.
 internal const val MosaicBufferByteLimit: Long = 16L * 1024L * 1024L
 private const val MosaicMaxCoarsePixels: Long = MosaicBufferByteLimit / (4L * 5L)
 
@@ -120,7 +98,6 @@ internal fun mosaicGeometry(
     }
     if (size.width < 1f || size.height < 1f) return null
 
-    // Double arithmetic also handles finite Float parameters whose product exceeds Float.MAX_VALUE.
     val nominalCellSizePx = (size.height.toDouble() * blockRatio)
         .coerceIn(minBlockSize.value.toDouble() * density, maxBlockSize.value.toDouble() * density)
         .coerceAtLeast(1.0)
@@ -144,7 +121,6 @@ internal fun mosaicGeometry(
     )
 }
 
-/** All native buffers and masks belong to one drawWithCache instance, never a global cache. */
 internal class MosaicRaster(val geometry: MosaicGeometry, featherEdges: Boolean) {
     val coarseBitmap = ImageBitmap(geometry.coarseSize.width, geometry.coarseSize.height)
     val intermediateBitmap = ImageBitmap(
@@ -181,8 +157,6 @@ internal fun DrawScope.drawMosaic(raster: MosaicRaster, content: DrawScope.() ->
     val intermediateSizePx = Size(
         geometry.intermediateSizePx.width.toFloat(), geometry.intermediateSizePx.height.toFloat(),
     )
-    // Content keeps its logical layout size; only the target bitmap and transform are coarse.
-    // Using coarseSize here would scale size-relative draw commands twice.
     draw(this, layoutDirection, raster.coarseCanvas, geometry.contentSizePx) {
         drawRect(Color.Transparent, size = coarseSize, blendMode = BlendMode.Src)
         scale(

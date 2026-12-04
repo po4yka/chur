@@ -17,7 +17,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** A private dialog is its own window, and that window is excluded too, `ANDROID.md` §20.3. */
 @RunWith(AndroidJUnit4::class)
 class PrivateDialogCaptureTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -46,7 +45,6 @@ class PrivateDialogCaptureTest {
                 instrumentation.runOnMainSync {
                     dialogRoot = WindowInspector.getGlobalWindowViews()
                         .firstOrNull {
-                            // A dialog window of this activity: TYPE_APPLICATION, not the base window.
                             it !== activity.window.decorView && it.isAttachedToWindow &&
                                 (it.layoutParams as? WindowManager.LayoutParams)?.type ==
                                 WindowManager.LayoutParams.TYPE_APPLICATION

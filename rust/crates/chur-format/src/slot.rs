@@ -1,13 +1,3 @@
-//! The four v1 key-slot bodies.
-//!
-//! `docs/format/KEY_SLOT_BODIES_V1.md` owns the `slot_body` of every family and
-//! its AAD tuple. A slot protects one `VaultRootSecret`; it never encrypts
-//! media and carries no private user metadata.
-//!
-//! Every family AAD repeats the same six binding elements before its
-//! family-specific elements, so a slot is bound to one vault, one slot
-//! identity, one family, one suite, and one generation whatever its shape.
-
 use chur_core::limits::{GCM_NONCE_LEN, ID_LEN, NONCE_LEN, WRAPPED_KEY_LEN, slot as bounds};
 use chur_core::status::ChurStatus;
 use chur_core::{Error, Id, Result, ensure};
@@ -23,42 +13,27 @@ use crate::constants::{
     SLOT_VERSION_V1, SUITE_V1, SlotType,
 };
 
-/// The `wrap_suite_id` of every family whose AEAD runs in Rust.
 pub const WRAP_SUITE_RUST: u16 = SUITE_V1;
 
-/// The `wrap_suite_id` of the Android Keystore family: AES-256-GCM performed by
-/// the platform keystore, allocated in `CANONICAL_ENCODING_V1.md` §15.2.
 pub const WRAP_SUITE_ANDROID_KEYSTORE: u16 = 0x0002;
 
 fn bad(context: &'static str) -> Error {
     Error::new(ChurStatus::NonCanonicalEncoding, context)
 }
 
-/// The six binding elements every family AAD repeats, §1.
-///
-/// They are the key-slot descriptor header fields of
-/// `docs/format/VAULT_DESCRIPTOR_V1.md` §7 plus the `vault_id` of §2.1 there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotBinding {
-    /// The vault this slot opens.
     pub vault_id: Id,
-    /// The slot identity.
     pub slot_id: Id,
-    /// The slot family.
     pub slot_type: SlotType,
-    /// The slot format version.
     pub slot_version: u16,
-    /// The wrapping suite of this family.
     pub wrap_suite_id: u16,
-    /// The generation of this slot.
     pub slot_generation: u64,
 }
 
 impl SlotBinding {
-    /// Encoded length of the six elements: 45 bytes.
     pub const LEN: usize = ID_LEN + ID_LEN + 1 + 2 + 2 + 8;
 
-    /// A v1 binding with the version and wrap suite its family requires.
     #[must_use]
     pub const fn v1(vault_id: Id, slot_id: Id, slot_type: SlotType, slot_generation: u64) -> Self {
         Self {
@@ -74,14 +49,6 @@ impl SlotBinding {
         }
     }
 
-    /// Checks the version, the family-to-suite pairing, and the generation.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::UnsupportedVersion`] for an unsupported
-    /// `slot_version`, [`ChurStatus::UnsupportedSuite`] for a pairing the
-    /// descriptor limits reject, and [`ChurStatus::InvalidInput`] for a
-    /// generation with no successor.
     pub fn check(&self) -> Result<()> {
         ensure!(
             self.slot_version == SLOT_VERSION_V1,
@@ -132,15 +99,6 @@ fn unwrap_root(plaintext: &[u8]) -> Result<Key> {
     Ok(Key::new(bytes))
 }
 
-// ---------------------------------------------------------------------------
-// Password slot
-// ---------------------------------------------------------------------------
-
-/// `PasswordSlotBodyV1`, §3.
-///
-/// Every Argon2 parameter is an AAD element, so lowering `memory_kib` in a
-/// stored slot changes the AAD and the unwrap fails even if the parser bound
-/// were removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasswordSlotBody {
     params: Argon2Params,
@@ -150,19 +108,11 @@ pub struct PasswordSlotBody {
 }
 
 impl PasswordSlotBody {
-    /// Encoded length for a given salt length.
     #[must_use]
     pub const fn len_for(salt_length: usize) -> usize {
         2 + 1 + 1 + 4 + 4 + 4 + 4 + salt_length + NONCE_LEN + WRAPPED_KEY_LEN
     }
 
-    /// Wraps a root secret under a password.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] for an out-of-range salt,
-    /// [`ChurStatus::KdfMemoryUnavailable`] when the device cannot run the
-    /// profile, and the binding errors of [`SlotBinding::check`].
     pub fn seal(
         binding: &SlotBinding,
         password_bytes: &[u8],
@@ -184,12 +134,6 @@ impl PasswordSlotBody {
         })
     }
 
-    /// Unwraps the root secret.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::AuthenticationFailed`] when the password is wrong
-    /// or the record is damaged. The two are one external result.
     pub fn open(&self, binding: &SlotBinding, password_bytes: &[u8]) -> Result<Key> {
         binding.check()?;
         let aad = Self::aad(binding, self.params, &self.salt)?;
@@ -204,12 +148,6 @@ impl PasswordSlotBody {
         unwrap_root(&plaintext)
     }
 
-    /// The §3 AAD.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] when the salt exceeds the
-    /// `u32` length prefix, which the parser bound already prevents.
     pub fn aad(binding: &SlotBinding, params: Argon2Params, salt: &[u8]) -> Result<Vec<u8>> {
         Ok(binding
             .open_tuple(tag::SLOT_PASSWORD)
@@ -223,7 +161,6 @@ impl PasswordSlotBody {
             .finish())
     }
 
-    /// Encodes the body.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::len_for(self.salt.len()));
@@ -242,17 +179,6 @@ impl PasswordSlotBody {
         writer.finish()
     }
 
-    /// Decodes a body.
-    ///
-    /// Every bound of §8 is checked before Argon2 could run, so a rejected body
-    /// costs no derivation.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::UnsupportedVersion`] for an unknown profile,
-    /// [`ChurStatus::ResourceLimitExceeded`] for a parameter outside §18.3, and
-    /// [`ChurStatus::NonCanonicalEncoding`] for a wrong length or trailing
-    /// bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -286,27 +212,17 @@ impl PasswordSlotBody {
         })
     }
 
-    /// The validated Argon2id parameters.
     #[must_use]
     pub const fn params(&self) -> Argon2Params {
         self.params
     }
 
-    /// The salt.
     #[must_use]
     pub fn salt(&self) -> &[u8] {
         &self.salt
     }
 }
 
-// ---------------------------------------------------------------------------
-// Recovery slot
-// ---------------------------------------------------------------------------
-
-/// `RecoverySlotBodyV1`, §4: exactly 74 bytes.
-///
-/// The recovery secret is high-entropy, so no password KDF runs and no salt is
-/// stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoverySlotBody {
     slot_nonce: Nonce,
@@ -314,14 +230,8 @@ pub struct RecoverySlotBody {
 }
 
 impl RecoverySlotBody {
-    /// Exact encoded length.
     pub const LEN: usize = 2 + NONCE_LEN + WRAPPED_KEY_LEN;
 
-    /// Derives `RecoveryKEK`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error only if the derivation itself fails.
     pub fn kek(recovery_secret: &Key, binding: &SlotBinding) -> Result<Key> {
         kdf::derive_from(
             recovery_secret,
@@ -330,11 +240,6 @@ impl RecoverySlotBody {
         )
     }
 
-    /// Wraps a root secret under a recovery secret.
-    ///
-    /// # Errors
-    ///
-    /// As [`SlotBinding::check`], plus an AEAD failure.
     pub fn seal(
         binding: &SlotBinding,
         recovery_secret: &Key,
@@ -354,12 +259,6 @@ impl RecoverySlotBody {
         })
     }
 
-    /// Unwraps the root secret.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::AuthenticationFailed`] for a wrong secret or a
-    /// damaged record.
     pub fn open(&self, binding: &SlotBinding, recovery_secret: &Key) -> Result<Key> {
         binding.check()?;
         let plaintext = aead::open(
@@ -377,7 +276,6 @@ impl RecoverySlotBody {
         unwrap_root(&plaintext)
     }
 
-    /// The §4 AAD, exactly 68 bytes.
     #[must_use]
     pub fn aad(binding: &SlotBinding) -> Vec<u8> {
         binding
@@ -386,7 +284,6 @@ impl RecoverySlotBody {
             .finish()
     }
 
-    /// Encodes the body.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -398,11 +295,6 @@ impl RecoverySlotBody {
         writer.finish()
     }
 
-    /// Decodes a body.
-    ///
-    /// # Errors
-    ///
-    /// As [`PasswordSlotBody::decode`], minus the Argon2 checks.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -425,15 +317,6 @@ impl RecoverySlotBody {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Apple Keychain slot
-// ---------------------------------------------------------------------------
-
-/// `AppleKeychainSlotBodyV1`, §6: exactly 90 bytes.
-///
-/// The Keychain holds a random `DeviceUnlockSecret` as a `ThisDeviceOnly` item
-/// and Rust performs the AEAD, which is what keeps the family test-vectorable
-/// at the Rust envelope layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppleKeychainSlotBody {
     keychain_item_id: Id,
@@ -442,14 +325,8 @@ pub struct AppleKeychainSlotBody {
 }
 
 impl AppleKeychainSlotBody {
-    /// Exact encoded length.
     pub const LEN: usize = 2 + ID_LEN + NONCE_LEN + WRAPPED_KEY_LEN;
 
-    /// Derives `AppleDeviceKEK` from the Keychain-held secret.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error only if the derivation itself fails.
     pub fn kek(device_unlock_secret: &Key, binding: &SlotBinding) -> Result<Key> {
         kdf::derive_from(
             device_unlock_secret,
@@ -458,11 +335,6 @@ impl AppleKeychainSlotBody {
         )
     }
 
-    /// Wraps a root secret under a Keychain-held secret.
-    ///
-    /// # Errors
-    ///
-    /// As [`RecoverySlotBody::seal`].
     pub fn seal(
         binding: &SlotBinding,
         device_unlock_secret: &Key,
@@ -484,11 +356,6 @@ impl AppleKeychainSlotBody {
         })
     }
 
-    /// Unwraps the root secret.
-    ///
-    /// # Errors
-    ///
-    /// As [`RecoverySlotBody::open`].
     pub fn open(&self, binding: &SlotBinding, device_unlock_secret: &Key) -> Result<Key> {
         binding.check()?;
         let plaintext = aead::open(
@@ -506,10 +373,6 @@ impl AppleKeychainSlotBody {
         unwrap_root(&plaintext)
     }
 
-    /// The §6 AAD, exactly 74 bytes.
-    ///
-    /// `keychain_item_id` is not an element: it names where the secret is
-    /// stored and never selects a construction.
     #[must_use]
     pub fn aad(binding: &SlotBinding) -> Vec<u8> {
         binding
@@ -518,7 +381,6 @@ impl AppleKeychainSlotBody {
             .finish()
     }
 
-    /// Encodes the body.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -531,12 +393,6 @@ impl AppleKeychainSlotBody {
         writer.finish()
     }
 
-    /// Decodes a body.
-    ///
-    /// # Errors
-    ///
-    /// As [`RecoverySlotBody::decode`], and [`ChurStatus::InvalidInput`] for a
-    /// reserved all-zero `keychain_item_id`, as the key envelope decoders do.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -560,24 +416,12 @@ impl AppleKeychainSlotBody {
         })
     }
 
-    /// The opaque Keychain item identifier.
     #[must_use]
     pub const fn keychain_item_id(&self) -> &Id {
         &self.keychain_item_id
     }
 }
 
-// ---------------------------------------------------------------------------
-// Android Keystore slot
-// ---------------------------------------------------------------------------
-
-/// `AndroidKeystoreSlotBodyV1`, §5.
-///
-/// This is the one family whose AEAD runs outside Rust: the Keystore cipher
-/// performs it, so the nonce is the 12-byte GCM nonce and Rust supplies the AAD
-/// and stores the wrapped bytes the platform returns. There is therefore no
-/// `seal` or `open` here; [`AndroidKeystoreSlotBody::aad`] is what the platform
-/// call needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AndroidKeystoreSlotBody {
     alias: Vec<u8>,
@@ -586,18 +430,11 @@ pub struct AndroidKeystoreSlotBody {
 }
 
 impl AndroidKeystoreSlotBody {
-    /// Encoded length for a given alias length.
     #[must_use]
     pub const fn len_for(alias_length: usize) -> usize {
         2 + 4 + alias_length + GCM_NONCE_LEN + WRAPPED_KEY_LEN
     }
 
-    /// Builds a body from what a Keystore wrap returned.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] for an alias outside the
-    /// 16 to 64 range, and the binding errors of [`SlotBinding::check`].
     pub fn new(
         binding: &SlotBinding,
         alias: Vec<u8>,
@@ -613,12 +450,6 @@ impl AndroidKeystoreSlotBody {
         })
     }
 
-    /// The §5 AAD the platform cipher receives.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] when the alias exceeds the
-    /// `u32` length prefix, which the parser bound already prevents.
     pub fn aad(binding: &SlotBinding, alias: &[u8]) -> Result<Vec<u8>> {
         Ok(binding
             .open_tuple(tag::SLOT_ANDROID_KEYSTORE)
@@ -627,7 +458,6 @@ impl AndroidKeystoreSlotBody {
             .finish())
     }
 
-    /// Encodes the body.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::len_for(self.alias.len()));
@@ -641,12 +471,6 @@ impl AndroidKeystoreSlotBody {
         writer.finish()
     }
 
-    /// Decodes a body.
-    ///
-    /// # Errors
-    ///
-    /// As [`PasswordSlotBody::decode`], with the alias bound in place of the
-    /// Argon2 bounds.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -668,19 +492,16 @@ impl AndroidKeystoreSlotBody {
         })
     }
 
-    /// The opaque Keystore alias.
     #[must_use]
     pub fn alias(&self) -> &[u8] {
         &self.alias
     }
 
-    /// The 96-bit GCM nonce.
     #[must_use]
     pub const fn gcm_nonce(&self) -> &[u8; GCM_NONCE_LEN] {
         &self.gcm_nonce
     }
 
-    /// The wrapped root secret the platform returned.
     #[must_use]
     pub const fn wrapped_root_secret(&self) -> &[u8; WRAPPED_KEY_LEN] {
         &self.wrapped_root_secret
@@ -720,9 +541,6 @@ mod tests {
     }
 
     fn cheap() -> Argon2Params {
-        // Production never lowers the floor. These values keep a unit test from
-        // allocating 64 MiB per case; the bound checks are exercised separately
-        // by `Argon2Params::validated`.
         Argon2Params::validated(65_536, 3, 1).unwrap()
     }
 
@@ -882,7 +700,6 @@ mod tests {
             ChurStatus::ResourceLimitExceeded
         );
 
-        // With the bound lifted, the AAD still binds the parameter.
         let mut lowered = body.clone();
         lowered.params = Argon2Params::validated(131_072, 3, 1).unwrap();
         assert!(lowered.open(&binding, b"password").is_err());
@@ -943,10 +760,6 @@ mod tests {
         assert!(body.open(&binding, &Key::new([0xbc; 32])).is_err());
     }
 
-    /// `CANONICAL_ENCODING_V1.md` §8 reserves the all-zero identifier and the
-    /// vector `canonical-encoding-v1-all-zero-identifier` pins `INVALID_INPUT`
-    /// for it. The key-slot specification names no other code, and a slot body
-    /// has no corrupt status of its own.
     #[test]
     fn a_reserved_keychain_item_id_is_invalid_input() {
         let body = AppleKeychainSlotBody::seal(

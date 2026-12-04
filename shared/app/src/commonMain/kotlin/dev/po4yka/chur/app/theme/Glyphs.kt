@@ -7,14 +7,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * The icon set, drawn here rather than pulled in.
- *
- * `docs/DEPENDENCY_POLICY.md` prefers no dependency for what a few lines can
- * do, and the Material extended-icon artifact is several megabytes for the
- * handful of glyphs four destinations and a viewer need. Each one is a stroked
- * 24dp path at the 2dp weight `DESIGN.md` §9 uses for hairlines and outlines.
- */
 private fun glyph(name: String, build: androidx.compose.ui.graphics.vector.ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(
         name = name,
@@ -33,7 +25,6 @@ private fun androidx.compose.ui.graphics.vector.ImageVector.Builder.stroke(
     pathBuilder = pathBuilder,
 )
 
-/** A plus, for a primary create action. */
 val PlusGlyph: ImageVector = glyph("Plus") {
     stroke {
         moveTo(12f, 5f); lineTo(12f, 19f)
@@ -41,14 +32,12 @@ val PlusGlyph: ImageVector = glyph("Plus") {
     }
 }
 
-/** A back chevron. */
 val BackGlyph: ImageVector = glyph("Back") {
     stroke {
         moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f)
     }
 }
 
-/** A gear, for settings. */
 val SettingsGlyph: ImageVector = glyph("Settings") {
     stroke {
         moveTo(10f, 2.5f); lineTo(14f, 2.5f); lineTo(14.4f, 4.3f)
@@ -68,7 +57,6 @@ val SettingsGlyph: ImageVector = glyph("Settings") {
     }
 }
 
-/** A grid, for the library destination. */
 val LibraryGlyph: ImageVector = glyph("Library") {
     stroke {
         moveTo(4f, 4f); lineTo(10f, 4f); lineTo(10f, 10f); lineTo(4f, 10f); close()
@@ -78,7 +66,6 @@ val LibraryGlyph: ImageVector = glyph("Library") {
     }
 }
 
-/** Stacked rectangles, for the albums destination. */
 val AlbumsGlyph: ImageVector = glyph("Albums") {
     stroke {
         moveTo(6f, 7f); lineTo(18f, 7f)
@@ -86,7 +73,6 @@ val AlbumsGlyph: ImageVector = glyph("Albums") {
     }
 }
 
-/** A magnifier, for the search destination. */
 val SearchGlyph: ImageVector = glyph("Search") {
     stroke {
         moveTo(11f, 4f)
@@ -96,7 +82,6 @@ val SearchGlyph: ImageVector = glyph("Search") {
     }
 }
 
-/** A heart outline, for the favourite action. */
 val FavoriteGlyph: ImageVector = glyph("Favorite") {
     stroke {
         moveTo(12f, 20f)
@@ -107,7 +92,6 @@ val FavoriteGlyph: ImageVector = glyph("Favorite") {
     }
 }
 
-/** A filled heart marks media already in Favorites. */
 val FavoriteFilledGlyph: ImageVector = glyph("Favorite filled") {
     path(fill = SolidColor(Color.Black)) {
         moveTo(12f, 20f)
@@ -118,7 +102,6 @@ val FavoriteFilledGlyph: ImageVector = glyph("Favorite filled") {
     }
 }
 
-/** A lock, for the lock action. */
 val LockGlyph: ImageVector = glyph("Lock") {
     stroke {
         moveTo(6f, 11f); lineTo(18f, 11f); lineTo(18f, 20f); lineTo(6f, 20f); close()
@@ -128,7 +111,6 @@ val LockGlyph: ImageVector = glyph("Lock") {
     }
 }
 
-/** A downward arrow into a tray, for export. */
 val ExportGlyph: ImageVector = glyph("Export") {
     stroke {
         moveTo(12f, 4f); lineTo(12f, 14f)
@@ -137,7 +119,6 @@ val ExportGlyph: ImageVector = glyph("Export") {
     }
 }
 
-/** A bin, for delete. */
 val DeleteGlyph: ImageVector = glyph("Delete") {
     stroke {
         moveTo(5f, 7f); lineTo(19f, 7f)
@@ -146,14 +127,12 @@ val DeleteGlyph: ImageVector = glyph("Delete") {
     }
 }
 
-/** A triangle, for the play control over a video's poster. */
 val PlayGlyph: ImageVector = glyph("Play") {
     stroke {
         moveTo(8f, 5.5f); lineTo(18.5f, 12f); lineTo(8f, 18.5f); close()
     }
 }
 
-/** A musical note, for audio without embedded artwork. */
 val AudioGlyph: ImageVector = glyph("Audio") {
     stroke {
         moveTo(10f, 17f); lineTo(10f, 5f); lineTo(19f, 3f); lineTo(19f, 15f)
@@ -169,7 +148,6 @@ val AudioGlyph: ImageVector = glyph("Audio") {
     }
 }
 
-/** A shield outline, for the integrity states of §20. */
 val IntegrityGlyph: ImageVector = glyph("Integrity") {
     stroke {
         moveTo(12f, 3f); lineTo(19f, 6f); lineTo(19f, 12f)
@@ -180,7 +158,6 @@ val IntegrityGlyph: ImageVector = glyph("Integrity") {
     }
 }
 
-/** A document sheet, for generic files without a media thumbnail. */
 val FileGlyph: ImageVector = glyph("File") {
     stroke {
         moveTo(6f, 3f); lineTo(14f, 3f); lineTo(19f, 8f); lineTo(19f, 21f); lineTo(6f, 21f); close()

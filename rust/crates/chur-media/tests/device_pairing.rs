@@ -1,4 +1,3 @@
-//! Restored backup to fresh ordinary identity through an authorized device.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chur_catalog::{device_pairing, paths::VaultRoot, sync_receive, vault};
 use chur_crypto::random;
@@ -138,7 +137,6 @@ fn restored_backup_prepares_a_new_identity_without_reusing_the_recovery_signer()
     .unwrap();
     assert_eq!(report.rejected, 0);
     assert_eq!(report.pending, 0);
-    // Newer authenticated state may arrive while bootstrap prefixes download.
     let source_membership = chur_catalog::sync_membership::load(source.catalog_ref().unwrap())
         .unwrap()
         .unwrap();
@@ -277,7 +275,6 @@ fn restored_backup_prepares_a_new_identity_without_reusing_the_recovery_signer()
         &mut Uninterrupted,
     )
     .expect("fresh paired backup restores");
-    // An approval from a locally revoked issuer must not release credentials.
     receive_device(
         target.catalog_ref().unwrap(),
         request.device_id(),
@@ -686,8 +683,6 @@ fn a_concurrent_ready_before_genesis_revocation_preserves_history_and_other_devi
     let neighbor_checkpoint =
         device_pairing::current_checkpoint(neighbor.catalog().unwrap(), &secret, vault_id, NOW + 4)
             .unwrap();
-    // The issuer has not observed Ready. Its signed accepted prefix is zero,
-    // even though the target and a third device have already accepted Ready.
     let revoked = device_pairing::prepare_revoke(
         source.catalog().unwrap(),
         &secret,
@@ -811,9 +806,6 @@ fn a_concurrent_ready_before_genesis_revocation_preserves_history_and_other_devi
         device_pairing::current_checkpoint(neighbor.catalog().unwrap(), &secret, vault_id, NOW + 7)
             .is_ok()
     );
-    // The neighbor still holds Ready above the zero cutoff, and its approval names it.
-    // Delivery never returns that operation, and its head creates no floor, so a device
-    // it approves finalizes without the prefix.
     let late_root = root();
     backup::restore(
         &late_root,
@@ -864,8 +856,6 @@ fn a_restored_device_pairs_when_the_log_holds_a_revoked_head_its_cutoff_pins() {
     restored_device_pairs_past_a_pinned_revoked_head(false);
 }
 
-/// The backup predates the revocation, so the restored membership still lists the
-/// revoked device as active while the approver's authority has revoked it.
 #[test]
 fn a_restored_device_pairs_when_its_stale_membership_still_lists_the_pinned_revoked_device() {
     restored_device_pairs_past_a_pinned_revoked_head(true);
@@ -919,8 +909,6 @@ fn restored_device_pairs_past_a_pinned_revoked_head(backup_before_revocation: bo
         vault_id,
     );
     device_pairing::finalize(revoked.catalog().unwrap(), &secret, vault_id, NOW + 3).unwrap();
-    // The source accepts the new device's Ready before it revokes the device,
-    // so the signed cutoff covers that head.
     receive_device(
         revoked.catalog_ref().unwrap(),
         revoked_request.device_id(),
@@ -970,8 +958,6 @@ fn restored_device_pairs_past_a_pinned_revoked_head(backup_before_revocation: bo
         NOW + 8,
     )
     .unwrap();
-    // The restored log still holds the revoked head; the approver's checkpoint
-    // leaves it out because the cutoff pins it.
     let credentials = device_pairing::accept_start(
         restored.catalog().unwrap(),
         &secret,
@@ -1000,9 +986,6 @@ fn restored_device_pairs_past_a_pinned_revoked_head(backup_before_revocation: bo
     );
 }
 
-/// A source device S, a device T paired after the backup, and a restored device R
-/// whose pending approval T issued. R's local membership knows only S. With `extra`,
-/// T also enrolls a device U before it approves R.
 struct PeerWorld {
     extra_device: Option<chur_core::Id>,
     secret: chur_crypto::Key,
@@ -1127,7 +1110,6 @@ fn peer_world(extra: bool) -> PeerWorld {
         restored_device: *request.device_id(),
     }
 }
-/// Completes one loopback handshake and returns both peers.
 fn handshake(
     listener_session: &mut vault::Session,
     connector_session: &mut vault::Session,
@@ -1172,7 +1154,6 @@ use chur_media::peer_transport::Peer;
 #[test]
 fn a_pending_device_trusts_an_approver_enrolled_after_its_backup() {
     let mut world = peer_world(false);
-    // R's local membership predates the approver; the newer approval authority governs.
     let local = chur_catalog::sync_membership::load(world.restored.catalog_ref().unwrap())
         .unwrap()
         .unwrap();
@@ -1211,7 +1192,6 @@ fn a_device_revoked_during_the_invitation_window_is_refused_at_its_next_frame() 
     )
     .unwrap();
     let (mut listener, port, secret) = Peer::listen(LOOPBACK, credential).unwrap();
-    // The invitation is open with a key list that still holds R. R is revoked now.
     device_pairing::prepare_revoke(
         world.approver.catalog().unwrap(),
         &world.secret,
@@ -1228,7 +1208,6 @@ fn a_device_revoked_during_the_invitation_window_is_refused_at_its_next_frame() 
     .unwrap();
     let mut connector = Peer::connect(LOOPBACK, port, secret, credential).unwrap();
     complete(&mut listener, &mut connector);
-    // The transport verified R against the earlier list; the per-call check refuses R.
     assert_eq!(listener.remote_device(), Some(&world.restored_device));
     assert_eq!(
         device_pairing::verify_peer(
@@ -1247,7 +1226,6 @@ fn a_device_revoked_during_the_invitation_window_is_refused_at_its_next_frame() 
 fn an_older_approval_prefix_does_not_trust_a_device_revoked_later() {
     let mut world = peer_world(true);
     let revoked = world.extra_device.unwrap();
-    // T revokes U after its approval of R, and R downloads that newer membership.
     device_pairing::prepare_revoke(
         world.approver.catalog().unwrap(),
         &world.secret,
@@ -1273,7 +1251,6 @@ fn an_older_approval_prefix_does_not_trust_a_device_revoked_later() {
         .unwrap()
         .unwrap();
     assert!(!local.is_active(&revoked));
-    // The approval authority still lists U as active; it is an older prefix and must lose.
     let trusted = device_pairing::peer_membership(
         world.restored.catalog_ref().unwrap(),
         &world.secret,

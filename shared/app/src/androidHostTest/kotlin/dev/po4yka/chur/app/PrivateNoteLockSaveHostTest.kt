@@ -29,10 +29,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The save of unsaved private-note text at an ordinary lock,
- * `PRIVATE_NOTES.md`, against a real controller and vault.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PrivateNoteLockSaveHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-note-lock-save-${System.nanoTime()}")
@@ -196,7 +192,6 @@ class PrivateNoteLockSaveHostTest {
     fun a_panic_during_the_save_wait_of_an_earlier_lock_closes_at_once(): Unit = runBlocking {
         val (controller, _) = vaultWithNote()
         val held = CompletableDeferred<Unit>()
-        // Holds the first lock's wait, as a save queued behind the repository does.
         controller.lockDrafts.register(LockDrafts.Source { LockDrafts.Save { withContext(NonCancellable) { held.await() } } })
         val started = System.nanoTime()
         controller.lock()
@@ -232,7 +227,6 @@ class PrivateNoteLockSaveHostTest {
         assertEquals(1, bodies.count { it == "A note that was never saved" })
     }
 
-    /** A controller open on a new vault that holds one saved private note. */
     private suspend fun vaultWithNote(): Pair<ChurController, PrivateNote> {
         val setup = VaultRepository(root.absolutePath, { now })
         try {
@@ -261,7 +255,6 @@ class PrivateNoteLockSaveHostTest {
         assertEquals(AppRoute.Vault, controller.route.value)
     }
 
-    /** The route's notes controller, registered as `PrivateNotesRoute` does, with [note] open. */
     private suspend fun openEditor(controller: ChurController, note: PrivateNote): PrivateNotesController {
         val generation = (controller.vault.state.value as VaultState.Unlocked).generation
         val notes = PrivateNotesController(controller.vault, generation, routeScope, {}, {})
@@ -272,7 +265,6 @@ class PrivateNoteLockSaveHostTest {
         return notes
     }
 
-    /** Waits for the lock to end, unlocks again, and reads [note]. */
     private suspend fun reopened(controller: ChurController, note: PrivateNote): PrivateNote {
         withTimeout(10_000) { controller.vault.state.first { it is VaultState.Locked } }
         unlock(controller)

@@ -1,5 +1,3 @@
-//! Own-device media operation and download-plan ABI.
-
 use crate::api::{Status, borrow_bytes, borrow_bytes_mut, write_out};
 use crate::panic::guard_status_for;
 use crate::registry::{self, Entry, Handle, Kind};
@@ -8,7 +6,6 @@ use chur_format::codec::{Reader, Writer};
 
 type Session = chur_catalog::vault::Session;
 
-/// Lists locally owned collections.
 /// # Safety
 /// All pointers cover their declared lengths; `written` is writable.
 #[unsafe(no_mangle)]
@@ -52,7 +49,6 @@ pub unsafe extern "C" fn chur_own_sync_collections(
     }
 }
 
-/// Returns a bounded page of the current device's durable ordinary operations.
 /// # Safety
 /// All pointers cover their declared lengths; `written` is writable.
 #[unsafe(no_mangle)]
@@ -77,7 +73,6 @@ pub unsafe extern "C" fn chur_own_sync_operations(
                 let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
                 let after = reader.u64()?;
                 reader.finish()?;
-                // Bootstrap existing albums and retry memberships after media publication.
                 if chur_catalog::own_sync::has_albums(session.catalog_ref()?)? {
                     chur_media::keys::ensure_default_collection(session)?;
                     let root = session.root_secret()?.duplicate();
@@ -121,7 +116,6 @@ pub unsafe extern "C" fn chur_own_sync_operations(
     }
 }
 
-/// Projects accepted own-vault content into the bounded shared download-plan wire form.
 /// # Safety
 /// All pointers cover their declared lengths; `written` is writable.
 #[unsafe(no_mangle)]
@@ -161,7 +155,6 @@ pub unsafe extern "C" fn chur_own_sync_plan(
     }
 }
 
-/// Authors key-free own-vault operations after complete source upload validation.
 /// # Safety
 /// All pointers cover their declared lengths; `written` is writable.
 #[unsafe(no_mangle)]
@@ -331,7 +324,6 @@ mod tests {
             }],
         };
         let encoded = encode_receive_plan(&plan)?;
-        // Decode the public wire fields independently from the production writer.
         let mut reader = Reader::new(&encoded, ChurStatus::NonCanonicalEncoding);
         assert_eq!(reader.u16()?, 1);
         assert_eq!(reader.id()?, vault);

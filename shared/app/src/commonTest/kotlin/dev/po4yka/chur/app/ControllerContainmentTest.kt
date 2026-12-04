@@ -25,26 +25,11 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * What a failing action does to the process.
- *
- * `docs/ERROR_MODEL.md` requires a platform layer to normalize before a feature
- * sees it, and every surface action runs inside the controller's one guard. The
- * guard used to catch [ChurFailure] alone, so an adapter that raised anything
- * else left an uncaught exception in a coroutine and ended the process — a
- * crash rather than the orderly lock `PLAINTEXT_LIFECYCLE.md` §8 describes, and
- * one a user reached by tapping an ordinary settings row.
- *
- * These tests drive the guard through the one seam that needs no vault: the
- * note store, which the constructor takes.
- */
 class ControllerContainmentTest {
     private val dispatcher = StandardTestDispatcher()
 
     @BeforeTest
     fun installMain() {
-        // The controller builds its scope in its constructor, so the dispatcher
-        // has to exist before one is made.
         Dispatchers.setMain(dispatcher)
     }
 
@@ -62,8 +47,6 @@ class ControllerContainmentTest {
         controller.putNote(note())
         advanceUntilIdle()
 
-        // Folded the way `ChurStatus.fromValue` folds an unrecognized code: not
-        // success, not benign, and not a reason to end the process.
         assertEquals(userCopy(ChurStatus.INTERNAL_FAILURE), controller.notice.value?.text)
     }
 
@@ -76,16 +59,11 @@ class ControllerContainmentTest {
         controller.putNote(note())
         advanceUntilIdle()
 
-        // The backstop must not swallow the status a normalized failure carries.
         assertEquals(userCopy(ChurStatus.NOT_FOUND), controller.notice.value?.text)
     }
 
     @Test
     fun a_throwable_the_guard_does_not_catch_still_reaches_a_message() = runTest(dispatcher) {
-        // The guard catches `Exception`, so an `Error` walks past it, and a
-        // coroutine the guard did not start walks past it as well. Both used to
-        // reach the platform default handler, which ends the process. The
-        // scope's own handler is the net under both.
         val controller = controllerOver(
             FailingNotes { throw AssertionError("the platform layer raised an Error") },
         )
@@ -98,9 +76,6 @@ class ControllerContainmentTest {
 
     @Test
     fun a_host_import_report_survives_the_guard_that_now_carries_it() = runTest(dispatcher) {
-        // `reportImport` runs inside the guard, and the guard clears the
-        // message before the body. The message the host passed has to outlive
-        // that, or every import outcome disappears from the surface.
         val controller = controllerOver(InertNotes)
 
         controller.reportImport("Imported 3 items.")
@@ -111,12 +86,6 @@ class ControllerContainmentTest {
 
     @Test
     fun a_refused_restore_still_returns_the_source_the_host_opened() = runTest(dispatcher) {
-        // `BACKUP_FORMAT_V1.md` §8 reads a file the user picked, and the host
-        // opened its descriptor. The controller returns it on a refusal exactly
-        // as on a success: a descriptor the application keeps is a file the
-        // platform cannot reclaim, and the picker of a second attempt would be
-        // opening the same file again. This controller has no open runtime, so
-        // the repository refuses before the boundary is reached.
         val controller = controllerOver(InertNotes)
         val returned = CompletableDeferred<Boolean>()
 
@@ -124,30 +93,21 @@ class ControllerContainmentTest {
         controller.restoreBackup(sourceFd = -1, password = "not this package's") { cancelled ->
             returned.complete(cancelled)
         }
-        // The body suspends on `Dispatchers.Default`, which this scheduler does
-        // not drive, so the wait is on the lambda rather than on the queue.
         val cancelled = returned.await()
         advanceUntilIdle()
 
         assertEquals(userCopy(ChurStatus.INTERNAL_FAILURE), controller.formError.value)
-        // A refusal is a failure, not a cancellation: the route must not show
-        // it as the calm cancelled state.
         assertFalse(cancelled)
     }
 
     @Test
     fun a_notice_does_not_outlive_the_route_it_was_shown_on() = runTest(dispatcher) {
-        // `DESIGN.md` §26: an outcome is shown once, on the screen of the
-        // action. It used to stay in one untyped message across routes, so a
-        // second vault set up from Settings opened its creation form with the
-        // vault's last outcome in error red.
         val controller = controllerOver(InertNotes)
 
         controller.goTo(AppRoute.Vault)
         controller.report("Imported into vault.")
         val shown = assertNotNull(controller.notice.value)
         assertEquals("Imported into vault.", shown.text)
-        // A snackbar that ends marks its own notice, never a newer one.
         controller.report("Imported into album.")
         controller.consume(shown.id)
         assertEquals("Imported into album.", controller.notice.value?.text)
@@ -184,9 +144,6 @@ class ControllerContainmentTest {
 
     @Test
     fun a_vault_action_that_ends_after_the_route_changed_reports_nowhere() = runTest(dispatcher) {
-        // The unlock screens read any refusal as a failed attempt, so an
-        // outcome that arrived after a lock or a route change used to show a
-        // credential the user had not entered yet as refused.
         val release = CompletableDeferred<Unit>()
         val controller = controllerOver(
             FailingNotes {
@@ -240,10 +197,6 @@ class ControllerContainmentTest {
         )
         val controller = controllerOver(store, clock = { 9L })
 
-        // The editor saves as it closes whatever happened, so a note opened
-        // and left as it was reaches the controller too. That is not a write,
-        // and nor is a new note with nothing in it; neither is the first
-        // public-shell write `DISCREET_MODE.md` discloses.
         controller.putNote(Note(id = "new", title = "", body = "", updatedMs = 1L))
         controller.putNote(Note(id = "kept", title = "Kept", body = "", updatedMs = 5L))
         advanceUntilIdle()
@@ -251,8 +204,6 @@ class ControllerContainmentTest {
         assertEquals(listOf("kept" to 5L), store.all().map { it.id to it.updatedMs })
         assertFalse(controller.disclosureDue.value)
 
-        // A real edit is stamped with the time it was written rather than the
-        // time the note was opened, so it sorts to the top of the list.
         controller.putNote(Note(id = "new", title = "", body = "milk", updatedMs = 1L))
         advanceUntilIdle()
 
@@ -394,7 +345,6 @@ class ControllerContainmentTest {
 
     private fun note() = Note(id = "n", title = "t", body = "b", updatedMs = 0L)
 
-    /** A store whose every read and write fails the way [raise] says. */
     private class FailingNotes(private val raise: suspend () -> Nothing) : NoteStore by InMemoryNoteStore() {
         override suspend fun all(): List<Note> = raise()
 
@@ -412,7 +362,6 @@ class ControllerContainmentTest {
         override suspend fun acknowledgeDisclosure() = raise()
     }
 
-    /** A store that answers rather than fails, for the tests that need no failure. */
     private object InertNotes : NoteStore by InMemoryNoteStore() {
         override suspend fun all(): List<Note> = emptyList()
 
@@ -430,7 +379,6 @@ class ControllerContainmentTest {
         override suspend fun acknowledgeDisclosure() = Unit
     }
 
-    /** No export can start in these tests, and none is attempted. */
     private object NoExports : ExportSink {
         override fun cancelPending() = Unit
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = null

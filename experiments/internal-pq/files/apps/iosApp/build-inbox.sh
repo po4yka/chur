@@ -1,5 +1,4 @@
 #!/bin/sh
-# Build the Rust archive for the Share Extension or the Swift host tests.
 set -eu
 app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$app_dir/../../rust"

@@ -3,7 +3,6 @@ package dev.po4yka.chur.app.notes
 import androidx.compose.runtime.Composable
 import dev.po4yka.chur.app.publicshell.utilityText
 
-/** Transfers ownership of a bounded input array to the callback; consumers clear it. */
 @Composable
 expect fun NoteBinaryImportAction(
     label: String,
@@ -14,7 +13,6 @@ expect fun NoteBinaryImportAction(
     onFailure: () -> Unit,
 )
 
-/** Public content only. Private exports use the native warning/cancellation operation. */
 @Composable
 expect fun PublicNoteBinaryExportAction(
     filename: String,

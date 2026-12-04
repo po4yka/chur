@@ -24,7 +24,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Counts only. Neither OCR text nor source names enter a UI projection. */
 data class ContentIndexState(
     val available: Boolean = true,
     val running: Boolean = false,
@@ -36,7 +35,6 @@ data class ContentIndexState(
     val page: Int = 0,
     val pages: Int = 0,
     val message: String? = null,
-    /** In-memory ownership only. Equality must distinguish runs with identical visible counts. */
     internal val runEpoch: Long = 0,
 )
 
@@ -74,7 +72,6 @@ internal class VaultContentIndexAccess(private val vault: VaultRepository) : Con
     override suspend fun clear(generation: Long) = vault.clearContentIndex(generation)
 }
 
-/** One foreground session owns a scan. A replacement session cannot accept its results. */
 internal class ContentIndexController(
     private val vaultState: StateFlow<VaultState>,
     private val access: ContentIndexAccess,
@@ -131,11 +128,9 @@ internal class ContentIndexController(
                             } catch (failure: CancellationException) {
                                 throw failure
                             } catch (failure: DecoderCleanupException) {
-                                // An unconfirmed child shutdown must stop the scan, as it stops import.
                                 throw failure
                             } catch (_: Exception) {
                                 if (!current()) throw CancellationException()
-                                // Platform errors and filenames must not reach the UI or logs.
                                 publish(token) { it.copy(failed = it.failed + 1) }
                             }
                             after = candidate.objectId.copyOf()
@@ -205,7 +200,6 @@ internal class ContentIndexController(
                     changed()
                 }
             } catch (_: CancellationException) {
-                // A lock clears the projection below.
             } catch (_: Exception) {
                 publish(token) { ContentIndexState(message = utilityText("The content index could not be cleared. Try again.", "Не удалось очистить поисковый индекс. Попробуйте ещё раз.")) }
             } finally {
@@ -215,7 +209,6 @@ internal class ContentIndexController(
         job?.start()
     }
 
-    /** Invalidate progress before cancellation can produce a late callback. */
     fun reset() {
         val token = visit.value + 1
         visit.value = token
@@ -224,14 +217,12 @@ internal class ContentIndexController(
         _state.value = ContentIndexState(available = extractor != null, runEpoch = token)
     }
 
-    /** The owner check and projection write share one CAS, including its retry after reset. */
     private inline fun publish(token: Long, projection: (ContentIndexState) -> ContentIndexState) {
         _state.update { state ->
             if (state.runEpoch == token) projection(state).copy(runEpoch = token) else state
         }
     }
 
-    /** Stack-trace recovery can copy cancellation and keep the original as its cause. */
     private fun CancellationException.hasDecoderCleanupFailure(): Boolean {
         val visited = mutableListOf<CancellationException>()
         var current: CancellationException? = this

@@ -24,7 +24,6 @@ import dev.po4yka.chur.app.theme.LocalChurColors
 
 internal val LocalIosVaultChrome = compositionLocalOf<IosVaultChrome?> { null }
 
-/** UIKit containers own chrome and safe-area metrics; this body only renders content. */
 @Composable
 internal actual fun PlatformVaultScaffold(
     state: VaultUiState,

@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** One read-only platform PDF renderer. It owns no plaintext file or whole-file buffer. */
 class PdfPreviewDocument private constructor(
     private val renderer: PdfRenderer,
     private val allowed: AtomicBoolean,
@@ -25,7 +24,6 @@ class PdfPreviewDocument private constructor(
     private var closed = false
     val pageCount: Int = renderer.pageCount
 
-    /** Safe from the UI thread: ongoing native calls drain before [close] releases resources. */
     fun invalidate() { allowed.set(false) }
 
     fun render(index: Int): Bitmap = synchronized(this) {
@@ -58,10 +56,6 @@ class PdfPreviewDocument private constructor(
     }
 
     companion object {
-        /**
-         * The production caller supplies authenticated native ranges and a session check.
-         * The size limit restricts this optional parser, never original import or export.
-         */
         fun open(
             context: Context,
             size: Long,
@@ -112,7 +106,7 @@ class PdfPreviewDocument private constructor(
                         override fun onRelease() { release() }
                     }, Handler(worker.looper))
                 renderer = PdfRenderer(descriptor)
-                descriptor = null // The renderer owns it from now on.
+                descriptor = null
                 check(renderer.pageCount > 0)
                 return PdfPreviewDocument(renderer, allowed, canRead, release, worker)
             } catch (failure: Exception) {

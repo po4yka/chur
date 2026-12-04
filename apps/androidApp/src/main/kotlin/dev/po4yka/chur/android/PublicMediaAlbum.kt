@@ -16,7 +16,6 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
 
-/** Public camera files, independent of vault imports and sessions. Existing UUID JPEGs stay valid. */
 internal class PublicMediaAlbum(context: Context) {
     private val root = File(context.filesDir.canonicalFile, "public/camera")
     init { validateRoot(create = true) }
@@ -53,7 +52,6 @@ internal class PublicMediaAlbum(context: Context) {
         require(file.parentFile == root && PENDING.matches(file.name) && !Files.isSymbolicLink(file.toPath()))
         file.delete()
     }
-    /** Valid finalized recordings left by process death become visible; incomplete files stay recoverable. */
     fun recover(): Int {
         validateRoot()
         var recovered = 0

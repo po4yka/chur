@@ -14,7 +14,6 @@ import dev.po4yka.chur.ffi.SyncForkState
 import dev.po4yka.chur.ffi.SyncProcessReport
 import dev.po4yka.chur.ffi.SyncRecordKind
 
-/** Native vault operations used by the direct peer coordinator; null means the session locked. */
 public interface SyncVaultBoundary {
     public suspend fun peerCall(input: ByteArray): ByteArray
     public suspend fun identity(): SharingIdentity?
@@ -42,5 +41,4 @@ public interface SyncVaultBoundary {
     public suspend fun finishSharedDownload(collectionId: ByteArray, objectId: ByteArray, nowMs: Long): Boolean
 }
 
-/** A durable position accepted by native signature and causal validation, never a wire cursor. */
 public data class DeviceCursor(public val deviceId: ByteArray, public val after: ULong)

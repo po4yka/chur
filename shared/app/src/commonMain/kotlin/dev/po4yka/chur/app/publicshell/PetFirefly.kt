@@ -23,7 +23,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/** Only the visible, idle scene owns this invitation. Ignoring it does not change the pet. */
 @Composable
 internal fun OfferFirefly(eligible: Boolean, reduced: Boolean, scene: IntSize, petSize: Float, inputEpoch: Long,
                          petCenter: () -> Offset, onNotice: (Offset) -> Unit, onFlight: (Offset) -> Unit,
@@ -38,7 +37,7 @@ internal fun OfferFirefly(eligible: Boolean, reduced: Boolean, scene: IntSize, p
                 val center = petCenter()
                 val home = Offset(width - petSize / 6, height * .26f)
                 val side = if (home.x <= center.x) -1 else 1
-                val margin = petSize / 6 // Half the 48 dp touch target.
+                val margin = petSize / 6
                 val target = Offset(
                     (center.x + side * petSize * .52f).coerceIn(margin, width - margin),
                     (center.y - petSize * .32f).coerceIn(margin, height - margin))

@@ -1,5 +1,3 @@
-//! Durable collection-sharing membership and recipient key pins.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, bail, ensure};
@@ -28,16 +26,12 @@ struct StoredPin {
     verification: RecipientVerification,
 }
 
-/// Result of storing one canonical collection grant.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GrantStoreOutcome {
-    /// A new grant was stored.
     Stored,
-    /// The exact canonical grant was already stored.
     Duplicate,
 }
 
-/// Creates the empty durable sharing state for one security collection.
 pub fn provision(
     db: &mut CatalogDb,
     source_vault_id: Id,
@@ -77,7 +71,6 @@ pub(crate) fn project_provision(
     Ok(())
 }
 
-/// Accepts one collection-membership successor atomically.
 pub fn accept_membership(
     db: &mut CatalogDb,
     record: &CollectionMembershipRecord,
@@ -98,7 +91,6 @@ pub fn accept_membership(
     })
 }
 
-/// Projects one accepted membership successor inside an existing transaction.
 pub fn project_membership(
     transaction: &Transaction<'_>,
     current: &CollectionMembershipState,
@@ -201,7 +193,6 @@ pub fn project_membership(
     Ok((candidate, outcome))
 }
 
-/// Projects one authenticated collection epoch inside an existing transaction.
 pub fn project_collection_epoch(
     transaction: &Transaction<'_>,
     current: &CollectionMembershipState,
@@ -240,7 +231,6 @@ pub fn project_collection_epoch(
     Ok(candidate)
 }
 
-/// Replays one collection's accepted membership and recipient pins.
 pub fn load(db: &CatalogDb, collection_id: &Id) -> Result<Option<CollectionMembershipState>> {
     let stored: Option<StoredStateRow> = db
         .connection()
@@ -421,7 +411,6 @@ pub fn load(db: &CatalogDb, collection_id: &Id) -> Result<Option<CollectionMembe
     Ok(Some(state))
 }
 
-/// Explicitly verifies or replaces one durable recipient key pin.
 pub fn verify_recipient_keys(
     db: &mut CatalogDb,
     collection_id: &Id,
@@ -460,7 +449,6 @@ pub fn verify_recipient_keys(
     Ok(candidate)
 }
 
-/// Projects an authenticated rotation in the caller's transaction.
 pub(crate) fn project_recipient_rotation(
     transaction: &Transaction<'_>,
     current: &CollectionMembershipState,
@@ -491,7 +479,6 @@ pub(crate) fn project_recipient_rotation(
     Ok(candidate)
 }
 
-/// Validates and stores one canonical collection grant atomically.
 pub fn store_grant(
     db: &mut CatalogDb,
     grant: &CollectionGrant,
@@ -512,11 +499,6 @@ pub fn store_grant(
     });
     match outcome {
         Err(error) if error.status() == ChurStatus::Conflict => {
-            // The application transaction rolled back, so the freeze is
-            // recorded afterwards, in a transaction of its own. It triggers
-            // only on the observed reuse of one grant identifier with
-            // different bytes, not on a concurrent head change or an already
-            // standing freeze.
             if grant_identifier_conflicts(db, grant)? {
                 record_grant_freeze(db, grant.collection_id())?;
             }
@@ -526,11 +508,6 @@ pub fn store_grant(
     }
 }
 
-/// Records the durable grant-acceptance freeze for one collection.
-///
-/// The freeze is client state about a detected security conflict, not part of
-/// any authenticated record, so it lives in its own committed transaction
-/// rather than inside one a rejection rolls back.
 pub(crate) fn record_grant_freeze(db: &mut CatalogDb, collection_id: &Id) -> Result<()> {
     db.transaction(|transaction| {
         let changed = transaction
@@ -550,7 +527,6 @@ pub(crate) fn record_grant_freeze(db: &mut CatalogDb, collection_id: &Id) -> Res
     })
 }
 
-/// Whether one stored grant already holds this identifier with different bytes.
 pub(crate) fn grant_identifier_conflicts(db: &CatalogDb, grant: &CollectionGrant) -> Result<bool> {
     let existing: Option<Vec<u8>> = db
         .connection()
@@ -564,7 +540,6 @@ pub(crate) fn grant_identifier_conflicts(db: &CatalogDb, grant: &CollectionGrant
     Ok(existing.is_some_and(|bytes| bytes != grant.encode()))
 }
 
-/// Loads and validates all stored grants for one collection.
 pub fn load_grants(db: &CatalogDb, collection_id: &Id) -> Result<Vec<CollectionGrant>> {
     let mut statement = db
         .connection()
@@ -618,7 +593,6 @@ pub fn load_grants(db: &CatalogDb, collection_id: &Id) -> Result<Vec<CollectionG
     Ok(grants)
 }
 
-/// Loads one exact accepted collection-membership record.
 pub fn membership_record_at(
     db: &CatalogDb,
     collection_id: &Id,
@@ -649,14 +623,6 @@ pub fn membership_record_at(
     Ok(record)
 }
 
-/// The highest identity-membership generation of `issuer_vault_id` that this
-/// vault has accepted evidence for, or zero. The issuer is the source vault or
-/// a `ManageMembers` delegate vault; each vault is marked with its own chain.
-///
-/// This is the local high-water mark that `COLLECTION_GRANTS.md` §9 requires:
-/// evidence whose chain for the vault ends below it was truncated before a
-/// membership change the recipient has already relied on. It is stored, so it
-/// does not depend on which rows are kept (`CATALOG_SCHEMA_V19.md`).
 pub fn issuer_membership_high_water(db: &CatalogDb, issuer_vault_id: &Id) -> Result<u64> {
     let stored: Option<i64> = db
         .connection()
@@ -672,11 +638,6 @@ pub fn issuer_membership_high_water(db: &CatalogDb, issuer_vault_id: &Id) -> Res
     })
 }
 
-/// Raises the stored mark of `issuer_vault_id` to `generation` when it is higher.
-///
-/// Callers run it in the transaction that accepts the record, grant or share
-/// that the generation belongs to, so the mark and the accepted state commit
-/// or roll back together.
 pub(crate) fn raise_issuer_membership_mark(
     transaction: &Transaction<'_>,
     issuer_vault_id: &Id,
@@ -697,10 +658,6 @@ pub(crate) fn raise_issuer_membership_mark(
     Ok(())
 }
 
-/// Fills the marks of a v17 catalog from the stored collection membership
-/// records, each under the issuer vault and generation it was signed under. A
-/// stored grant names only a sender device, not the sender vault, so grants add
-/// nothing here; the mark rises with the next evidence that is accepted.
 pub(crate) fn backfill_issuer_marks(transaction: &Transaction<'_>) -> Result<()> {
     let mut marks = BTreeMap::<Id, u64>::new();
     let mut statement = transaction
@@ -723,7 +680,6 @@ pub(crate) fn backfill_issuer_marks(transaction: &Transaction<'_>) -> Result<()>
     Ok(())
 }
 
-/// Projects one validated collection grant inside an existing transaction.
 pub fn project_grant(
     transaction: &Transaction<'_>,
     current: &CollectionMembershipState,
@@ -741,11 +697,6 @@ pub fn project_grant(
         .map_err(|error| map_sqlite(error, "an existing collection grant could not be read"))?;
     if let Some(existing) = existing {
         if existing != encoded {
-            // COLLECTION_MEMBERSHIP.md §5: a grant identifier reused with
-            // different bytes is a security conflict. This projection runs
-            // inside the caller's application transaction, whose error rolls
-            // the transaction back, so the caller records the durable freeze
-            // once the rollback has completed.
             bail!(
                 Conflict,
                 "a grant identifier names different canonical bytes"
@@ -753,8 +704,6 @@ pub fn project_grant(
         }
         return Ok(GrantStoreOutcome::Duplicate);
     }
-    // An identical replay stays idempotent even in a frozen collection; every
-    // other grant is refused while the freeze stands.
     let frozen: i64 = transaction
         .query_row(
             "SELECT grants_frozen FROM sharing_collections WHERE collection_id = ?1",
@@ -1084,8 +1033,6 @@ mod tests {
         assert!(error.status() == ChurStatus::CatalogCorrupt);
     }
 
-    /// A membership of `vault_id` at `generation`: its first device enrolls
-    /// further devices until the chain reaches that generation.
     fn membership_at(
         vault_id: Id,
         device_id: Id,
@@ -1171,8 +1118,6 @@ mod tests {
             5
         );
 
-        // A catalog migrated from v18 starts from the issuer generation that
-        // its stored record was signed under, not from a fixed value.
         db.connection()
             .execute_batch(
                 "DROP TABLE sharing_issuer_marks;
@@ -1248,7 +1193,6 @@ mod tests {
             0
         );
 
-        // The delegate signs the grant under its own generation 3.
         let grant = CollectionGrant::seal(
             id(10),
             id(1),
@@ -1275,13 +1219,10 @@ mod tests {
             issuer_membership_high_water(&db, &id(20)).expect("delegate"),
             3
         );
-        // Honest source evidence at generation 2 stays acceptable; delegate
-        // evidence cut below generation 3 does not.
         crate::sharing_service::ensure_not_below_accepted_issuer(&db, &id(1), 2)
             .expect("honest source evidence");
         assert!(crate::sharing_service::ensure_not_below_accepted_issuer(&db, &id(20), 2).is_err());
 
-        // A record issued by the delegate marks the delegate vault.
         let delegated = CollectionMembershipRecord::new(
             id(1),
             id(4),
@@ -1302,8 +1243,6 @@ mod tests {
         .sign(&delegate_key);
         accept_membership(&mut db, &delegated, &delegate).expect("accept delegated record");
 
-        // The v19 migration keys each stored record by its issuer vault and
-        // generation. A grant names no sender vault, so it adds nothing.
         db.connection()
             .execute_batch(
                 "DROP TABLE sharing_issuer_marks;
@@ -1497,10 +1436,6 @@ mod tests {
         };
         assert!(error.status() == ChurStatus::Conflict);
 
-        // COLLECTION_MEMBERSHIP.md §5: the identifier conflict freezes grant
-        // acceptance for the collection, durably, in the row this transaction
-        // guards. Identical replay stays idempotent; a different new grant is
-        // refused while the freeze stands.
         let frozen: i64 = db
             .connection()
             .query_row(

@@ -2,7 +2,6 @@ package dev.po4yka.chur.notes
 
 import kotlinx.serialization.Serializable
 
-/** A retained complete saved state. Attachment descriptors point to retained app-owned payloads. */
 @Serializable
 data class NoteRevision(
     val id: String,
@@ -44,7 +43,6 @@ object NoteOrganization {
         })
 }
 
-/** Shared mutation rules keep the file-backed and in-memory stores behaviorally identical. */
 @Serializable
 internal data class NoteState(
     val notes: Map<String, Note> = emptyMap(),
@@ -71,7 +69,6 @@ internal data class NoteState(
             retained = listOf(NoteRevision(newAttachmentId(), savedAtMs, previous, textCheckpoint)) + retained
         }
         retained = retained.take(MAX_REVISIONS)
-        // A payload referenced by several retained versions counts once, including one also current.
         fun historyBytes(): Long = retained.flatMap { it.note.attachments }.distinctBy { it.storageId }
             .sumOf { it.sizeBytes.toLong() }
         while (retained.isNotEmpty() && historyBytes() > MAX_HISTORY_BYTES) retained = retained.dropLast(1)
@@ -91,9 +88,6 @@ internal data class NoteState(
         if (content.copy(updatedMs = previous.updatedMs) == previous) return this
         val textOnly = content.format == previous.format && content.pinned == previous.pinned
         val checkpoint = history[note.id]?.firstOrNull()?.takeIf { it.textCheckpoint }
-        // Anchor the window to its first write, not its latest keystroke, so a long editing
-        // session still receives one recoverable checkpoint per minute. Current text is
-        // written on every put even when the previous state is not appended to history.
         val capture = !textOnly || checkpoint == null || now < checkpoint.savedAtMs ||
             now - checkpoint.savedAtMs >= TEXT_CHECKPOINT_MS
         return replace(content.copy(revision = nextRevision(previous)), capturePrevious = capture,

@@ -54,7 +54,6 @@ class DeviceProtocolTest(unittest.TestCase):
                 patch.object(device.subprocess, "run") as run, \
                 patch.object(device, "exchange", side_effect=replies), redirect_stdout(io.StringIO()):
             self.assertEqual(device.main(), 1)
-        # The forward reaches the abstract socket of the session, not a device TCP port.
         self.assertEqual(run.call_args_list[0].args[0][-1], "localabstract:chur-dc-0123456789abcdef")
 
     def test_manifest_preserves_empty_nested_directories_and_refuses_symlinks(self):

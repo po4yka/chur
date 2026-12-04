@@ -1,5 +1,3 @@
-//! Atomic inbound acceptance for encrypted sync operations.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -21,7 +19,6 @@ use crate::db::{from_sqlite_integer, map_sqlite};
 use crate::sync_log::DurableOperationLog;
 use crate::{sharing, sync_keys, sync_log, sync_membership, sync_rotation};
 
-/// Provisions generation-one membership and its outer operation atomically.
 pub fn provision_initial_membership(
     db: &mut CatalogDb,
     root: &Key,
@@ -76,7 +73,6 @@ fn provision_initial_membership_with_identity(
     Ok((membership, log, operation))
 }
 
-/// Creates and atomically stores the first ordinary device identity.
 pub fn provision_local_identity(
     db: &mut CatalogDb,
     root: &Key,
@@ -145,7 +141,6 @@ pub fn provision_local_identity(
     Ok((enrollment, operation))
 }
 
-/// Rebuilds convergent private content from authenticated accepted records.
 pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<MaterializedState> {
     let devices = crate::sync_log::device_ids(db)?;
     let operation_count = db
@@ -180,8 +175,6 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                 CatalogCorrupt,
                 "an accepted operation digest contradicts its record"
             );
-            // Restore causal predecessors before computing whether their
-            // signed branches contain history excluded by current revocation.
             if operation.observed_heads().iter().any(|head| {
                 let required = match membership
                     .as_ref()
@@ -231,8 +224,6 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                 } else {
                     result.map_err(corrupt_materialized_state)?;
                     for purge in state.retry_deferred_after(&payload) {
-                        // The receiving/authoring transaction must commit a
-                        // resolved terminal effect before publishing its state.
                         validate_projected_purge(db, &purge)?;
                     }
                 }
@@ -296,7 +287,6 @@ fn corrupt_materialized_state(_error: Error) -> Error {
     )
 }
 
-/// Returns tombstoned objects that the current durable checkpoint permits GC to discard.
 pub fn gc_candidates(
     db: &CatalogDb,
     log: &DurableOperationLog,
@@ -314,7 +304,6 @@ pub fn gc_candidates(
     ))
 }
 
-/// Authors and atomically persists one local convergent content operation.
 #[expect(
     clippy::too_many_arguments,
     reason = "the operation joins durable state, device identity, key domain, and private payload"
@@ -367,7 +356,6 @@ pub fn author_content_operation(
     Ok(operation)
 }
 
-/// Authors and atomically persists one local device-membership operation.
 pub fn author_membership_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -456,7 +444,6 @@ pub fn author_membership_operation(
     Ok(operation)
 }
 
-/// Authors and atomically persists one collection membership or grant operation.
 #[expect(
     clippy::too_many_arguments,
     reason = "sharing joins durable state, identity membership, and a collection key domain"
@@ -512,7 +499,6 @@ pub fn author_sharing_operation(
     Ok(operation)
 }
 
-/// Authenticates, decrypts, and atomically commits one sharing security operation.
 pub fn accept_sharing_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -534,13 +520,6 @@ pub fn accept_sharing_operation(
     )
 }
 
-/// Identity-vault membership at the generation a sharing record was authored at.
-///
-/// The author stamps its own generation; a sibling that has since accepted an
-/// unrelated enrollment or revocation is ahead of it. Checking the record
-/// against the receiver's newer state returned `AuthenticationFailed`, which
-/// `sync_engine` treats as a verdict: the record left the inbox and the
-/// author's chain stalled there.
 fn record_issuer_state<'a>(
     db: &CatalogDb,
     current: &'a MembershipState,
@@ -563,15 +542,6 @@ fn record_issuer_state<'a>(
     Ok(Cow::Owned(historical))
 }
 
-/// Commits one authorized sharing operation.
-///
-/// `provision` writes the collection's own sharing row in the same transaction.
-/// A peer device of the source vault holds none until the first membership
-/// record reaches it, and provisioning outside this transaction would leave an
-/// orphan row behind whenever the record then failed to apply — a state
-/// `install_share` reports as `CatalogCorrupt`. The row is written only after
-/// `authorize_operation` has verified the operation's signature, so nothing
-/// unauthenticated reaches the catalog.
 fn accept_opened_sharing_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -617,10 +587,6 @@ fn accept_opened_sharing_operation(
     });
     let outcome = match outcome {
         Ok(outcome) => outcome,
-        // A grant identifier that arrives again with different bytes freezes
-        // grant acceptance for the collection, per COLLECTION_MEMBERSHIP.md
-        // §5. The application transaction rolled back, so the durable freeze
-        // is recorded in its own transaction before the rejection returns.
         Err(error) if error.status() == ChurStatus::Conflict => {
             if let PayloadBody::IssueCollectionGrant(grant) = payload.body()
                 && sharing::grant_identifier_conflicts(db, grant)?
@@ -637,7 +603,6 @@ fn accept_opened_sharing_operation(
     Ok(outcome)
 }
 
-/// Authors and atomically persists one local collection rotation operation.
 #[expect(
     clippy::too_many_arguments,
     reason = "rotation joins durable state, key routing, device identity, and private payload"
@@ -687,7 +652,6 @@ pub fn author_rotation_operation(
     Ok(operation)
 }
 
-/// Authenticates, decrypts, and atomically routes one inbound operation.
 #[expect(
     clippy::too_many_arguments,
     reason = "inbound acceptance joins durable membership, log, keys, and convergent state"
@@ -703,9 +667,6 @@ pub fn accept_operation(
     record: &[u8],
 ) -> Result<ApplyOutcome> {
     let operation = Operation::decode(record)?;
-    // A valid new selector can precede its root-domain declaration in the
-    // shuffled inbox. Authenticate the outer identity before retaining it;
-    // only a decrypted and causally accepted operation can advance its head.
     if !keys.contains_selector(operation.key_selector()) {
         ensure!(
             operation.vault_id() == membership.vault_id(),
@@ -809,21 +770,9 @@ pub fn accept_operation(
         PayloadBody::CreateCollectionEpoch { .. } | PayloadBody::RewrapObjectKey { .. } => {
             accept_rotation_operation(db, log, membership, keys, root, now_ms, record)
         }
-        // `COLLECTION_OPERATION_LOG.md` §1 keeps kinds 0x11 and 0x12 out of the
-        // collection stream, and `COLLECTION_MEMBERSHIP.md` §5 carries the
-        // membership record on kind 0x11 of the identity-vault log, so this is
-        // the only channel a peer device of the source vault can receive them
-        // on. Refusing them here made `InvalidInput`, which `sync_engine`
-        // classifies as a rejection: the record was deleted from the inbox and
-        // the sibling's chain stalled at that sequence for good, so a second
-        // source device learned of no member, grant or pin and would fork the
-        // chain the moment it shared the same collection.
         PayloadBody::ChangeCollectionMembership(record) => {
             let (mut sharing_state, provision) = match sharing::load(db, payload.collection_id())? {
                 Some(existing) => (existing, false),
-                // A sibling holds no sharing rows until the first record
-                // arrives; anything later is a gap rather than a beginning, and
-                // `NotFound` is what `sync_engine` retains rather than drops.
                 None if record.collection_membership_generation() == 1 => (
                     CollectionMembershipState::new(
                         *record.source_vault_id(),
@@ -871,7 +820,6 @@ pub fn accept_operation(
     }
 }
 
-/// Authenticates, decrypts, and atomically accepts one convergent content operation.
 pub fn accept_content_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -886,8 +834,6 @@ pub fn accept_content_operation(
         PayloadBody::CreateAlbum { album_id, .. } => state.album_name(album_id).is_none(),
         _ => false,
     };
-    // The gate applies in place and the transaction closure reads the result,
-    // so the state is shared through a cell instead of cloned per operation.
     let state_cell = std::cell::RefCell::new(&mut *state);
     let mutated = std::cell::Cell::new(false);
     let purges = std::cell::RefCell::new(Vec::new());
@@ -946,8 +892,6 @@ pub fn accept_content_operation(
         },
     );
     if accepted.is_err() && mutated.get() {
-        // The transaction rolled back after the in-place apply, so the durable
-        // log is the state the operation found: replay it, as the log does.
         *state = load_materialized_state(db, keys)?;
     }
     let outcome = accepted?;
@@ -990,8 +934,6 @@ fn project_album_operation(
         }
         PayloadBody::RenameAlbum { album_id, .. } | PayloadBody::CreateAlbum { album_id, .. } => {
             if let Some(name) = state.album_name(album_id) {
-                // Deletion remains a local v7 operation. A later rename must
-                // not recreate a locally removed album or its subtree.
                 tx.execute(
                     "UPDATE albums SET name = ?2, revision = revision + 1
                     WHERE album_id = ?1 AND name != ?2",
@@ -1014,7 +956,6 @@ fn project_album_operation(
     Ok(())
 }
 
-/// Authenticates, decrypts, and atomically commits one membership operation.
 pub fn accept_membership_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -1060,7 +1001,6 @@ pub fn accept_membership_operation(
     Ok(outcome)
 }
 
-/// Authenticates, decrypts, and atomically commits one collection rotation operation.
 pub fn accept_rotation_operation(
     db: &mut CatalogDb,
     log: &mut DurableOperationLog,
@@ -1144,8 +1084,6 @@ pub fn accept_rotation_operation(
                 *payload.collection_id(),
                 current_epoch,
             )?;
-            // The signed log commits to the key without carrying it. Every
-            // device rewraps its own live envelope with a fresh local nonce.
             let (stored, pending) = match crate::store::active_envelope(db, object_id) {
                 Ok(bytes) => (
                     chur_format::envelope::ObjectKeyEnvelope::decode(&bytes)?,
@@ -1245,11 +1183,6 @@ pub fn accept_rotation_operation(
                 )?;
                 Ok(())
             })?;
-            // The rewrap deleted the old envelopes, but their former pages stay
-            // in the WAL until a TRUNCATE checkpoint. The completed walk runs
-            // one. A blocked checkpoint does not undo the committed rewrap, and
-            // every unlock repeats the checkpoint, so its failure is not
-            // reported here.
             if outcome == ApplyOutcome::Applied
                 && !pending
                 && sync_rotation::is_completed(db.connection(), payload.collection_id())?

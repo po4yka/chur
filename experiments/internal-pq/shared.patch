@@ -1,28 +1,27 @@
 diff --git a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AbiGate.kt b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AbiGate.kt
-index c23e72ac..5aa82f0d 100644
+index a7fb31e..aad7997 100644
 --- a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AbiGate.kt
 +++ b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AbiGate.kt
-@@ -66,7 +66,7 @@ public sealed interface GateResult {
+@@ -34,7 +34,7 @@ public sealed interface GateResult {
+     }
  }
  
- /** The major ABI version this application was built against. */
 -public const val EXPECTED_ABI_MAJOR: UInt = 7u
 +public const val EXPECTED_ABI_MAJOR: UInt = 8u
  
- /**
-  * The oldest minor ABI version whose functions this application calls.
-@@ -86,6 +86,9 @@ public const val FLAVOR_DEBUG_ASSERTIONS: UInt = 2u
- /** Build-flavor bit: test hooks are compiled in. */
+ public const val REQUIRED_ABI_MINOR: UInt = 4u
+ 
+@@ -44,6 +44,8 @@ public const val FLAVOR_DEBUG_ASSERTIONS: UInt = 2u
+ 
  public const val FLAVOR_TEST_HOOKS: UInt = 4u
  
-+/** Unreviewed wire profile for internal evaluation. */
 +public const val FLAVOR_INTERNAL_PQ: UInt = 8u
 +
- /**
-  * Decides whether a library may be called.
-  *
-@@ -118,7 +121,8 @@ public fun gate(handshake: NativeHandshake, releaseApplication: Boolean): GateRe
-         // Both bits, or neither. Neither is the panic fallback of ADR-0037.
+ public fun gate(handshake: NativeHandshake, releaseApplication: Boolean): GateResult {
+     if (handshake.abiVersionMajor != EXPECTED_ABI_MAJOR) {
+         return refuse(GateResult.Reason.MAJOR_VERSION)
+@@ -62,7 +64,8 @@ public fun gate(handshake: NativeHandshake, releaseApplication: Boolean): GateRe
+     if (release == debug) {
          return refuse(GateResult.Reason.BUILD_FLAVOR)
      }
 -    if (releaseApplication && (debug || testHooks)) {
@@ -30,12 +29,12 @@ index c23e72ac..5aa82f0d 100644
 +    if (releaseApplication && (debug || testHooks || internalPq)) {
          return refuse(GateResult.Reason.BUILD_FLAVOR)
      }
-     // An unknown capability bit is ignored and never enables behaviour, so the
+     return GateResult.Compatible(handshake.capabilities and V1_CAPABILITY_MASK)
 diff --git a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/ChurController.kt b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/ChurController.kt
-index 9ce11896..532b2375 100644
+index 713b154..2e8fd65 100644
 --- a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/ChurController.kt
 +++ b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/ChurController.kt
-@@ -16,8 +16,8 @@ import dev.po4yka.chur.ffi.SharingMember
+@@ -17,8 +17,8 @@ import dev.po4yka.chur.ffi.SharingMember
  import dev.po4yka.chur.ffi.SharingOverview
  import dev.po4yka.chur.ffi.SharingPermission
  import dev.po4yka.chur.ffi.SharingRecipient
@@ -46,7 +45,7 @@ index 9ce11896..532b2375 100644
  import dev.po4yka.chur.ffi.QueryScope
  import dev.po4yka.chur.ffi.QuerySort
  import dev.po4yka.chur.sync.PeerSyncCoordinator
-@@ -1787,24 +1787,24 @@ class ChurController(
+@@ -1332,24 +1332,24 @@ class ChurController(
      fun prepareDevicePairing() = pairingAction {
          val request = (sync ?: return@pairingAction).prepareDevicePairing()
          _devicePairing.value = _devicePairing.value.copy(
@@ -78,7 +77,7 @@ index 9ce11896..532b2375 100644
          _pairingApproval.value?.fill(0)
          _pairingApproval.value = approval
          _devicePairing.value = _devicePairing.value.copy(approvalReady = true)
-@@ -1839,13 +1839,7 @@ class ChurController(
+@@ -1384,13 +1384,7 @@ class ChurController(
              }
          }
      }
@@ -91,13 +90,13 @@ index 9ce11896..532b2375 100644
 -    }
 +
  
-     /**
-      * Stages a recovery slot and shows the phrase once, after the device
+     fun addRecoverySlot() = requestPhrase {
+         val session = privateSession() ?: return@requestPhrase
 diff --git a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
-index b9e39550..68c20072 100644
+index 32406a2..e9e105f 100644
 --- a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
 +++ b/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/DevicePairingCard.kt
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.padding
  import dev.po4yka.chur.app.publicshell.utilityText
@@ -105,7 +104,7 @@ index b9e39550..68c20072 100644
  import dev.po4yka.chur.app.rememberSensitiveCopy
  import androidx.compose.material3.TextButton
  import androidx.compose.material3.Button
-@@ -92,8 +93,7 @@
+@@ -90,8 +91,7 @@ internal fun DevicePairingCard(
                  Button(onClick = onPrepare, enabled = !busy) { Text(utilityText("Create pairing request", "Создать запрос на сопряжение")) }
                  state.requestFingerprint?.let { Text(utilityText("New device fingerprint: $it", "Отпечаток нового устройства: $it")) }
                  state.requestCode?.let { code ->
@@ -115,7 +114,7 @@ index b9e39550..68c20072 100644
                      TextButton(onClick = { copy(utilityText("Chur pairing request", "Запрос Чура на сопряжение"), code) }) { Text(utilityText("Copy request", "Скопировать запрос")) }
                  }
                  Text(utilityText(
-@@ -119,7 +119,7 @@
+@@ -117,7 +117,7 @@ internal fun DevicePairingCard(
                  OutlinedTextField(
                      colors = churOutlinedTextFieldColors(),
                      value = request,
@@ -124,19 +123,18 @@ index b9e39550..68c20072 100644
                      label = { Text(utilityText("New device pairing request", "Запрос на сопряжение нового устройства")) },
                      keyboardOptions = privateKeyboardOptions(),
                      modifier = Modifier.fillMaxWidth(),
-@@ -156,6 +156,3 @@
+@@ -154,5 +154,3 @@ internal fun DevicePairingCard(
          }
      }
  }
 -
--/** Bounds pasted public codes before native canonical decoding. */
 -internal const val PAIRING_CODE_MAX_CHARS = 1_024
 diff --git a/shared/app/src/commonTest/kotlin/dev/po4yka/chur/app/AbiGateTest.kt b/shared/app/src/commonTest/kotlin/dev/po4yka/chur/app/AbiGateTest.kt
-index 650b69ca..ef3e3242 100644
+index 2bfaa6e..74b79ff 100644
 --- a/shared/app/src/commonTest/kotlin/dev/po4yka/chur/app/AbiGateTest.kt
 +++ b/shared/app/src/commonTest/kotlin/dev/po4yka/chur/app/AbiGateTest.kt
-@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
-  */
+@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
+ 
  class AbiGateTest {
      private fun handshake(
 -        major: UInt = 7u,
@@ -144,7 +142,7 @@ index 650b69ca..ef3e3242 100644
          minor: UInt = REQUIRED_ABI_MINOR,
          capabilities: ULong = 0u,
          objectMin: UInt = 1u,
-@@ -33,9 +33,17 @@ class AbiGateTest {
+@@ -26,9 +26,17 @@ class AbiGateTest {
          assertEquals(0uL, result.capabilities)
      }
  
@@ -164,10 +162,10 @@ index 650b69ca..ef3e3242 100644
              assertIs<GateResult.Incompatible>(result)
              assertEquals(ChurStatus.ABI_INCOMPATIBLE, result.status)
 diff --git a/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/ChurVaultHostTest.kt b/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/ChurVaultHostTest.kt
-index 3d9e20ef..4e1c706d 100644
+index 42f6b49..6c3bb6c 100644
 --- a/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/ChurVaultHostTest.kt
 +++ b/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/ChurVaultHostTest.kt
-@@ -204,9 +204,9 @@ class ChurVaultHostTest {
+@@ -169,9 +169,9 @@ class ChurVaultHostTest {
  
          assertEquals(16, first.vaultId.size)
          assertEquals(16, first.deviceId.size)
@@ -180,7 +178,7 @@ index 3d9e20ef..4e1c706d 100644
          assertTrue(first.enrollment.isNotEmpty())
          assertTrue(first.initialOperation.isNotEmpty())
          assertContentEquals(first.vaultId, replay.vaultId)
-@@ -245,8 +245,8 @@ class ChurVaultHostTest {
+@@ -207,8 +207,8 @@ class ChurVaultHostTest {
      @Test
      fun the_handshake_matches_the_frozen_abi() {
          val handshake = ChurVault.handshake()
@@ -192,10 +190,10 @@ index 3d9e20ef..4e1c706d 100644
          assertEquals(2, handshake.objectFormatMax)
          assertTrue(handshake.capabilities and 0b0000_0010L != 0L, "the reader is declared")
 diff --git a/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/SyncHeadsHostTest.kt b/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/SyncHeadsHostTest.kt
-index 548e823a..70bf7dd5 100644
+index cbfd0a4..2eb4ca5 100644
 --- a/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/SyncHeadsHostTest.kt
 +++ b/shared/core-ffi/src/androidHostTest/kotlin/dev/po4yka/chur/ffi/SyncHeadsHostTest.kt
-@@ -21,7 +21,10 @@ class SyncHeadsHostTest {
+@@ -20,7 +20,10 @@ class SyncHeadsHostTest {
              assertContentEquals(identity.deviceId, first.deviceId)
              assertEquals(1uL, first.sequence)
  
@@ -207,7 +205,7 @@ index 548e823a..70bf7dd5 100644
              val badPage = byteArrayOf(0, 0, 0, 1, 4, 0, 0, 0, 2, 5)
              val truncated = assertFailsWith<ChurFailure> {
                  ChurVault.stageSync(runtime, identity.vaultId, SyncRecordKind.OPERATION_PAGE, 1, badPage)
-@@ -29,10 +32,14 @@ class SyncHeadsHostTest {
+@@ -28,10 +31,14 @@ class SyncHeadsHostTest {
              assertEquals(ChurStatus.INVALID_INPUT, truncated.status)
              val page = byteArrayOf(0, 0, 0, 1, 4, 0, 0, 0, 1, 5)
              repeat(2) {
@@ -225,10 +223,10 @@ index 548e823a..70bf7dd5 100644
              assertContentEquals(first.deviceId, after.deviceId)
              assertEquals(first.sequence, after.sequence)
 diff --git a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
-index 6fd954fe..1197474d 100644
+index e623211..839642c 100644
 --- a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
 +++ b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
-@@ -291,13 +291,13 @@ object ChurVault {
+@@ -232,13 +232,13 @@ object ChurVault {
          val result = objectKeyCall(session, collectionId + objectId, ChurNative::objectKeyRequest)
          require(result.isNotEmpty() && (result[0] == 0.toByte() || result[0] == 1.toByte()))
          if (result[0] == 0.toByte()) { require(result.size == 1); return null }
@@ -244,7 +242,7 @@ index 6fd954fe..1197474d 100644
          fun length(value: Int) = byteArrayOf((value ushr 24).toByte(), (value ushr 16).toByte(),
              (value ushr 8).toByte(), value.toByte())
          objectKeyCall(session, length(packageBytes.size) + packageBytes + length(grant.size) + grant,
-@@ -309,7 +309,7 @@ object ChurVault {
+@@ -250,7 +250,7 @@ object ChurVault {
          call: (Long, ChurBuffer, Int, ChurBuffer, IntArray) -> Int,
      ): ByteArray = withChurBuffer(bytes.size) { input ->
          input.copyIn(bytes)
@@ -253,7 +251,7 @@ index 6fd954fe..1197474d 100644
              val written = IntArray(1)
              ChurFailure.check(call(session, input, bytes.size, output, written), "object key delivery")
              output.copyOut(written[0])
-@@ -455,18 +455,18 @@ object ChurVault {
+@@ -390,10 +390,10 @@ object ChurVault {
          pairingCall(session, input, ChurNative::peerCall, when (input.firstOrNull()?.toInt()) {
              1 -> 34
              5 -> 4 * 1024 * 1024 + 1
@@ -267,7 +265,7 @@ index 6fd954fe..1197474d 100644
              12 -> 1024 * 1024
              15 -> 1 + 32 * 24
              16 -> 2
-             else -> 1
+@@ -401,7 +401,7 @@ object ChurVault {
          })
  
      fun prepareDevicePairing(session: Long): DevicePairingRequest =
@@ -276,7 +274,7 @@ index 6fd954fe..1197474d 100644
  
      fun inspectDevicePairing(session: Long, request: ByteArray): DevicePairingPreview =
          decodeDevicePairingPreview(pairingCall(session, request, ChurNative::devicePairingInspect, 128))
-@@ -478,7 +478,7 @@ object ChurVault {
+@@ -415,7 +415,7 @@ object ChurVault {
      }
  
      fun startDevicePairing(session: Long, approval: ByteArray): DevicePairingCredentials {
@@ -285,7 +283,7 @@ index 6fd954fe..1197474d 100644
          return try { decodeDevicePairingCredentials(response) } finally { response.fill(0) }
      }
  
-@@ -500,7 +500,7 @@ object ChurVault {
+@@ -437,7 +437,7 @@ object ChurVault {
          session: Long,
          input: ByteArray,
          call: (Long, ChurBuffer, Int, ChurBuffer, IntArray) -> Int,
@@ -294,7 +292,7 @@ index 6fd954fe..1197474d 100644
      ): ByteArray {
          require(input.size <= 16 * 1024 * 1024) { "device pairing input is too large" }
          return withChurBuffer(maxOf(1, input.size)) { source ->
-@@ -712,8 +712,8 @@ object ChurVault {
+@@ -603,8 +603,8 @@ object ChurVault {
      }
  
      private fun requirePlaybackPositionAbi() {
@@ -305,7 +303,7 @@ index 6fd954fe..1197474d 100644
          }
      }
  
-@@ -1266,8 +1266,8 @@ object ChurVault {
+@@ -1139,8 +1139,8 @@ object ChurVault {
      }
  
      private fun requireCurrentAbi() {
@@ -316,14 +314,13 @@ index 6fd954fe..1197474d 100644
          }
      }
  
-@@ -1732,15 +1732,19 @@ object ChurVault {
+@@ -1516,13 +1516,17 @@ object ChurVault {
+ 
      private const val KEYSTORE_MATERIAL_CAPACITY = 4 + 2 * (4 + 64 + 4 + 160 + 12 + 48)
  
-     /** The bounded public identity, enrollment, and initial operation record. */
 -    private const val SHARING_IDENTITY_CAPACITY = 4 * 1024
 +    private const val SHARING_IDENTITY_CAPACITY = 32 * 1024
  
-     /** Four thousand active members with identifiers and fingerprints. */
      private const val SHARING_OVERVIEW_CAPACITY = 512 * 1024
  
 +    private const val OBJECT_PREKEY_LENGTH = 4_655
@@ -332,18 +329,16 @@ index 6fd954fe..1197474d 100644
 +
      private const val SHARING_RECIPIENT_CAPACITY = 128
  
--    /** Four bounded sharing records; current v1 output is below two KiB. */
 -    private const val PREPARED_SHARE_CAPACITY = 16 * 1024
-+    /** Membership and grant, plus their signed operation records. */
 +    private const val PREPARED_SHARE_CAPACITY = 64 * 1024
  
-     /** The exact response bound required before a revocation changes state. */
      private const val SHARING_BUNDLE_CAPACITY = 16 * 1024 * 1024
+ 
 diff --git a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/JpegXlDecoder.kt b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/JpegXlDecoder.kt
-index bd5947b1..328fe760 100644
+index 78312eb..260a19e 100644
 --- a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/JpegXlDecoder.kt
 +++ b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/JpegXlDecoder.kt
-@@ -40,8 +40,8 @@ internal fun jpegXlDimensions(width: Int, height: Int, maxEdge: Int): Pair<Int,
+@@ -33,8 +33,8 @@ internal fun jpegXlDimensions(width: Int, height: Int, maxEdge: Int): Pair<Int,
  }
  
  internal fun requireJpegXlCapability() {
@@ -355,7 +350,7 @@ index bd5947b1..328fe760 100644
      }
  }
 diff --git a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/Records.kt b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/Records.kt
-index 5c454c29..74db9b23 100644
+index 8b6f2d7..480b897 100644
 --- a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/Records.kt
 +++ b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/Records.kt
 @@ -1,6 +1,7 @@
@@ -364,22 +359,20 @@ index 5c454c29..74db9b23 100644
  import dev.po4yka.chur.core.model.ChurStatus
 +import kotlin.io.encoding.Base64
  
- /**
-  * The canonical boundary records of `docs/interop/FFI_CONTRACT.md` §6.4 and
-@@ -37,8 +38,9 @@ const val GCM_NONCE_LENGTH: Int = 12
- /** A wrapped 32-byte key and its 16-byte tag. */
+ const val ID_LENGTH: Int = 16
+ 
+@@ -16,7 +17,8 @@ const val GCM_NONCE_LENGTH: Int = 12
+ 
  const val WRAPPED_KEY_LENGTH: Int = 48
  
--/** Length of an Ed25519 or X25519 public key. */
 -const val PUBLIC_KEY_LENGTH: Int = 32
-+/** Fixed public key sizes for the internal ML-DSA-65 and hybrid HPKE profile. */
 +internal const val SIGNING_PUBLIC_KEY_LENGTH: Int = 1_952
 +internal const val RECIPIENT_PUBLIC_KEY_LENGTH: Int = 1_216
  
  private const val SHARING_BUNDLE_BYTES_MAX: Long = 16L * 1024 * 1024
  private const val SHARING_RECORDS_MAX: Int = 4_096
-@@ -377,6 +379,25 @@ fun encodeSharingIssuerEvidence(evidence: SharingIssuerEvidence): ByteArray {
- /** One device position that native signature and sequence checks accepted. */
+@@ -319,6 +321,25 @@ fun encodeSharingIssuerEvidence(evidence: SharingIssuerEvidence): ByteArray {
+ 
  data class SyncDeviceHead(val deviceId: ByteArray, val sequence: ULong)
  
 +private const val PAIRING_REQUEST_BYTES = 6_559
@@ -404,8 +397,8 @@ index 5c454c29..74db9b23 100644
  class DevicePairingRequest(val request: ByteArray, val fingerprint: String)
  
  class DevicePairingPreview(val vaultId: ByteArray, val deviceId: ByteArray, val fingerprint: String)
-@@ -520,14 +541,14 @@ fun decodeSyncHeads(bytes: ByteArray, length: Int): List<SyncDeviceHead> {
- /** Decodes the collection-sharing identity record of §6.9. */
+@@ -461,14 +482,14 @@ fun decodeSyncHeads(bytes: ByteArray, length: Int): List<SyncDeviceHead> {
+ 
  fun decodeSharingIdentity(bytes: ByteArray, length: Int): SharingIdentity {
      val reader = RecordReader(bytes, length)
 -    if (reader.short() != 1) {
@@ -424,7 +417,7 @@ index 5c454c29..74db9b23 100644
          enrollment = reader.bounded(),
          initialOperation = reader.bounded(),
 diff --git a/shared/core-ffi/src/commonTest/kotlin/dev/po4yka/chur/ffi/DevicePairingRecordsTest.kt b/shared/core-ffi/src/commonTest/kotlin/dev/po4yka/chur/ffi/DevicePairingRecordsTest.kt
-index e3ffb59a..f4b849a3 100644
+index e3ffb59..f4b849a 100644
 --- a/shared/core-ffi/src/commonTest/kotlin/dev/po4yka/chur/ffi/DevicePairingRecordsTest.kt
 +++ b/shared/core-ffi/src/commonTest/kotlin/dev/po4yka/chur/ffi/DevicePairingRecordsTest.kt
 @@ -37,6 +37,17 @@ class DevicePairingRecordsTest {
@@ -446,10 +439,10 @@ index e3ffb59a..f4b849a3 100644
          val text = fingerprint.encodeToByteArray()
          return ByteArray(16) { id.toByte() } + byteArrayOf(0, 0, 0, text.size.toByte()) + text +
 diff --git a/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt b/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
-index 2ac65c13..7bf8de7b 100644
+index c01bb1f..d11708d 100644
 --- a/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
 +++ b/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
-@@ -5,12 +5,28 @@ import dev.po4yka.chur.ffi.*
+@@ -5,11 +5,27 @@ import dev.po4yka.chur.ffi.*
  import java.io.File
  import java.io.RandomAccessFile
  import java.nio.file.Files
@@ -458,7 +451,6 @@ index 2ac65c13..7bf8de7b 100644
  import kotlinx.coroutines.flow.first
  import kotlin.test.*
  
- /** Real encrypted vaults, JNI, and direct TCP; no service, mock transport, or account. */
  class PeerSyncHostTest {
 +    @Test
 +    fun a_full_native_history_page_fits_one_transport_frame_and_preserves_the_signed_bytes() {
@@ -478,7 +470,7 @@ index 2ac65c13..7bf8de7b 100644
      @Test
      fun paired_devices_transfer_originals_and_album_edits_in_both_directions_and_reconnect() = runBlocking {
          val directory = Files.createTempDirectory("chur-peer-sync-").toFile()
-@@ -34,6 +50,10 @@ class PeerSyncHostTest {
+@@ -32,6 +48,10 @@ class PeerSyncHostTest {
              ChurVault.closeSession(target.session)
              target.session = ChurVault.unlockWithPassword(target.runtime, PASSWORD.encodeToByteArray())
              assertFalse(right.refresh())
@@ -490,9 +482,10 @@ index 2ac65c13..7bf8de7b 100644
              val first = import(source.session, directory, original)
              val album = ChurVault.createAlbum(source.session, "From first device")
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
+index 2402aff..1360798 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
-@@ -98,7 +98,7 @@
+@@ -94,7 +94,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          val port = response.number(2)
          val secret = response.take(32)
          response.end()
@@ -501,7 +494,7 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyn
          finally { secret.fill(0); encoded.fill(0) }
          awaitReady()
          hello()
-@@ -113,13 +113,17 @@
+@@ -108,13 +108,17 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          invitation: String,
          openConnection: suspend (suspend () -> Unit) -> Unit = { it() },
      ) = runPeer {
@@ -521,7 +514,7 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyn
          val secret = parts[1].unhex()
          val request = byteArrayOf(2) + record(endpoint[0].encodeToByteArray()) + number(port.toULong(), 2) + secret
          try { openConnection { io(request) } } finally { secret.fill(0); request.fill(0) }
-@@ -254,12 +258,8 @@
+@@ -245,12 +249,8 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                      }
                      "history" -> {
                          require(request.id.size == 16)
@@ -535,8 +528,8 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyn
 +                        PeerMessage("history", history = encodeHistoryPage(page))
                      }
                      "checkpoint" -> PeerMessage("checkpoint", bytes = checkpoint ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "request peer heads first"))
-                     // Native issues the grant only to the authenticated peer device and serves
-@@ -337,18 +337,9 @@
+                     "key" -> PeerMessage("key", bytes = io(byteArrayOf(11) + request.bytes))
+@@ -324,18 +324,9 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
              val target = head.sequence.toULong()
              while (after < target) {
                  val response = request(PeerMessage("history", bytes = number(target, 8), id = head.device, offset = after.toString()))
@@ -558,16 +551,17 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyn
                  val now = clock()
                  require(now >= 0)
                  val result = PeerBytes(io(byteArrayOf(16) + head.device + number(after, 8) + number(now.toULong(), 8) + record(encoded)))
-@@ -447,3 +438,5 @@
+@@ -429,3 +420,5 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          if (report.rejected > 0) throw ChurFailure(ChurStatus.fromValue(report.firstRejection), "signed peer history was rejected")
      }
  }
 +
 +private const val INVITATION_PREFIX = "chur-p2p3/"
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
+index d35d85a..b543bf0 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,7 @@ package dev.po4yka.chur.sync
  
  import dev.po4yka.chur.ffi.ChurFailure
  import dev.po4yka.chur.core.model.ChurStatus
@@ -575,7 +569,7 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWir
  import kotlinx.serialization.Serializable
  
  @Serializable
-@@ -13,7 +14,7 @@
+@@ -13,7 +14,7 @@ internal data class PeerMessage(
      val bytes: ByteArray = byteArrayOf(),
      val id: ByteArray = byteArrayOf(),
      val offset: String = "0",
@@ -584,12 +578,11 @@ diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWir
      val heads: List<PeerHead> = emptyList(),
      val failure: Int? = null,
      val pendingChanges: Long = 0,
-@@ -42,3 +43,38 @@
+@@ -42,3 +43,37 @@ internal fun String.unhex(): ByteArray {
      return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
  }
  internal fun locked(): Nothing = throw ChurFailure(ChurStatus.VAULT_LOCKED, "the peer vault locked")
 +
-+/** The Rust peer ABI exports a byte-bounded page with one sequence before each signed operation. */
 +internal const val HISTORY_PAGE_MAX = 2 * 1024 * 1024
 +
 +internal class PeerHistoryPage(val lastSequence: ULong, val stagedBytes: ByteArray)

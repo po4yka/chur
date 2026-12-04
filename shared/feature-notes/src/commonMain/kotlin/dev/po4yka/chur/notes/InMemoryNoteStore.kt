@@ -3,7 +3,6 @@ package dev.po4yka.chur.notes
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** The same retention and recovery rules as the durable store, without platform I/O. */
 class InMemoryNoteStore(initial: List<Note> = emptyList()) : NoteStore {
     private val mutex = Mutex()
     private var state = NoteState(initial.associateBy { it.id }).also { it.validate() }

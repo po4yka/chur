@@ -15,7 +15,6 @@ class PrivateKeyboardHostTest {
             InputConnection::class.java.classLoader,
             arrayOf(InputConnection::class.java),
         ) { _, _, _ -> null } as InputConnection
-        // Compose's field assigns imeOptions outright, as EditorInfo.update does.
         val field = PlatformTextInputMethodRequest { info ->
             info.imeOptions = EditorInfo.IME_ACTION_GO
             connection

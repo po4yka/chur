@@ -48,7 +48,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
 
-/** Fictional public inputs through production UI. Native archive behavior has separate JNI tests. */
 @RunWith(AndroidJUnit4::class)
 class SelectiveArchivePresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -68,8 +67,6 @@ class SelectiveArchivePresentationTest {
         assertFalse(f.enabled("Save to Files"))
         f.setText("archive-password", PUBLIC_PASSWORD)
         assertTrue(f.await { f.enabled("Save to Files") })
-        // Call the same already-read semantic action twice, before recomposition.
-        // Clearing must happen before the host callback, rather than after a frame.
         f.main {
             val action = requireNotNull(f.buttonOnMain("Save to Files")).config[SemanticsActions.OnClick].action!!
             action(); action()
@@ -271,8 +268,6 @@ class SelectiveArchivePresentationTest {
             }
             awaitScroll(target)
         }
-        // ScrollBy starts a Compose coroutine and returns before its animation.
-        // Wait for the actual offset, then fresh layout frames before measuring.
         private fun awaitScroll(target: Float) {
             assertTrue("the dialog must finish scrolling to $target", await {
                 var finished = false
@@ -304,8 +299,6 @@ class SelectiveArchivePresentationTest {
                 }
                 if (scroller != null) {
                     val viewport = scroller.boundsInWindow
-                    // positionInWindow and size are un-clipped; boundsInWindow
-                    // is clipped and can be Rect.Zero while the node is offscreen.
                     val top = node.positionInWindow.y
                     val bottom = top + node.size.height
                     val delta = when {

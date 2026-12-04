@@ -9,14 +9,6 @@ import dev.po4yka.chur.ffi.SharedSourceObject
 import dev.po4yka.chur.sync.SyncVaultBoundary
 import dev.po4yka.chur.vault.VaultRepository
 
-/**
- * The one [VaultRepository] as the sync engine sees it.
- *
- * `docs/ARCHITECTURE.md` §9 puts the handles in the repository and nothing
- * above it, so the engine's boundary is this adapter rather than the engine
- * holding a `Long`. Peer networking requires the current unlocked session.
- * All canonical record verification and ciphertext activation remain native.
- */
 class RepositorySyncBoundary(
     private val repository: VaultRepository,
 ) : SyncVaultBoundary {

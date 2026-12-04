@@ -35,14 +35,14 @@ class LivePhotoBundleHostTest {
     fun malformedBoundsStringsVersionsAndIncompletePairsAreRefused() {
         val bytes = header()
         val mutations = listOf<(ByteArray) -> Unit>(
-            { it[9] = 2 }, // unknown version
-            { it[11] = 1 }, // missing required pair
-            { it[15] = 0 }, // inconsistent header length
-            { it[24] = 0x80.toByte() }, // unsigned role outside public positive Int
-            { it[28] = 0x80.toByte() }, // unsigned size exceeds signed range
-            { it[74] = 0 }, // embedded NUL in filename
-            { it[74] = 0xFF.toByte() }, // invalid UTF-8
-            { it[68] = 0; it[69] = 0 }, // empty filename
+            { it[9] = 2 },
+            { it[11] = 1 },
+            { it[15] = 0 },
+            { it[24] = 0x80.toByte() },
+            { it[28] = 0x80.toByte() },
+            { it[74] = 0 },
+            { it[74] = 0xFF.toByte() },
+            { it[68] = 0; it[69] = 0 },
         )
         for (mutation in mutations) assertFailsWith<LivePhotoBundleException> {
             LivePhotoBundle.parse(bytes.copyOf().also(mutation), 358)

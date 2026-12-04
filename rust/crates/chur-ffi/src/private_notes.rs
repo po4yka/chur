@@ -1,4 +1,3 @@
-//! Bounded private-note control records and cancellable plaintext export.
 #![expect(
     unsafe_code,
     reason = "the C ABI validates caller pointers for each call"
@@ -96,7 +95,6 @@ fn encode(out: &mut Vec<u8>, n: &notes::Note, text: &str, size: u64) {
     string(out, text);
 }
 
-/// Purges the notes whose retention the trusted time has ended, not the device clock.
 fn purge_expired(db: &mut chur_catalog::CatalogDb) -> Result<()> {
     let trusted = chur_catalog::trusted_time::now(db, api::now_ms())?;
     notes::purge_expired(db, trusted)
@@ -116,8 +114,6 @@ fn with_catalog<T>(
     let mut guard = registry::lock(guarded);
     body(guard.catalog()?)
 }
-/// The caller provides a readable bounded request and a writable output buffer.
-/// All output pointers must remain valid for this synchronous call.
 unsafe fn control(
     session: Handle,
     request: *const u8,
@@ -173,7 +169,6 @@ unsafe fn control(
         unsafe { api::write_out(written, record.len()) }
     })
 }
-/// Lists bounded summaries. Request: trash u8, limit u64, terms u32+UTF8, cursor u32+bytes.
 /// # Safety
 /// Request and output pointers follow `control`'s synchronous contract.
 #[unsafe(no_mangle)]
@@ -234,7 +229,6 @@ pub unsafe extern "C" fn chur_private_notes_query(
         )
     }
 }
-/// Gets one note. Request is exactly its sixteen-byte id.
 /// # Safety
 /// Request and output pointers follow `control`'s synchronous contract.
 #[unsafe(no_mangle)]
@@ -273,7 +267,6 @@ pub unsafe extern "C" fn chur_private_note_get(
         )
     }
 }
-/// Saves under CAS. Request: id16 (zero creates), expected u64, pinned u8, format u8, title/body u32+UTF8.
 /// # Safety
 /// Request and output pointers follow `control`'s synchronous contract.
 #[unsafe(no_mangle)]
@@ -332,7 +325,6 @@ pub unsafe extern "C" fn chur_private_note_save(
         )
     }
 }
-/// Changes one note. Request: id16, expected u64, action u8 (1..5). Purge returns an empty record.
 /// # Safety
 /// Request and output pointers follow `control`'s synchronous contract.
 #[unsafe(no_mangle)]
@@ -361,7 +353,6 @@ pub unsafe extern "C" fn chur_private_note_change(
                     InvalidInput,
                     "the request has trailing bytes"
                 );
-                // Trash and restore are retention decisions, so they use the trusted time.
                 let now = if matches!(action, 3 | 4) {
                     chur_catalog::trusted_time::now(db, api::now_ms())?
                 } else {
@@ -380,11 +371,6 @@ pub unsafe extern "C" fn chur_private_note_change(
         )
     }
 }
-/// Executes one bounded attachment command. 1=list(id16), 2=put(id16,revision u64,file),
-/// 3=read(id16,attachment16), 4=remove(id16,revision u64,attachment16),
-/// 5=import(format u8,title/body strings,count u32,files). A file is id16,name/MIME
-/// strings,data u32+bytes. List returns count u32 and id/name/MIME/size u64 records;
-/// put/remove/import return the normal private-note record; read returns raw bytes.
 /// # Safety
 /// All input/output pointers remain readable/writable and non-overlapping for this synchronous call.
 #[unsafe(no_mangle)]
@@ -806,7 +792,6 @@ fn attachment(r: &mut Reader<'_>) -> Result<chur_catalog::note_attachments::Atta
     })
 }
 
-/// Starts an owned cancellable export: package with files; otherwise exact Markdown/plain text.
 /// # Safety
 /// `id` reads sixteen bytes, `out` writes one handle, and `fd` is an open writable descriptor.
 #[unsafe(no_mangle)]
@@ -819,8 +804,6 @@ pub unsafe extern "C" fn chur_private_note_export_begin(
 ) -> Status {
     unsafe { begin_export(session, id, expected, None, fd, out) }
 }
-/// Exports one file from the checked saved revision without returning plaintext to the host.
-/// Trash retains files until purge/expiry, under the same rules as complete note export.
 /// # Safety
 /// Identifiers read sixteen bytes, `out` writes one handle, and `fd` is an open writable descriptor.
 #[unsafe(no_mangle)]
@@ -848,7 +831,6 @@ unsafe fn begin_export(
         let attachment_id = attachment_id
             .map(|id| Id::from_slice(unsafe { api::borrow_bytes(id, 16)? }))
             .transpose()?;
-        // Validate the descriptor before retaining a plaintext snapshot.
         let destination = unsafe { api::duplicate_descriptor(fd)? };
         let bytes = with_catalog(session, |db| {
             purge_expired(db)?;
@@ -1216,7 +1198,6 @@ mod tests {
         assert_eq!(status, chur_core::ChurStatus::ResourceLimitExceeded as i32);
         assert!(!called);
         assert_eq!(written, 0);
-        // A claimed sufficient capacity with no memory is refused before opening a catalog.
         let status = unsafe {
             control(
                 0,

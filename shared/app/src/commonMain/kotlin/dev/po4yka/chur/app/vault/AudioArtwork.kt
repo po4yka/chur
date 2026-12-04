@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.AudioGlyph
 import dev.po4yka.chur.app.theme.ViewerColors
 
-/** The audio canvas is independent of play/pause state and never supplies transport controls. */
 @Composable
 fun AudioArtwork(
     preview: ImageBitmap?,

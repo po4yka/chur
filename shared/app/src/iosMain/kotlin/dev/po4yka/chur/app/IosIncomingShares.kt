@@ -9,7 +9,6 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSURL
 
-/** Host callbacks hold encrypted inbox paths; public UI receives only a count. */
 public object IosIncomingShares {
     public val inbox: IncomingShareInbox = IncomingShareInbox()
     public fun hasPending(): Boolean = inbox.state.value != null
@@ -37,8 +36,6 @@ public object IosIncomingShares {
                                 release()
                                 null
                             } else {
-                                // A malformed or mislabeled media hint must not lose
-                                // an otherwise readable original.
                                 val probe = try { codec.probe(media) } catch (_: Exception) { null }
                                 val supported = probe != null
                                 media.copy(contentTypeHint = type, importAsFile = !supported,

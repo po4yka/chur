@@ -1,10 +1,3 @@
-# cargo-deny policy for the Chur Rust workspaces: the release graph of rust/
-# and the fuzz graph of rust/fuzz, which CI checks with the same file.
-#
-# DEPENDENCY_POLICY.md requires license review, advisory checks, and a small
-# reviewed dependency surface. ADR-0031 makes `cargo deny check` one of the
-# four jobs of the enforcing workflow.
-
 [graph]
 all-features = true
 
@@ -15,10 +8,6 @@ ignore = []
 
 [licenses]
 version = 2
-# BSD-3-Clause is the repository license. The rest are the permissive licenses
-# the reviewed cryptographic dependencies carry. AGPL and GPL are absent on
-# purpose: DEPENDENCY_POLICY.md "Licenses" forbids them without an explicit
-# distribution and architecture decision.
 allow = [
     "Apache-2.0",
     "BSD-2-Clause",
@@ -26,20 +15,12 @@ allow = [
     "CC0-1.0",
     "ISC",
     "MIT",
-    # libfuzzer-sys bundles the LLVM fuzzing runtime, which carries NCSA. It
-    # links only into the fuzz workspace's own binaries and never reaches a
-    # release artifact.
     "NCSA",
     "Unicode-3.0",
     "Zlib",
 ]
 confidence-threshold = 0.93
-# The allow list above is the reviewed set for the whole workspace, so a
-# license no crate currently carries is expected rather than a finding.
 unused-allowed-license = "allow"
-# The SQLCipher amalgamation of ADR-0038, a build dependency of libsqlite3-sys.
-# SQLite is public domain ("blessing"); WTFPL covers the bundled libtomcrypt
-# source, which the build does not compile because OpenSSL is the provider.
 exceptions = [
     { name = "sqlcipher-src", allow = ["blessing", "WTFPL"] },
 ]
@@ -47,13 +28,6 @@ exceptions = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# A second implementation of a primitive Chur already depends on is a second
-# thing to review and a way for persisted bytes to change by accident.
-#
-# ADR-0038 vendors OpenSSL as SQLCipher's crypto provider, so `openssl-sys`
-# reaches the graph through `libsqlite3-sys` and only through it. The wrapper
-# list is that one reviewed path: any other crate that pulls OpenSSL in, and
-# the high-level `openssl` crate on any path at all, still fails this check.
 deny = [
     { name = "openssl" },
     { name = "openssl-sys", wrappers = ["libsqlite3-sys"] },

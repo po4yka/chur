@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The dark canvas of DESIGN.md section 6.2. -->
 <resources>
     <color name="canvas">#0A0A0A</color>
 </resources>

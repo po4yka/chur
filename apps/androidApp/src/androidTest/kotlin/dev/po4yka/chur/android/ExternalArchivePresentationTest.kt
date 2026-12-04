@@ -51,7 +51,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
 
-/** Public fictional selections through production UI. Native archive output has separate tests. */
 @RunWith(AndroidJUnit4::class)
 class ExternalArchivePresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -74,7 +73,6 @@ class ExternalArchivePresentationTest {
         f.assertTextFits("Create encrypted archive")
         f.capture("external-archive-selection-public-320-font2.png")
         f.click("Create encrypted archive")
-        // The dialog has a separate Android window. Wait for its semantic fields.
         assertTrue(f.await { f.tag("archive-password") != null && f.tag("archive-password-repeat") != null })
         f.setText("archive-password", PUBLIC_PASSWORD)
         f.setText("archive-password-repeat", "public mismatch")
@@ -132,7 +130,6 @@ class ExternalArchivePresentationTest {
 
     private fun present(dialog: Boolean = false, test: (Fixture) -> Unit) {
         val root = File(instrumentation.targetContext.cacheDir, "external-archive-ui-${System.nanoTime()}").apply { mkdirs() }
-        // This controller has no vault or user data. It does not change the app host's privacy policy.
         val controller = ChurController(root.path, NoPrivacyCover, NoExports, clock = System::currentTimeMillis)
         runBlocking { controller.start() }
         val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
@@ -224,8 +221,6 @@ class ExternalArchivePresentationTest {
             if (dialogOnly) {
                 assertTrue("the password dialog must save no state", saved.isEmpty())
             } else {
-                // rememberScrollState saves one nonnegative Int offset per registry entry.
-                // Reject text, credentials, file metadata, URIs, and arbitrary objects.
                 val types = saved.values.map { values -> values.map { it?.javaClass?.simpleName ?: "null" } }
                 assertTrue("only integer scroll offsets may be saved; types=$types", saved.values.all { values ->
                     values.size == 1 && (values.single() as? Int)?.let { it >= 0 } == true
@@ -278,8 +273,6 @@ class ExternalArchivePresentationTest {
         }
         private fun frames() {
             val ready = CountDownLatch(1)
-            // A dialog view can detach between callbacks. Choreographer belongs to
-            // the main thread and keeps both frame callbacks alive across dismissal.
             main {
                 val choreographer = Choreographer.getInstance()
                 choreographer.postFrameCallback {

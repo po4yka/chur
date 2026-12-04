@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// Preserve source captions as well as attachments. Cap validation happens
-/// after collection, so captions cannot bypass the per-request item bound.
 enum IncomingShareItems {
     static func providers(from items: [NSExtensionItem]) -> [NSItemProvider] {
         items.flatMap { item in
@@ -15,7 +13,6 @@ enum IncomingShareItems {
     }
 }
 
-/// Batch-local exact text deduplication. Keep only digests, never 64 text bodies.
 final class IncomingShareTextSet: @unchecked Sendable {
     private let lock = NSLock()
     private var digests = Set<SHA256.Digest>()

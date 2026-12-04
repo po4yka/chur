@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app.spirit
 
-/** Generated from the asset manifest's validated-small envelope. Not a device guarantee. */
 data class SpiritTailJoint(val name: String, val axis: FloatArray, val maxRadians: Float)
 val spiritTailJoints = listOf(
     SpiritTailJoint("Tail_01", floatArrayOf(-0.6625739625133669f, -7.406696641750592e-08f, 0.748996491446609f), 0.0f),
@@ -19,7 +18,6 @@ fun advanceSpiritTail(previous: FloatArray, input: Float, seconds: Float, reduce
     val dt = if (seconds.isFinite()) seconds.coerceIn(0f, .25f) else 0f
     val steps = kotlin.math.ceil(dt * 240f).toInt().coerceAtLeast(1)
     val step = dt / steps
-    // Non-finite values become 0, as in the C++ boundedInput, so one bad sample cannot poison the tail.
     fun bounded(value: Float) = if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
     var result = previous.copyOf()
     repeat(steps) {

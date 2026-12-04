@@ -1,24 +1,6 @@
-//! The canonical encoder and decoder.
-//!
-//! `docs/format/CANONICAL_ENCODING_V1.md` §13 asks for explicit read and write
-//! functions, bounded cursor operations, checked arithmetic, and structured
-//! non-secret errors, with no generic serializer as the authority. This module
-//! is that: a [`Reader`] over a byte slice and a [`Writer`] over a growing
-//! buffer, both with one function per primitive of §2.
-//!
-//! A [`Reader`] carries the status its owning format uses for a structural
-//! failure, so a truncated container reports `OBJECT_CORRUPT` and a truncated
-//! descriptor reports its own code, without either parser rewriting errors the
-//! codec produced.
-
 use chur_core::status::ChurStatus;
 use chur_core::{Error, Id, Result};
 
-/// A bounded cursor over encoded bytes.
-///
-/// Every read is checked against the remaining input, and the reader never
-/// allocates on behalf of a declared length: [`Reader::variable`] borrows from
-/// the input it already holds.
 pub struct Reader<'a> {
     bytes: &'a [u8],
     position: usize,
@@ -26,10 +8,6 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// Starts a reader.
-    ///
-    /// `truncation` is the status a short read, an unsupported length, or
-    /// trailing bytes produce for the format that owns these bytes.
     #[must_use]
     pub const fn new(bytes: &'a [u8], truncation: ChurStatus) -> Self {
         Self {
@@ -46,29 +24,21 @@ impl<'a> Reader<'a> {
         )
     }
 
-    /// The offset of the next unread byte.
     #[must_use]
     pub const fn position(&self) -> usize {
         self.position
     }
 
-    /// The number of unread bytes.
     #[must_use]
     pub const fn remaining(&self) -> usize {
         self.bytes.len() - self.position
     }
 
-    /// Whether every byte has been read.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.remaining() == 0
     }
 
-    /// Reads exactly `length` bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer bytes remain.
     pub fn slice(&mut self, length: usize) -> Result<&'a [u8]> {
         let end = self
             .position
@@ -82,11 +52,6 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
-    /// Reads a fixed-width byte element.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer than `N` bytes remain.
     pub fn fixed<const N: usize>(&mut self) -> Result<[u8; N]> {
         let slice = self.slice(N)?;
         let mut value = [0u8; N];
@@ -94,48 +59,22 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
-    /// Reads a `u8`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when no byte remains.
     pub fn u8(&mut self) -> Result<u8> {
         Ok(self.fixed::<1>()?[0])
     }
 
-    /// Reads a big-endian `u16`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer than 2 bytes remain.
     pub fn u16(&mut self) -> Result<u16> {
         Ok(u16::from_be_bytes(self.fixed::<2>()?))
     }
 
-    /// Reads a big-endian `u32`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer than 4 bytes remain.
     pub fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_be_bytes(self.fixed::<4>()?))
     }
 
-    /// Reads a big-endian `u64`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer than 8 bytes remain.
     pub fn u64(&mut self) -> Result<u64> {
         Ok(u64::from_be_bytes(self.fixed::<8>()?))
     }
 
-    /// Reads a boolean.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::NonCanonicalEncoding`] for any byte other than
-    /// `0x00` or `0x01`, per §11.
     pub fn bool(&mut self) -> Result<bool> {
         match self.u8()? {
             0x00 => Ok(false),
@@ -147,12 +86,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Reads an optional presence byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::NonCanonicalEncoding`] for any byte other than
-    /// `0x00` or `0x01`, per §11.
     pub fn presence(&mut self) -> Result<bool> {
         match self.u8()? {
             0x00 => Ok(false),
@@ -164,27 +97,10 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Reads a 16-byte identifier and rejects the reserved all-zero value.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reader's truncation status when fewer than 16 bytes remain,
-    /// and [`ChurStatus::InvalidInput`] for the reserved value.
     pub fn id(&mut self) -> Result<Id> {
         Id::from_slice(self.slice(chur_core::limits::ID_LEN)?)
     }
 
-    /// Reads a variable-length byte element: a `u32` length then the bytes.
-    ///
-    /// `maximum` is the bound the owning specification sets. The length is
-    /// checked against both the bound and the remaining input before any byte
-    /// is taken, so a forged length allocates nothing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] when the declared length
-    /// exceeds `maximum`, and the reader's truncation status when it exceeds
-    /// the remaining input.
     pub fn variable(&mut self, maximum: u32) -> Result<&'a [u8]> {
         let declared = self.u32()?;
         if declared > maximum {
@@ -197,12 +113,6 @@ impl<'a> Reader<'a> {
         self.slice(length)
     }
 
-    /// Reads a UTF-8 string element.
-    ///
-    /// # Errors
-    ///
-    /// As [`Reader::variable`], plus [`ChurStatus::NonCanonicalEncoding`] for
-    /// invalid UTF-8, per §3.
     pub fn string(&mut self, maximum: u32) -> Result<&'a str> {
         let bytes = self.variable(maximum)?;
         core::str::from_utf8(bytes).map_err(|_| {
@@ -213,13 +123,6 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Asserts that the input is exhausted.
-    ///
-    /// §11 requires a decoder for authenticated bytes to reject trailing bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::NonCanonicalEncoding`] when bytes remain.
     pub fn finish(self) -> Result<()> {
         if self.remaining() == 0 {
             return Ok(());
@@ -230,12 +133,6 @@ impl<'a> Reader<'a> {
         ))
     }
 
-    /// Reads a fixed constant and rejects any other value.
-    ///
-    /// # Errors
-    ///
-    /// Returns `mismatch` when the bytes differ, and the reader's truncation
-    /// status when fewer than `N` bytes remain.
     pub fn constant<const N: usize>(
         &mut self,
         expected: &[u8; N],
@@ -250,23 +147,17 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// A growing buffer that writes canonical bytes.
-///
-/// Every method mirrors one [`Reader`] method, so a round trip is written and
-/// read by the same field order and a property test can compare the two.
 #[derive(Debug, Default, Clone)]
 pub struct Writer {
     bytes: Vec<u8>,
 }
 
 impl Writer {
-    /// An empty writer.
     #[must_use]
     pub const fn new() -> Self {
         Self { bytes: Vec::new() }
     }
 
-    /// An empty writer with room for `capacity` bytes.
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
@@ -274,54 +165,40 @@ impl Writer {
         }
     }
 
-    /// Appends a fixed-width byte element, with no length prefix.
     pub fn fixed(&mut self, value: &[u8]) -> &mut Self {
         self.bytes.extend_from_slice(value);
         self
     }
 
-    /// Appends a `u8`.
     pub fn u8(&mut self, value: u8) -> &mut Self {
         self.bytes.push(value);
         self
     }
 
-    /// Appends a big-endian `u16`.
     pub fn u16(&mut self, value: u16) -> &mut Self {
         self.fixed(&value.to_be_bytes())
     }
 
-    /// Appends a big-endian `u32`.
     pub fn u32(&mut self, value: u32) -> &mut Self {
         self.fixed(&value.to_be_bytes())
     }
 
-    /// Appends a big-endian `u64`.
     pub fn u64(&mut self, value: u64) -> &mut Self {
         self.fixed(&value.to_be_bytes())
     }
 
-    /// Appends a boolean as `0x00` or `0x01`.
     pub fn bool(&mut self, value: bool) -> &mut Self {
         self.u8(u8::from(value))
     }
 
-    /// Appends an optional presence byte.
     pub fn presence(&mut self, present: bool) -> &mut Self {
         self.u8(u8::from(present))
     }
 
-    /// Appends a 16-byte identifier.
     pub fn id(&mut self, value: &Id) -> &mut Self {
         self.fixed(value.as_bytes())
     }
 
-    /// Appends a variable-length byte element: a `u32` length then the bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] when the value is longer
-    /// than a `u32` can express.
     pub fn variable(&mut self, value: &[u8]) -> Result<&mut Self> {
         let length = u32::try_from(value.len()).map_err(|_| {
             Error::new(
@@ -332,34 +209,25 @@ impl Writer {
         Ok(self.u32(length).fixed(value))
     }
 
-    /// Appends a UTF-8 string element.
-    ///
-    /// # Errors
-    ///
-    /// As [`Writer::variable`].
     pub fn string(&mut self, value: &str) -> Result<&mut Self> {
         self.variable(value.as_bytes())
     }
 
-    /// The bytes written so far.
     #[must_use]
     pub fn as_slice(&self) -> &[u8] {
         &self.bytes
     }
 
-    /// The number of bytes written.
     #[must_use]
     pub fn len(&self) -> usize {
         self.bytes.len()
     }
 
-    /// Whether nothing has been written.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
 
-    /// The encoded bytes.
     #[must_use]
     pub fn finish(self) -> Vec<u8> {
         self.bytes

@@ -66,19 +66,6 @@ import platform.posix.memcpy
 internal actual fun decodeThumbnail(bytes: ByteArray): ImageBitmap? =
     runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
-/**
- * ImageIO reads the native buffer in place through a data provider, so the
- * original never becomes a Swift `Data` or a Kotlin `ByteArray`, `IOS.md` §31.
- * Skia's own decoder takes only a `ByteArray`. ImageIO also applies the EXIF
- * orientation and scales an oversized image down as it decodes, as
- * `ImageDecoder` does on Android, and it reads every format the import accepts,
- * HEIC among them.
- *
- * The upright image is drawn into the pixels of a Skia bitmap, which Compose
- * then shows, and every ImageIO and Core Graphics object is released before
- * this returns, so nothing refers to the buffer once the caller clears it,
- * `PLAINTEXT_LIFECYCLE.md` §9.
- */
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun decodeForDisplay(original: ChurBuffer, maxEdgePx: Int): ImageBitmap? {
     if (jpegXlSignature(original)) {
@@ -127,13 +114,6 @@ private fun displayHeaderAllowed(source: CGImageSourceRef): Boolean = memScoped 
     } finally { CFRelease(properties) }
 }
 
-/**
- * The whole image, turned upright and no larger than [maxEdgePx], decoded now.
- *
- * "From image always" keeps ImageIO from returning the small thumbnail a camera
- * embeds in the file, and "cache immediately" decodes before this returns
- * rather than when the image is first drawn.
- */
 @OptIn(ExperimentalForeignApi::class)
 internal fun uprightThumbnail(source: CGImageSourceRef, maxEdgePx: Int): CGImageRef? = memScoped {
     val edge = alloc<IntVar> { value = maxEdgePx }
@@ -156,7 +136,6 @@ internal fun uprightThumbnail(source: CGImageSourceRef, maxEdgePx: Int): CGImage
     }
 }
 
-/** Draws [image] into a new Skia bitmap of the same size, RGBA premultiplied. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun rasterOf(image: CGImageRef): ImageBitmap? {
     val width = CGImageGetWidth(image).toInt()
@@ -193,7 +172,6 @@ internal fun rasterOf(image: CGImageRef): ImageBitmap? {
     return bitmap.asComposeImageBitmap()
 }
 
-/** Copy decoded pixels into the UI bitmap before the zeroized native frame is released. */
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun jpegXlFrameBitmap(frame: JpegXlFrame): ImageBitmap? {
     val bitmap = Bitmap()

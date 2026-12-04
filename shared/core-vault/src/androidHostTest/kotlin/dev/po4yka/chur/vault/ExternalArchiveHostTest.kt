@@ -21,7 +21,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Actual JNI, archive writer, authenticated restore, and catalog. Public fixtures only. */
 class ExternalArchiveHostTest {
     private val roots = mutableListOf<File>()
     private val repositories = mutableListOf<VaultRepository>()

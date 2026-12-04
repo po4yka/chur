@@ -11,18 +11,12 @@ import dev.po4yka.chur.ffi.toHex
 import dev.po4yka.chur.ffi.QuerySort
 import kotlinx.coroutines.CancellationException
 
-/**
- * A transient directory lease. All creation is exclusive, sanitizes names and
- * chooses an unused suffix on a collision. Existing files are never replaced.
- * Closing a child releases that handle; closing the root releases platform access.
- */
 interface ExportDirectory {
     fun createDirectory(displayName: String): ExportDirectory?
     fun createFile(displayName: String, contentType: String, plaintextSize: Long): ExportSink.Destination?
     fun close()
 }
 
-/** One path component, never a path supplied by private metadata. Hosts also validate it. */
 internal fun safeExportName(name: String, fallback: String): String = name.take(180)
     .map { if (it.code < 32 || it in "/\\:*?\"<>|" || it == '\u007f') '_' else it }
     .joinToString("").trim().trim('.').trim().ifEmpty { fallback }
@@ -50,11 +44,6 @@ internal data class AlbumExportOutcome(
     }
 }
 
-/**
- * Keeps only album metadata and one native page in memory. Every membership is
- * exported in its own album, including an object that belongs to two albums.
- * A catalog change stops the batch rather than producing a silently incomplete tree.
- */
 internal suspend fun exportAlbumTree(
     albumId: ByteArray,
     albums: List<AlbumSummary>,

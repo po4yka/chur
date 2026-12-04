@@ -1,5 +1,3 @@
-//! Causal comparison and deterministic scalar convergence.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use chur_core::{ChurStatus, Error, Id, Result};
@@ -8,7 +6,6 @@ use chur_crypto::Commitment;
 use crate::collection_operation::CollectionOperation;
 use crate::operation::Operation;
 
-/// Minimal authenticated causal position retained by materialized state.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CausalStamp {
     operation_id: Id,
@@ -20,7 +17,6 @@ pub struct CausalStamp {
 }
 
 impl CausalStamp {
-    /// Extracts the signed causal position and tie-break digest.
     #[must_use]
     pub fn from_operation(operation: &Operation) -> Self {
         Self {
@@ -43,7 +39,6 @@ impl CausalStamp {
         }
     }
 
-    /// Extracts the signed participant and causal position of a shared collection operation.
     #[must_use]
     pub fn from_collection_operation(operation: &CollectionOperation) -> Self {
         Self {
@@ -66,31 +61,26 @@ impl CausalStamp {
         }
     }
 
-    /// Stable add-token and idempotency identifier.
     #[must_use]
     pub const fn operation_id(&self) -> &Id {
         &self.operation_id
     }
 
-    /// Authoring device.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
 
-    /// Author-local sequence.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
 
-    /// Signed operation digest used only as a concurrent tie-break.
     #[must_use]
     pub const fn digest(&self) -> &Commitment {
         &self.digest
     }
 
-    /// Whether this operation directly observes the named accepted head.
     #[must_use]
     pub fn observes(&self, identity_vault_id: &Id, device_id: &Id, sequence: u64) -> bool {
         if &self.identity_vault_id == identity_vault_id && &self.device_id == device_id {
@@ -104,20 +94,14 @@ impl CausalStamp {
     }
 }
 
-/// Causal relation of the left operation to the right operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CausalRelation {
-    /// Both values came from the same complete operation.
     Same,
-    /// The left operation happened before the right operation.
     Before,
-    /// The left operation happened after the right operation.
     After,
-    /// Neither operation observed the other.
     Concurrent,
 }
 
-/// Compares two authenticated accepted operation positions.
 pub fn causal_relation(left: &CausalStamp, right: &CausalStamp) -> Result<CausalRelation> {
     if left.operation_id == right.operation_id {
         if left.digest == right.digest {
@@ -168,16 +152,11 @@ pub fn causal_relation(left: &CausalStamp, right: &CausalStamp) -> Result<Causal
     }
 }
 
-/// Result of applying one value to a convergent materialized field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MergeOutcome {
-    /// The value became one of the causal maxima.
     Applied,
-    /// The exact operation was already represented.
     Duplicate,
-    /// A causally later value was already represented.
     Obsolete,
-    /// A remove token's add operation has not been materialized yet.
     PendingCause,
 }
 
@@ -187,14 +166,12 @@ struct ScalarVersion<T> {
     value: T,
 }
 
-/// Multi-value register with one deterministic displayed winner.
 #[derive(Clone)]
 pub struct ScalarRegister<T> {
     versions: Vec<ScalarVersion<T>>,
 }
 
 impl<T> ScalarRegister<T> {
-    /// Empty register.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -202,7 +179,6 @@ impl<T> ScalarRegister<T> {
         }
     }
 
-    /// Applies one value and retains only causally maximal versions.
     pub fn apply(&mut self, stamp: CausalStamp, value: T) -> Result<MergeOutcome> {
         let mut relations = Vec::with_capacity(self.versions.len());
         for version in &self.versions {
@@ -225,7 +201,6 @@ impl<T> ScalarRegister<T> {
         Ok(MergeOutcome::Applied)
     }
 
-    /// Value selected for display by the greater concurrent operation digest.
     #[must_use]
     pub fn displayed(&self) -> Option<&T> {
         self.versions
@@ -234,7 +209,6 @@ impl<T> ScalarRegister<T> {
             .map(|version| &version.value)
     }
 
-    /// Number of retained concurrent causal maxima.
     #[must_use]
     pub fn conflict_count(&self) -> usize {
         self.versions.len()
@@ -260,7 +234,6 @@ struct RestoredGeneration {
     delete_stamps: Vec<CausalStamp>,
 }
 
-/// Deterministic visibility, generation, restore, and tombstone retention state.
 #[derive(Clone)]
 pub struct ObjectLifecycle {
     created: CausalStamp,
@@ -272,7 +245,6 @@ pub struct ObjectLifecycle {
 }
 
 impl ObjectLifecycle {
-    /// Starts one active object generation at its authenticated create operation.
     pub fn new(generation: u64, created: CausalStamp) -> Result<Self> {
         if generation == 0 || generation == u64::MAX {
             return Err(Error::new(
@@ -290,7 +262,6 @@ impl ObjectLifecycle {
         })
     }
 
-    /// Applies a delete for the named active generation.
     pub fn delete(
         &mut self,
         generation: u64,
@@ -330,15 +301,6 @@ impl ObjectLifecycle {
         )
     }
 
-    /// Applies an explicit restore that names one retained tombstone.
-    ///
-    /// The restore waits for the tombstone it names and supersedes every
-    /// tombstone the state holds when it applies, including concurrent ones.
-    /// The supersession is what keeps the final catalog independent of arrival
-    /// order: a restore that refused a concurrent delete branch would apply
-    /// when it arrived first and stall the author's chain forever when it
-    /// arrived second, and a delete of the superseded generation that arrives
-    /// late is `Obsolete` either way.
     pub fn restore(
         &mut self,
         tombstone_id: &Id,
@@ -361,8 +323,6 @@ impl ObjectLifecycle {
                 .iter()
                 .any(|version| version.stamp.operation_id() == tombstone_id)
         {
-            // Either a middle generation is missing, or the delete this
-            // restore undoes has not been materialized yet; both wait.
             return Ok(MergeOutcome::PendingCause);
         }
         let named_delete = self
@@ -395,26 +355,21 @@ impl ObjectLifecycle {
         Ok(MergeOutcome::Applied)
     }
 
-    /// Current object generation.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Visibility after delete dominance and explicit restores.
     #[must_use]
     pub fn is_visible(&self) -> bool {
         !self.purged && self.tombstones.versions.is_empty()
     }
 
-    /// Whether permanent erasure dominates this object's recoverable lifecycle.
     #[must_use]
     pub const fn is_purged(&self) -> bool {
         self.purged
     }
 
-    /// Applies a permanent deletion after its creation cause has been observed.
-    /// A concurrent or later restore cannot undo this terminal event.
     pub fn purge(&mut self, generation: u64, stamp: CausalStamp) -> Result<MergeOutcome> {
         if generation > self.generation {
             return Ok(MergeOutcome::PendingCause);
@@ -429,14 +384,12 @@ impl ObjectLifecycle {
         Ok(MergeOutcome::Applied)
     }
 
-    /// Deterministically displayed tombstone identifier.
     #[must_use]
     pub fn tombstone_id(&self) -> Option<&Id> {
         self.selected_tombstone()
             .map(|tombstone| &tombstone.operation_id)
     }
 
-    /// Whether every current tombstone may be discarded under §11 retention.
     #[must_use]
     pub fn eligible_for_gc(
         &self,
@@ -480,8 +433,6 @@ impl ObjectLifecycle {
             return Ok(MergeOutcome::Obsolete);
         }
         if !observes_all_deletes(stamp, &last.delete_stamps)? {
-            // A concurrent restore that does not dominate the deletes the
-            // first restore removed cannot re-activate the generation.
             return Ok(MergeOutcome::Obsolete);
         }
         for active in &self.activations {
@@ -496,7 +447,6 @@ impl ObjectLifecycle {
     }
 }
 
-/// Whether the restore causally dominates every delete stamp it supersedes.
 fn observes_all_deletes(restore: &CausalStamp, deletes: &[CausalStamp]) -> Result<bool> {
     deletes.iter().try_fold(true, |all, delete| {
         Ok::<_, Error>(all && causal_relation(delete, restore)? == CausalRelation::Before)
@@ -527,7 +477,6 @@ fn tombstone_retention_elapsed(
         })
 }
 
-/// Observed-remove set shared by memberships, tags, and favorites.
 #[derive(Clone)]
 pub struct ObservedRemoveSet<E> {
     adds: BTreeMap<E, BTreeMap<Id, CausalStamp>>,
@@ -536,7 +485,6 @@ pub struct ObservedRemoveSet<E> {
 }
 
 impl<E: Clone + Ord> ObservedRemoveSet<E> {
-    /// Empty set.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -546,7 +494,6 @@ impl<E: Clone + Ord> ObservedRemoveSet<E> {
         }
     }
 
-    /// Adds the containing operation's identifier as a unique token.
     pub fn add(&mut self, element: E, stamp: CausalStamp) -> Result<MergeOutcome> {
         if let Some(outcome) = self.duplicate_or_reuse(&stamp)? {
             return Ok(outcome);
@@ -570,7 +517,6 @@ impl<E: Clone + Ord> ObservedRemoveSet<E> {
         )
     }
 
-    /// Removes exactly the add tokens observed by the author.
     pub fn remove(
         &mut self,
         element: E,
@@ -601,7 +547,6 @@ impl<E: Clone + Ord> ObservedRemoveSet<E> {
         Ok(MergeOutcome::Applied)
     }
 
-    /// Whether at least one unremoved add token remains.
     #[must_use]
     pub fn contains(&self, element: &E) -> bool {
         self.adds.get(element).is_some_and(|adds| {
@@ -613,12 +558,10 @@ impl<E: Clone + Ord> ObservedRemoveSet<E> {
         })
     }
 
-    /// Elements that still have an observed live add token.
     pub fn elements(&self) -> impl Iterator<Item = &E> {
         self.adds.keys().filter(|element| self.contains(element))
     }
 
-    /// Sorted current tokens to place in a remove operation.
     #[must_use]
     pub fn add_tokens(&self, element: &E) -> Vec<Id> {
         self.adds.get(element).map_or_else(Vec::new, |adds| {

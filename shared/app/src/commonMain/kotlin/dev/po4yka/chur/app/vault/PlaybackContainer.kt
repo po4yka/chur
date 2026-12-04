@@ -6,14 +6,12 @@ import dev.po4yka.chur.vault.VaultState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Container declarations only. They do not establish native decoder support. */
 internal data class PlaybackContainerFacts(
     val video: List<PlaybackVideoDetails> = emptyList(),
     val audio: List<PlaybackAudioFormat> = emptyList(),
     val complete: Boolean = false,
 )
 
-/** Inspect only authenticated headers and bounded moov bytes, including compound-resource offsets. */
 internal suspend fun inspectPlaybackContainer(source: PlaybackSource, expectedGeneration: Long? = null): PlaybackContainerFacts =
     withContext(Dispatchers.Default) {
         val generation = expectedGeneration ?: (source.vault.state.value as? VaultState.Unlocked)?.generation
@@ -45,7 +43,6 @@ private const val MAX_DESCRIPTIONS = 8
 private class InspectionStopped : Exception()
 private fun bounded(condition: Boolean) { if (!condition) throw InspectionStopped() }
 
-/** A short authenticated read is unavailable data, not evidence of a malformed container. */
 private fun exactRead(read: (Long, Int) -> ByteArray, offset: Long, size: Int): ByteArray {
     val bytes = read(offset, size)
     if (bytes.size != size) {
@@ -55,7 +52,6 @@ private fun exactRead(read: (Long, Int) -> ByteArray, offset: Long, size: Int): 
     return bytes
 }
 
-/** Testable range boundary. Every returned read buffer is wiped, including rejected headers. */
 internal fun inspectPlaybackContainerRanges(length: Long, read: (Long, Int) -> ByteArray): PlaybackContainerFacts {
     var moov: ByteArray? = null
     try {
@@ -248,7 +244,6 @@ private class Declarations(private val bytes: ByteArray) {
         val result = mutableListOf<Box>()
         var at = start
         while (at < end) {
-            // QuickTime sample-description extensions can end with one zero32 terminator.
             if (sampleEntryExtensions && end - at == 4 && u32(bytes, at) == 0L) break
             bounded(++boxCount <= MAX_BOXES && end - at >= 8)
             var size = u32(bytes, at)

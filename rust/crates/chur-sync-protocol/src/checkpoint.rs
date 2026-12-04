@@ -1,5 +1,3 @@
-//! The signed checkpoint of `docs/sync/ROLLBACK_PROTECTION.md` §6.
-
 use chur_core::limits::{COMMITMENT_LEN, ID_LEN, sync as bounds};
 use chur_core::{ChurStatus, Id, Result, ensure};
 use chur_crypto::{Commitment, commit, commit::Committer, tuple::tag};
@@ -10,10 +8,8 @@ use crate::operation::{DeviceSigningKey, PROTOCOL_VERSION_V1, verify_ed25519};
 const SIGNATURE_LEN: usize = 64;
 const FIXED_FIELDS_LEN: usize = 2 + (ID_LEN * 2) + 8 + 8 + (COMMITMENT_LEN * 3) + 4 + SIGNATURE_LEN;
 
-/// V1 retains operation history and therefore carries no compacted catalog snapshot.
 pub const UNCOMPACTED_CATALOG_STATE_COMMITMENT: Commitment = [0; COMMITMENT_LEN];
 
-/// Commits to every current collection epoch in ascending collection-id order.
 pub fn collection_epoch_commitment(epochs: &[(Id, u64)]) -> Result<Commitment> {
     let mut previous: Option<&Id> = None;
     let mut committer = Committer::new(tag::SYNC_COLLECTION_EPOCHS);
@@ -37,7 +33,6 @@ pub fn collection_epoch_commitment(epochs: &[(Id, u64)]) -> Result<Commitment> {
     Ok(committer.finish())
 }
 
-/// One accepted device head recorded by a checkpoint.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CheckpointHead {
     device_id: Id,
@@ -46,7 +41,6 @@ pub struct CheckpointHead {
 }
 
 impl CheckpointHead {
-    /// Builds one accepted head.
     #[must_use]
     pub const fn new(
         device_id: Id,
@@ -60,24 +54,20 @@ impl CheckpointHead {
         }
     }
 
-    /// Device named by this head.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
-    /// Accepted sequence.
     #[must_use]
     pub const fn device_sequence(&self) -> u64 {
         self.device_sequence
     }
-    /// Digest at the accepted sequence.
     #[must_use]
     pub const fn operation_digest(&self) -> &Commitment {
         &self.operation_digest
     }
 }
 
-/// One canonical signed checkpoint.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Checkpoint {
     vault_id: Id,
@@ -92,7 +82,6 @@ pub struct Checkpoint {
 }
 
 impl Checkpoint {
-    /// Builds an unsigned checkpoint with a zero signature.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen wire fields"
@@ -150,61 +139,50 @@ impl Checkpoint {
         Ok(checkpoint)
     }
 
-    /// Signs every canonical field except the signature itself.
     #[must_use]
     pub fn sign(mut self, key: &DeviceSigningKey) -> Self {
         self.signature = key.sign_bytes(&self.signing_bytes());
         self
     }
 
-    /// Verifies the issuer signature.
     pub fn verify_signature(&self, verifying_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(verifying_key, &self.signature, &self.signing_bytes())
     }
 
-    /// The portable commitment to the complete signed checkpoint.
     #[must_use]
     pub fn commitment(&self) -> Commitment {
         commit::commit(tag::SYNC_CHECKPOINT_COMMITMENT, &[&self.encode()])
     }
 
-    /// Vault whose history is summarized.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
-    /// Device that signed this checkpoint.
     #[must_use]
     pub const fn issuer_device_id(&self) -> &Id {
         &self.issuer_device_id
     }
-    /// Membership generation used by the signer.
     #[must_use]
     pub const fn membership_generation(&self) -> u64 {
         self.membership_generation
     }
-    /// Membership commitment used by the signer.
     #[must_use]
     pub const fn membership_commitment(&self) -> &Commitment {
         &self.membership_commitment
     }
-    /// Sorted device heads included in this checkpoint.
     #[must_use]
     pub fn heads(&self) -> &[CheckpointHead] {
         &self.heads
     }
-    /// Commitment to current collection epochs.
     #[must_use]
     pub const fn collection_epoch_commitment(&self) -> &Commitment {
         &self.collection_epoch_commitment
     }
-    /// V1 uncompacted-state sentinel.
     #[must_use]
     pub const fn catalog_state_commitment(&self) -> &Commitment {
         &self.catalog_state_commitment
     }
 
-    /// Encodes the canonical checkpoint.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(
@@ -235,7 +213,6 @@ impl Checkpoint {
         writer.finish()
     }
 
-    /// Decodes a canonical checkpoint.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(

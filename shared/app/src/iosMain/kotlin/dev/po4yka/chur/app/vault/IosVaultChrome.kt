@@ -69,14 +69,12 @@ import platform.UIKit.hidesBottomBarWhenPushed
 import platform.UIKit.endEditing
 import platform.UIKit.navigationItem
 
-/** Stable presentation identities; paging within a Viewer does not push another controller. */
 internal sealed interface IosVaultScreen {
     data class Root(val destination: VaultDestination) : IosVaultScreen
     data class Album(val id: String) : IosVaultScreen
     data class Viewer(val token: Long) : IosVaultScreen
 }
 
-/** UIKit owns transitions; the shared route remains the authoritative stack. */
 internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, UINavigationControllerDelegateProtocol {
     internal val controller = UITabBarController()
     internal val detailNavigation = UINavigationController()
@@ -112,7 +110,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     private data class Frame(val screen: IosVaultScreen, val content: UIViewController, val controls: ChromeControls) {
         var scroll: ScrollSource? = null
     }
-    /** Only an attached real Compose viewport can publish its current edges. */
     private class ScrollSource(
         chrome: IosVaultChrome?,
         val generation: Long,
@@ -151,8 +148,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
                         frame.scroll = source
                         chrome.renderScrollAppearance()
                     } else {
-                        // A Compose child may lay out while its factory is still
-                        // creating the native Frame. Adopt only this exact lease.
                         chrome.pendingScroll.put(screen, source)?.retire()
                     }
                 } else source.retire()
@@ -196,8 +191,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
 
     private var renderedScroll: Pair<UINavigationController, VaultScrollEdges?>? = null
     private fun renderScrollAppearance() {
-        // Reattaching the Compose observer on resume republishes actual edges:
-        // the content can keep scrolling while selection or search is active.
         val enabled = nativeScrollEnabled()
         if (scrollInteractionEnabled && !enabled) stacks[selectedNavigation]?.lastOrNull()?.scroll?.edges = null
         scrollInteractionEnabled = enabled
@@ -206,14 +199,8 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         val projection = selectedNavigation to edges
         if (renderedScroll == projection) return
         renderedScroll = projection
-        // Compose does not expose a UIScrollView. Project real viewport edges
-        // into public UIKit appearance APIs without a dummy scroll view, moving
-        // controls, changing insets or claiming automatic UIKit scroll tracking.
         val navigation = UINavigationBarAppearance().apply {
             if (edges?.atTop == true) configureWithTransparentBackground() else configureWithDefaultBackground()
-            // On iOS 26 the default navigation background is already hidden,
-            // identical to transparent. A system separator supplies a real
-            // scroll boundary while retaining the native floating glass groups.
             if (edges != null && !edges.atTop) shadowColor = UIColor.separatorColor
         }
         selectedNavigation.navigationBar.apply {
@@ -228,7 +215,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         tabBar.standardAppearance = tabs
         tabBar.scrollEdgeAppearance = tabs
     }
-    /** UIKit bars must never share a UIBarButtonItem or its custom UIView. */
     private class ChromeControls(owner: IosVaultChrome) : NSObject() {
         private val presenter = WeakReference(owner)
         val lock = button("Lock now", "lock").apply { tag = 7301L }
@@ -321,7 +307,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     private var guideHighlighted: UIView? = null
     private var guideOwner: dev.po4yka.chur.app.onboarding.GuideCoordinator? = null
 
-    /** Native controls own their highlight; only target identifiers leave this adapter. */
     internal fun updateGuide(guide: dev.po4yka.chur.app.onboarding.GuideCoordinator?) {
         if (guideOwner !== guide) { guideOwner?.releaseTargets(this); guideOwner = guide }
         guideHighlighted?.layer?.borderWidth = 0.0
@@ -385,9 +370,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     }
 
     private fun freezeModalSourceItems() {
-        // UIPopoverPresentationController retains this exact sourceItem. Keep
-        // its mounted identity until dismissal has completed; state is still
-        // recorded below and the next ordinary projection rebuilds the bars.
         navigationItem?.leftBarButtonItem?.enabled = false
         navigationItem?.rightBarButtonItems?.filterIsInstance<UIBarButtonItem>()?.forEach {
             it.enabled = it.customView == currentControls?.lock
@@ -406,7 +388,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         reconcileVisibility()
     }
 
-    /** Search must finish its own dismissal before a modal can use the same root. */
     internal fun preparePrivateModal(present: () -> Unit) {
         retireSearch()
         if (searchDismissal == null) present() else pendingModalPresentation = present
@@ -420,7 +401,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
             ?.firstOrNull { it.title == "Export" }
     }
 
-    /** A fresh delegate object is a visit lease, including same-screen re-entry. */
     private class NativeSearch(owner: IosVaultChrome, frame: Frame, val generation: Long, scope: SearchScope) :
         NSObject(), UISearchResultsUpdatingProtocol, UISearchBarDelegateProtocol, UISearchControllerDelegateProtocol {
         private val owner = WeakReference(owner)
@@ -464,11 +444,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         clear()
     }
 
-    /**
-     * A verified, freshly mounted shared owner starts a presentation visit.
-     * Repository generation can stay unchanged across a public file workflow;
-     * ordinary queued reconciliation still cannot release a clear/lock latch.
-     */
     fun beginPresentation(generation: Long) {
         require(generation != 0L)
         clear()
@@ -486,11 +461,9 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         retireCallback = onRetire
     }
 
-    /** Project shared navigation without allowing a retired visit to reopen itself. */
     fun reconcile(generation: Long, screens: List<IosVaultScreen>, destination: VaultDestination, animated: Boolean = true) {
         if (generation == 0L || screenFactory == null) return
         if (this.generation != generation) {
-            // Configuration belongs to the new owner and survives retirement of old frames.
             retireStacks()
             this.generation = generation
             lockRequested = false
@@ -517,8 +490,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
             } else listOf(IosVaultScreen.Root(VaultDestination.entries[index]))
         }.toMap() + (detailNavigation to if (split) screens.filterIsInstance<IosVaultScreen.Viewer>() else emptyList())
         val retainedScreens = desired.values.flatten().toSet()
-        // Move existing controllers between navigation owners without retiring their scene.
-        // Empty the former owner first: UIKit permits only one parent per controller.
         reconciling = true
         try {
             if (wasSplit != split) {
@@ -588,7 +559,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         frame.scroll = null
         frame.controls.retire()
         if (search?.frame == frame || searchPresentation?.frame == frame) retireSearch()
-        // Retire the Compose slot before releasing UIKit's reference to it.
         retireCallback?.invoke(frame.screen)
         frame.content.view.endEditing(true)
         frame.content.view.hidden = true
@@ -608,8 +578,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         stacks.clear()
         retiring.clear()
         transitioning.clear()
-        // Concealment and slot retirement above are immediate. UIKit releases
-        // its stack after the owned search presentation has actually ended.
         if (searchDismissal != null) return
         allNavigations.forEach {
             it.delegate = null
@@ -620,24 +588,18 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     }
 
     private fun reconcileVisibility() {
-        // Native modals cover these bars themselves and need their source items
-        // to stay mounted for regular-width popover positioning.
         val covered = this.covered && !privateModalActive
         val selected = selectedNavigation
         stacks.forEach { (nav, frames) -> frames.forEach { frame ->
             frame.content.view.accessibilityElementsHidden = (nav != selected && !(dualPane && nav == detailNavigation)) || frame != frames.lastOrNull()
         } }
         val viewer = stacks[selected]?.lastOrNull()?.screen is IosVaultScreen.Viewer
-        // UIKit's willShow controls bar interpolation during a native transition.
-        // Ordinary content updates must not snap a Viewer pop back to hidden.
         val nativeViewer = viewer && viewerState != null
         if (selected !in transitioning) applyBarAppearance(selected, viewer)
         if (selected !in transitioning || covered) selected.setNavigationBarHidden((viewer && !nativeViewer) || covered, animated = false)
         if (selected !in transitioning || covered) selected.setToolbarHidden(
             covered || if (viewer) !nativeViewer || viewerState?.visible != true else selectionBlocksPop.not(), animated = false)
         if (selected !in transitioning || covered) {
-            // The system owns the floating tab bar's content layout. Selection
-            // replaces tabs with the navigation controller's action toolbar.
             controller.setTabBarHidden(viewer || selectionBlocksPop || covered, animated = false)
         }
         navigationBar.accessibilityElementsHidden = (viewer && !nativeViewer) || covered
@@ -656,9 +618,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
             val canPop = nav != detailNavigation && !navigationBlocked && !covered && !selectionBlocksPop && !viewerBlocksNavigation(nav)
             nav.interactivePopGestureRecognizer?.enabled = canPop
             if ((UIDevice.currentDevice.systemVersion.substringBefore('.').toIntOrNull() ?: 0) >= 26) {
-                // ViewerPager owns horizontal drags across the media body.
-                // UIKit owns only its edge there; album lists retain the
-                // system's full-width interactive Back on iOS 26 and later.
                 val viewerTop = stacks[nav]?.lastOrNull()?.screen is IosVaultScreen.Viewer
                 nav.interactiveContentPopGestureRecognizer?.enabled = canPop && !viewerTop
             }
@@ -668,7 +627,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     private var covered = false
     private var selectionBlocksPop = false
 
-    /** Freeze ordinary input while the shared owner registers its next query. */
     fun suspendNavigation(preserveSearch: Boolean = false) {
         searchQueryLoading = preserveSearch && searchAllowed && search != null
         if (!searchQueryLoading) retireSearch()
@@ -694,8 +652,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         tabBar.userInteractionEnabled = false
         tabBar.items?.filterIsInstance<UITabBarItem>()?.forEach { it.enabled = false }
         allNavigations.forEach { dismissMenus(it.navigationBar); dismissMenus(it.toolbar) }
-        // Reuse the ordinary busy policy without replacing the displayed
-        // title, selected destination or callbacks; Lock remains available.
         reconcileVisibility()
     }
 
@@ -720,8 +676,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         scrollOperationActive = state.operation != null
         accentTint = UIColor(red = accent.red.toDouble(), green = accent.green.toDouble(), blue = accent.blue.toDouble(), alpha = 1.0)
         selectionBlocksPop = state.selectedCount > 0
-        // Selection actions share one operation owner. Progress can arrive
-        // without a modal/navigation-busy report from the Compose shell.
         navigationBlocked = privateModalActive || covered || navigationBusy || (selectionBlocksPop && state.operation != null)
         if (navigationBlocked) { dismissMenus(navigationBar); dismissMenus(toolbar) }
         this.actions = actions
@@ -754,8 +708,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         tabBar.tintColor = accentTint
         if (key == next) {
             if (dualPane) renderViewer()
-            // UIKit selects before its delegate runs; shared state is authoritative
-            // even when a navigation request was rejected while becoming busy.
             controller.selectedIndex = state.destination.ordinal.toULong()
             return
         }
@@ -824,11 +776,8 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         reconcileVisibility()
     }
 
-    /** Called before lock commands and when the Compose vault subtree leaves. */
     fun clear() {
         updateGuide(null)
-        // Conceal first: transition snapshots and presentation callbacks may still
-        // exist in UIKit until the next run-loop, but can no longer be displayed.
         presentationController.view.hidden = true
         presentationController.view.accessibilityElementsHidden = true
         presentationController.view.userInteractionEnabled = false
@@ -874,9 +823,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         screenFactory = null
         popCallback = null
         retireCallback = null
-        // Keep UINavigationController's own visibility state coherent. Directly
-        // hiding only its bar leaves navigationBarHidden=false; a fresh visit's
-        // setNavigationBarHidden(false) can then be a no-op and strand the bar.
         allNavigations.forEach {
             applyBarAppearance(it, viewer = false)
             it.setNavigationBarHidden(true, animated = false)
@@ -894,7 +840,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
             val index = navigationControllers.indexOf(shouldSelectViewController)
             VaultDestination.entries.getOrNull(index)?.let { actions?.onDestination?.invoke(it) }
         }
-        // Shared state chooses the tab, including rejection while busy.
         return false
     }
 
@@ -922,14 +867,10 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         if (lockRequested || generation == 0L || navigationController.topViewController != didShowViewController) return
         val frames = stacks[navigationController] ?: return
         val index = frames.indexOfFirst { it.content == didShowViewController }
-        // A delegate completion from a retired generation cannot finish a new
-        // transition or retire its pending frames on the reused native stack.
         if (index < 0) return
         transitioning -= navigationController
         if (reconciling) return
         retiring.remove(navigationController)?.forEach(::retire)
-        // Cancelled interactive pops show the original top. A completed native
-        // pop alone commits shared state; willShow never changes navigation.
         if (index == frames.lastIndex) { resumeSearch(); reconcileVisibility(); return }
         if (navigationBlocked || selectionBlocksPop || viewerBlocksNavigation(navigationController)) {
             reconciling = true
@@ -985,7 +926,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
 
     private fun retireSearch(preservePresentation: Boolean = false) {
         if (!preservePresentation) searchPresentation = null
-        // Revoke the delegate before UIKit's synchronous dismissal callbacks.
         val previous = search
         search = null
         searchAllowed = false
@@ -1008,9 +948,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         native.view.accessibilityElementsHidden = true
         val presenter = native.presentingViewController
         if (presenter != null) {
-            // UIKit rejects navigation-stack changes during this presentation.
-            // Dismiss once through its actual owner, then project the latest
-            // shared navigation instead of racing active=false with a push.
             searchDismissal = native
             val owner = WeakReference(this@IosVaultChrome)
             presenter.dismissViewControllerAnimated(false) {
@@ -1098,7 +1035,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         binding.syncing = true
         try {
             binding.publishedText = text
-            // Setting text unconditionally disrupts selection/marked text.
             if (binding.controller.searchBar.text.orEmpty() != text) binding.controller.searchBar.text = text
         } finally { binding.syncing = false }
     }
@@ -1116,10 +1052,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     }
 
     private fun retireMenu() {
-        // UIKit keeps immutable menu/action copies, including after dismissal.
-        // Their labels must stay generic; private projections live only here.
-        // Copies retain only a weak owner and index/epoch, so retiring the epoch
-        // and commands releases private data and fences every retained callback.
         menuEpoch++
         menuCommands.clear()
     }
@@ -1131,7 +1063,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         val owner = WeakReference(this@IosVaultChrome)
         val escape = UIAction.actionWithTitle("Lock and hide", image = null, identifier = null) { _ ->
             val presenter = owner.get()
-            // Privacy remains available while ordinary navigation is blocked.
             if (presenter != null && epoch == presenter.menuEpoch) presenter.panicNow()
         }
         val native = listOf(escape) + commands.mapIndexed { index, command ->
@@ -1191,7 +1122,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
             menu = nativeMenu(selectionMenu(state))).also { it.title = "More"; it.enabled = !navigationBlocked })
     }
 
-    /** Published only by the active shared Viewer scene; paging rotates the native action epoch. */
     fun updateViewer(state: IosViewerPanelState, actions: IosViewerPanelActions, accent: Color) {
         if (lockRequested || state.generation != generation || (stacks[viewerNavigation]?.lastOrNull()?.screen as? IosVaultScreen.Viewer)?.token != state.token) return
         if (viewerState != state) {
@@ -1232,9 +1162,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
     }
 
     private fun applyBarAppearance(nav: UINavigationController, viewer: Boolean) {
-        // Media always uses the black canvas/white controls ladder. A custom
-        // Lock UIButton does not receive UIBarButtonItem's adaptive foreground;
-        // an explicit white tint keeps the privacy escape legible on media.
         val style = if (viewer) UIUserInterfaceStyleDark else UIUserInterfaceStyleUnspecified
         val tint = if (viewer) UIColor.whiteColor else accentTint
         nav.navigationBar.overrideUserInterfaceStyle = style
@@ -1244,7 +1171,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         (stacks[nav].orEmpty() + retiring[nav].orEmpty()).forEach { it.controls.lock.tintColor = tint }
     }
 
-    /** Local publication closes the gap before the shared busy effect reaches its owner. */
     private val viewerControlsBlocked: Boolean
         get() = navigationBlocked || viewerState?.busy == true || viewerState?.infoVisible == true
 
@@ -1282,7 +1208,6 @@ internal class IosVaultChrome : NSObject(), UITabBarControllerDelegateProtocol, 
         val renderKey = Triple(state, navigationBlocked, covered)
         if (renderedViewer == renderKey) { reconcileVisibility(); return }
         renderedViewer = renderKey
-        // The emergency escape stays reachable when media controls auto-hide or are busy.
         content.navigationItem.title = state.title.takeIf { state.visible }
         content.navigationItem.setHidesBackButton(true, animated = false)
         content.navigationItem.leftBarButtonItem = if (state.visible) viewerItem("Back", "chevron.backward") { it.onBack() } else null

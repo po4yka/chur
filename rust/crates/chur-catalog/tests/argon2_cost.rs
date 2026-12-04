@@ -1,14 +1,3 @@
-//! The constant Argon2id cost of one password attempt.
-//!
-//! `docs/security/KEY_SLOTS.md` §8: "An unlock attempt that uses a password
-//! runs exactly two Argon2id derivations, whatever the device holds." A
-//! constant that cannot be observed cannot be enforced, so this counts.
-//!
-//! It is an integration test rather than a unit test because the counter is
-//! process-wide, and it is one test function rather than several for the same
-//! reason: the test harness runs a binary's tests on parallel threads, so a
-//! second function in this file would be counted by this one.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use chur_catalog::paths::VaultRoot;
@@ -26,7 +15,6 @@ fn scratch() -> VaultRoot {
     VaultRoot::new(path)
 }
 
-/// Runs `body` and reports how many Argon2id derivations it performed.
 fn derivations(body: impl FnOnce()) -> u64 {
     let before = derivations_performed();
     body();
@@ -37,7 +25,6 @@ fn derivations(body: impl FnOnce()) -> u64 {
 fn every_password_attempt_costs_exactly_two_derivations() {
     let root = scratch();
 
-    // An empty registry: both candidates are dummies.
     assert_eq!(
         derivations(|| {
             let outcome = vault::unlock_with_password(&root, PASSWORD, 1);
@@ -50,9 +37,6 @@ fn every_password_attempt_costs_exactly_two_derivations() {
         "an attempt against an empty registry did not cost two derivations"
     );
 
-    // One identity: one real candidate and one dummy. Creation itself costs two
-    // derivations, one to seal the slot and one to verify it from the bytes
-    // that were written, so it is measured outside the assertions below.
     drop(
         vault::create(&root, PASSWORD, 1)
             .expect("create")
@@ -75,7 +59,6 @@ fn every_password_attempt_costs_exactly_two_derivations() {
         "a failed attempt against one identity did not cost two derivations"
     );
 
-    // Two identities: both candidates are real, and the cost does not change.
     drop(
         vault::create(&root, b"the other identity", 1)
             .expect("create")
@@ -98,9 +81,6 @@ fn every_password_attempt_costs_exactly_two_derivations() {
         );
     }
 
-    // §6: the recovery mnemonic is a presentation encoding of 32 canonical
-    // random bytes, not a low-entropy password, so its KEK comes from HKDF
-    // alone and its unlock runs no Argon2id at all.
     let recovery_root = scratch();
     let mut creation = vault::create(&recovery_root, PASSWORD, 1).expect("create");
     let secret = creation.add_recovery_slot().expect("recovery");

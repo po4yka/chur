@@ -85,63 +85,36 @@ import dev.po4yka.chur.app.theme.gridGeometry
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.ObjectProjection
 
-/**
- * One row of the media grid, `DESIGN.md` §11.1.
- *
- * The thumbnail is decoded from a derivative Rust decrypted; a row whose
- * thumbnail is not ready or whose object is not intact shows a deliberate
- * placeholder rather than an empty tile, which §11.1 asks for by name.
- */
 data class LibraryTile(
-    /** The projection this tile shows. */
     val projection: ObjectProjection,
-    /** The decoded thumbnail, absent while it loads or when it does not exist. */
     val thumbnail: ImageBitmap?,
-    /** Whether the tile is selected, §11.4. */
     val selected: Boolean = false,
-    /** This bitmap is a mosaic, or is still loading in concealed mode. */
     val thumbnailConcealed: Boolean = false,
 )
 
-/**
- * The presented state of `CATALOG_SCHEMA_V1.md` §5.1.
- *
- * The pair of enums is never stored and never shown as two values; §5.1 gives
- * the table that derives one word from both, and this is that table.
- */
 enum class PresentedState(private val englishLabel: String, private val russianLabel: String) {
-    /** Nothing to say; the tile shows its media. */
     ORDINARY("", ""),
 
-    /** `UNVERIFIED` or `RANGE_VERIFIED`. */
     VERIFICATION_RECOMMENDED("Verification recommended", "Рекомендуется проверка"),
 
-    /** `VERIFYING`. */
     VERIFYING("Verifying", "Проверяется"),
 
-    /** `COMPLETE_VERIFIED`. */
     VERIFIED("Verified", "Проверено"),
 
-    /** `INCOMPLETE`. */
     INCOMPLETE("Incomplete", "Неполные данные"),
 
-    /** `QUARANTINED`. */
     QUARANTINED("Quarantined", "В карантине"),
 
-    /** `UNSUPPORTED`. */
     UNSUPPORTED("Unsupported format", "Неподдерживаемый формат"),
 
-    /** `MIGRATION_REQUIRED`. */
     MIGRATION_REQUIRED("Migration required", "Требуется обновление формата"),
 
-    /** `CORRUPT`, which is a lifecycle state. */
     CORRUPT("Corrupt", "Повреждено"),
     ;
 
     val label: String get() = utilityText(englishLabel, russianLabel)
 
     companion object {
-        /** The table of §5.1, applied to one projection. */
         fun of(projection: ObjectProjection): PresentedState = when (projection.state) {
             STATE_CORRUPT -> CORRUPT
             STATE_ACTIVE, STATE_TRASHED -> when (projection.integritySummary) {
@@ -154,9 +127,6 @@ enum class PresentedState(private val englishLabel: String, private val russianL
                 INTEGRITY_MIGRATION_REQUIRED -> MIGRATION_REQUIRED
                 else -> ORDINARY
             }
-            // §5.1: a DELETING or TOMBSTONED row is never presented, and the
-            // query surface never returns one, so reaching here is a defect
-            // rather than a state.
             else -> CORRUPT
         }
 
@@ -174,35 +144,22 @@ enum class PresentedState(private val englishLabel: String, private val russianL
     }
 }
 
-/**
- * Whether a presented state is an uncertainty or a confirmed failure, §6.3.
- *
- * Uncertainty is warning; confirmed corruption is error. Nothing else is
- * coloured, because §6.3 pairs colour with text and geometry rather than using
- * it alone.
- */
 enum class StateSeverity {
-    /** No badge. */
     NONE,
 
-    /** Integrity uncertainty. */
     WARNING,
 
-    /** Confirmed corruption. */
     ERROR,
 }
 
-/** The severity of one presented state, §6.3. */
 fun severityOf(state: PresentedState): StateSeverity = when (state) {
     PresentedState.ORDINARY -> StateSeverity.NONE
     PresentedState.CORRUPT -> StateSeverity.ERROR
     else -> StateSeverity.WARNING
 }
 
-/** The two ways to browse private media or albums during one unlocked session. */
 enum class ContentView { GRID, LIST }
 
-/** Visible, accessible mode selector; both colour and a checkmark mark the active mode. */
 @Composable
 fun ContentViewToggle(view: ContentView, onChange: (ContentView) -> Unit,
     modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) {
@@ -222,20 +179,6 @@ fun ContentViewToggle(view: ContentView, onChange: (ContentView) -> Unit,
     }
 }
 
-/**
- * Media browser shared by Library, albums, search, favorites, tags, and Trash.
- *
- * The browser owns the long press on every tile, in every scope, `DESIGN.md`
- * §11.4. A long press that does not move past the touch slop selects the
- * tile, and a long press that moves drags it to the album tray or, in a
- * manually sorted album, to a new place. The tile's own click sees the release
- * before the browser does, so while a long press is running the click selects
- * rather than opens: when the finger did not move at all, that click is the
- * only callback the release reaches, and when it moved a little, the drag
- * consumed the move, the click is cancelled, and the end of the drag selects.
- * Each tile offers the same choice to a screen reader or a switch as its
- * long-click action, §23.
- */
 @Composable
 fun MediaBrowser(
     tiles: List<LibraryTile>,
@@ -254,8 +197,6 @@ fun MediaBrowser(
     val albumTargetBounds = remember { mutableStateMapOf<String, Rect>() }
     var dragged by remember { mutableStateOf<String?>(null) }
     var dropPoint by remember { mutableStateOf(Offset.Zero) }
-    // Whether the running long press has moved past the touch slop, which
-    // makes it a drag rather than a selection.
     var travelled by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf(Rect.Zero) }
     var albumDropBounds by remember { mutableStateOf(Rect.Zero) }
@@ -297,16 +238,12 @@ fun MediaBrowser(
         if (dragged != null) albumDropBounds else null)
     DragEdgeScroll(dragged != null && travelled && onDropIntoAlbum != null, dropPoint,
         albumTrayViewport, albumTrayState)
-    // §22.4: accessibility selection acknowledges entry into selection mode.
-    // A pointer long press already acknowledged recognition before its release.
     fun toggleSelection(projection: ObjectProjection) {
         if (dragged == null && currentTiles.none { it.selected }) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
         currentToggle(projection)
     }
-    // While a long press runs on this tile, its click is the release of that
-    // press, which selects; see the KDoc above.
     fun click(tile: LibraryTile) {
         if (dragged == null) onOpen(tile.projection)
         else if (dragged == tile.projection.id) toggleSelection(tile.projection)
@@ -342,7 +279,6 @@ fun MediaBrowser(
                         bounds[it.projection.id]?.contains(point) == true
                     }
                     if (source != null) {
-                        // Acknowledge recognition now, including a press that becomes a drag.
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         dragged = source.projection.id
                         dropPoint = point
@@ -485,7 +421,6 @@ fun MediaBrowser(
     }
 }
 
-/** A compact row exposes useful metadata without requiring the viewer. */
 @Composable
 private fun MediaRow(tile: LibraryTile, position: Int, selecting: Boolean, onOpen: () -> Unit, onToggleSelection: () -> Unit,
     modifier: Modifier = Modifier, dropHint: String? = null) {
@@ -523,7 +458,6 @@ private fun MediaRow(tile: LibraryTile, position: Int, selecting: Boolean, onOpe
             },
                 contentDescription = null, tint = colors.inkMuted)
         }
-        // The label above says all of this in words, §23.2.
         Column(modifier = Modifier.weight(1f).clearAndSetSemantics {}) {
             Text(kindLabel(projection.mediaKind), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
@@ -536,7 +470,6 @@ private fun MediaRow(tile: LibraryTile, position: Int, selecting: Boolean, onOpe
             if (dropHint != null) Text(dropHint, color = colors.accent,
                 style = MaterialTheme.typography.labelSmall)
         }
-        // A fixed slot keeps the metadata still while selection changes.
         SelectionCheck(selected = tile.selected, progress = selectionProgress,
             modifier = Modifier, onClick = onToggleSelection)
     }
@@ -554,14 +487,6 @@ internal fun mediaDetails(projection: ObjectProjection): String {
     return details.joinToString(" · ")
 }
 
-/**
- * What a screen reader says for one tile, `DESIGN.md` §23.2: the kind, the
- * length in words, a favorite, and an integrity state that is not ordinary.
- * Files include their position in the current result set to distinguish them without a filename.
- * The reader adds the selected state from the tile's `selected` semantics.
- * The label names no object ID and no file, §23.2 and `ANDROID.md` §31, and no
- * capture time, which the grid does not show either.
- */
 internal fun tileLabel(projection: ObjectProjection, position: Int? = null): String = buildList {
     add(kindLabel(projection.mediaKind))
     if (projection.mediaKind == MEDIA_CLASS_FILE && position != null) {
@@ -573,11 +498,6 @@ internal fun tileLabel(projection: ObjectProjection, position: Int? = null): Str
     if (state != PresentedState.ORDINARY) add(state.label)
 }.joinToString(", ")
 
-/**
- * What a screen reader says for one list row: the [tileLabel], then the
- * dimensions in words and the size, because a row shows them in its details
- * line, §23.2. "1920 by 1080", because "1920×1080" is not a phrase.
- */
 internal fun rowLabel(projection: ObjectProjection, position: Int): String = buildList {
     add(tileLabel(projection, position))
     if (projection.width > 0 && projection.height > 0) add(utilityText("${projection.width} by ${projection.height}", "${projection.width} на ${projection.height}"))
@@ -597,7 +517,6 @@ private fun sizeLabel(size: Long): String = when {
     else -> utilityText("$size B", "$size Б")
 }
 
-/** A length in words, "2 minutes 18 seconds", because "2:18" is read as a time of day. */
 private fun spokenDuration(durationMs: Long): String {
     val seconds = durationMs / 1_000
     if (seconds == 0L) return utilityText("less than 1 second", "менее 1 секунды")
@@ -632,7 +551,6 @@ private fun MediaTile(
         animationSpec = tween(LocalChurMotion.current.stateDurationMillis),
         label = utilityText("Tile selection", "Выделение плитки"),
     )
-    // §11.4: selection is a 2dp outline plus a checkmark, never colour alone.
     Box(
         modifier = modifier
             .aspectRatio(1f)
@@ -653,8 +571,6 @@ private fun MediaTile(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            // §11.1: a deliberate placeholder with stable geometry, so the grid
-            // does not jump when a thumbnail arrives.
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
                     when (tile.projection.mediaKind) {
@@ -667,13 +583,10 @@ private fun MediaTile(
                 )
             }
         }
-        // Only the overlay animates. The thumbnail and the grid retain their geometry.
         Box(modifier = Modifier.fillMaxSize().background(colors.accent.copy(alpha = 0.08f * selectionProgress)))
         if (severity != StateSeverity.NONE) {
             StateBadge(severity = severity, modifier = Modifier.align(Alignment.TopStart))
         }
-        // Cover art can look like a video thumbnail. Keep audio identifiable
-        // after its placeholder is replaced; the tile label already says Audio.
         if (tile.projection.mediaKind == MEDIA_CLASS_AUDIO && bitmap != null) {
             Icon(AudioGlyph, contentDescription = null,
                 modifier = Modifier.align(Alignment.BottomStart).padding(ChurSpacing.one)
@@ -690,7 +603,6 @@ private fun MediaTile(
         if (tile.projection.durationMs > 0) {
             Text(
                 durationLabel(tile.projection.durationMs),
-                // The label says the length in words, §23.2.
                 modifier = Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}.padding(ChurSpacing.one)
                     .clip(RoundedCornerShape(ChurSpacing.one))
                     .background(colors.surface).padding(horizontal = ChurSpacing.one),
@@ -709,13 +621,6 @@ private fun MediaTile(
     }
 }
 
-/**
- * The name, the selected state and the long press of a tile as semantics,
- * `DESIGN.md` §23.2, §23.5 and §11.4: a screen reader hears [label] and the
- * state that the outline and the checkmark show, and a screen reader or a
- * switch selects through the long-click action. The action is not a custom
- * action, so the reorder actions of an album stay beside it.
- */
 private fun selectionSemantics(tile: LibraryTile, label: String, onToggleSelection: () -> Unit): Modifier =
     Modifier.semantics {
         contentDescription = label
@@ -725,7 +630,6 @@ private fun selectionSemantics(tile: LibraryTile, label: String, onToggleSelecti
         onLongClick(label = if (tile.selected) utilityText("Deselect", "Снять выделение") else utilityText("Select", "Выбрать")) { onToggleSelection(); true }
     }
 
-/** What a tap does, named for a screen reader: it opens, or it changes a running selection. */
 private fun clickLabel(tile: LibraryTile, selecting: Boolean): String = when {
     !selecting -> utilityText("Open", "Открыть")
     tile.selected -> utilityText("Deselect", "Снять выделение")
@@ -748,7 +652,6 @@ private fun StateBadge(severity: StateSeverity, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
     ) {
-        // The tile's label names the state, §23.2.
         Icon(IntegrityGlyph, contentDescription = null, tint = tint)
     }
 }
@@ -758,8 +661,6 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
     val colors = LocalChurColors.current
     val reducedMotion = LocalChurMotion.current.reducedMotion
     Box(
-        // The tile already speaks its selected state and offers Deselect, so
-        // a screen reader does not meet the mark as a second control, §23.2.
         modifier = modifier
             .clearAndSetSemantics {}
             .graphicsLayer {
@@ -771,7 +672,6 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
             .padding(ChurSpacing.one)
             .clip(RoundedCornerShape(50))
             .background(colors.accent)
-            // Remove the hit target immediately, even while its decoration fades.
             .then(if (selected) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(ChurSpacing.one),
     ) {
@@ -779,15 +679,6 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
     }
 }
 
-/**
- * The empty library, §11.3.
- *
- * The copy avoids security marketing after onboarding, which §11.3 says
- * explicitly. §11.3 ends the state with [Import], so the way out of an empty
- * library is on it and not only in the floating action. [onImport] is `null`
- * while another operation runs, and the button is then left out, as the
- * floating action is.
- */
 @Composable
 fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier = Modifier) {
     val colors = LocalChurColors.current
@@ -821,37 +712,19 @@ fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier
     }
 }
 
-/**
- * The timeline grouping of §11.2.
- *
- * The groups are ranges rather than timestamps, because §11.2 forbids a precise
- * time on a public surface and this label is one a screenshot can carry.
- */
 enum class TimeGroup(private val englishLabel: String, private val russianLabel: String) {
-    /** Today. */
     TODAY("Today", "Сегодня"),
 
-    /** Yesterday. */
     YESTERDAY("Yesterday", "Вчера"),
 
-    /** This month, named. */
     THIS_MONTH("This month", "В этом месяце"),
 
-    /** Anything older. */
     EARLIER("Earlier", "Ранее"),
     ;
 
     val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
-/**
- * The group one capture time falls into.
- *
- * The day boundary comes from the caller rather than from a clock here, so the
- * function is total and testable: a device whose clock is wrong produces a
- * wrong group and nothing worse, which is the same guarantee §8.1 of the
- * catalog gives the times themselves.
- */
 fun timeGroupOf(captureMs: Long, todayStartMs: Long, dayMs: Long = 86_400_000L): TimeGroup = when {
     captureMs >= todayStartMs -> TimeGroup.TODAY
     captureMs >= todayStartMs - dayMs -> TimeGroup.YESTERDAY

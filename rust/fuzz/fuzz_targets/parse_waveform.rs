@@ -1,9 +1,3 @@
-//! The waveform record over arbitrary bytes.
-//!
-//! `Waveform::decode` is a canonical decoder: on success the record re-encodes
-//! to exactly the input bytes, and every failure is a bounded rejection before
-//! any allocation tracks the decoded sample count.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

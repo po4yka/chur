@@ -5,13 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The Kotlin half of the error-mapping contract.
- *
- * `docs/ERROR_MODEL.md` requires every internal error to map to one stable
- * code, unknown codes to fail closed, and features never to branch on message
- * text. These tests assert the first two; the third is a review property.
- */
 class ChurStatusTest {
     @Test
     fun the_registry_holds_the_documented_codes() {
@@ -63,11 +56,6 @@ class ChurStatusTest {
 
     @Test
     fun the_authentication_family_shares_one_external_result() {
-        // ERROR_MODEL.md "Authentication errors": a wrong password, a wrong
-        // recovery secret, damaged slot ciphertext, damaged slot AAD, a slot
-        // pointing at another vault, and an absent real or decoy credential are
-        // one external result. The registry therefore offers exactly one code
-        // for all of them.
         assertEquals(100, ChurStatus.AUTHENTICATION_FAILED.value)
         assertEquals(Retry.YES, ChurStatus.AUTHENTICATION_FAILED.retry)
         assertFalse(
@@ -77,15 +65,12 @@ class ChurStatusTest {
 
     @Test
     fun a_key_derivation_memory_failure_is_a_device_state_not_a_credential_result() {
-        // PASSWORD_PROFILE.md section 6: the code is decided before any
-        // credential is used and reveals nothing about which slots exist.
         assertEquals(107, ChurStatus.KDF_MEMORY_UNAVAILABLE.value)
         assertEquals(Retry.YES, ChurStatus.KDF_MEMORY_UNAVAILABLE.retry)
     }
 
     @Test
     fun the_unlock_delay_is_a_retryable_state_that_names_no_identity() {
-        // PASSWORD_PROFILE.md section 11: one count for the whole installation.
         assertEquals(108, ChurStatus.UNLOCK_DELAYED.value)
         assertEquals(Retry.YES, ChurStatus.UNLOCK_DELAYED.retry)
         assertEquals(ChurStatus.UNLOCK_DELAYED, ChurStatus.fromValue(108))

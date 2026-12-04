@@ -16,7 +16,6 @@ internal fun Modifier.petSceneGesture(enabled: Boolean, epoch: Long, onTouch: (B
     pointerInput(enabled, epoch) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
-            // Child touches and the firefly's initial-pass drag have priority.
             val down = awaitFirstDown()
             onTouch(true)
             try {
@@ -33,7 +32,6 @@ internal fun Modifier.petSceneGesture(enabled: Boolean, epoch: Long, onTouch: (B
         }
     }
 
-/** A lift is a tap. Slop, consumption, or a second finger cancels it. */
 private suspend fun AwaitPointerEventScope.releasedHere(down: PointerInputChange): Boolean {
     while (true) {
         val current = awaitPointerEvent().changes.singleOrNull() ?: return false

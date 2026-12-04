@@ -1,6 +1,5 @@
 package dev.po4yka.chur.imports
 
-/** Exact resource metadata from LIVE_PHOTO_BUNDLE_V1.md. Names are metadata, never paths. */
 data class LivePhotoResource(
     val type: Int,
     val byteLength: Long,
@@ -13,7 +12,6 @@ data class LivePhotoResource(
 
 class LivePhotoBundleException(message: String) : Exception(message)
 
-/** A validated bounded table. Payload checksums are checked separately before import. */
 data class LivePhotoBundle(
     val captureTimeMs: Long?,
     val resources: List<LivePhotoResource>,
@@ -111,7 +109,6 @@ data class LivePhotoBundle(
     }
 }
 
-/** Reads a small table, then streams all hashes. A malformed package must never become an opaque file. */
 expect fun readLivePhotoBundle(
     descriptor: Int,
     knownLength: Long?,
@@ -119,7 +116,6 @@ expect fun readLivePhotoBundle(
     cancelRequested: () -> Boolean = { false },
 ): LivePhotoBundle?
 
-/** A bounded incremental digest. finish releases native state and must be called once. */
 interface LivePhotoDigest {
     fun update(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset)
     fun finish(): ByteArray

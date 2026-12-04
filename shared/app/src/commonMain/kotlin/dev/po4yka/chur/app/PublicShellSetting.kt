@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app
 
-/** A public, device-wide presentation choice, independent of vault identity. */
 enum class PublicShell(val storedValue: String, val label: String) {
     NOTES("notes", "Notes"),
     CALCULATOR("calculator", "Calculator"),

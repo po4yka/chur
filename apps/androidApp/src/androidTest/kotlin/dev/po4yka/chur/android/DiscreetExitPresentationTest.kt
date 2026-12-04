@@ -38,7 +38,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Production forms and modal windows: a pending operation must not disable the exit. */
 @RunWith(AndroidJUnit4::class)
 class DiscreetExitPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -104,7 +103,6 @@ class DiscreetExitPresentationTest {
                 val title = f.nodes().first { it.config.getOrNull(SemanticsProperties.EditableText)?.text == note.title }
                 val body = f.nodes().first { it.config.getOrNull(SemanticsProperties.TestTag) == "note-body" }
                 val settingsAction = f.buttons("Settings").single().config[SemanticsActions.OnClick].action
-                // All callbacks come from one composition, as batched input can.
                 assertTrue(title.config[SemanticsActions.SetText].action?.invoke(AnnotatedString("Changed public title")) == true)
                 assertTrue(body.config[SemanticsActions.SetText].action?.invoke(AnnotatedString("Changed public source")) == true)
                 assertTrue(settingsAction?.invoke() == true)
@@ -207,7 +205,6 @@ class DiscreetExitPresentationTest {
             }
         }) { f ->
             f.click("Inside: Top level")
-            // Both windows expose their own exit; activate the popup's node, not the covered modal.
             assertTrue(f.await { f.popupButtons("Lock and hide").size == 1 })
             f.main {
                 assertTrue(f.popupButtons("Lock and hide").single().config[SemanticsActions.OnClick].action?.invoke() == true)

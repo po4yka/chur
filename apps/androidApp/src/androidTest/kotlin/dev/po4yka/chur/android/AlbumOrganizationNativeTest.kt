@@ -23,7 +23,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Runs album transactions, signed operation export, and persistence through Android JNI. */
 @RunWith(AndroidJUnit4::class)
 class AlbumOrganizationNativeTest {
     @Test
@@ -42,7 +41,6 @@ class AlbumOrganizationNativeTest {
             assertArrayEquals(identity.deviceId, initialHead.deviceId)
 
             val albumA = ChurVault.createAlbum(session, "First album")
-            // The first album also declares its collection to the signed log.
             val createOperations = ChurVault.ownSyncOperations(session, initialHead.sequence)
             assertEquals(2, createOperations.size)
             assertTrue(createOperations.all { it.record.isNotEmpty() })

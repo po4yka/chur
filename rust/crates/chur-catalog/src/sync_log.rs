@@ -1,5 +1,3 @@
-//! Durable accepted operation logs and fork evidence in catalog v2.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use chur_core::limits::{catalog as catalog_bounds, sync as bounds};
@@ -22,26 +20,22 @@ use crate::{
     schema::bump_generation,
 };
 
-/// A protocol log rebuilt from accepted durable rows.
 pub struct DurableOperationLog {
     log: OperationLog,
     forked_devices: BTreeSet<Id>,
 }
 
 impl DurableOperationLog {
-    /// Latest accepted head for one device.
     #[must_use]
     pub fn head(&self, device_id: &Id) -> Option<(u64, Commitment)> {
         self.log.head(device_id)
     }
 
-    /// Durable checkpoint floor for one device.
     #[must_use]
     pub fn floor(&self, device_id: &Id) -> Option<(u64, Commitment)> {
         self.log.floor(device_id)
     }
 
-    /// Latest accepted checkpoint commitment from one issuer.
     #[must_use]
     pub fn checkpoint_commitment(&self, issuer_device_id: &Id) -> Option<&Commitment> {
         self.log.checkpoint_commitment(issuer_device_id)
@@ -51,9 +45,6 @@ impl DurableOperationLog {
         self.log.latest_operations().map_err(corrupt_log)
     }
 
-    /// Accepted heads an own checkpoint names, at most `CHECKPOINT_HEADS_MAX`.
-    ///
-    /// Every active device's head comes first; `OPERATION_LOG.md` section 4.2 caps active devices at the same bound. A revoked device stops counting against that cap and its signed cutoff pins its chain up to that point, so a head at or behind the cutoff is always left out. A head above the cutoff, accepted concurrently with the revocation, is a retained historical claim that creates no floor (`ROLLBACK_PROTECTION.md` section 6). Such heads fill the slots the active heads leave free in ascending `device_id` order, and the rest are dropped, so issuing never fails because of revoked devices.
     fn checkpoint_heads(&self, membership: &MembershipState) -> Result<BTreeMap<Id, CausalStamp>> {
         let mut latest = self.latest_operations()?;
         latest.retain(|device_id, operation| {
@@ -69,7 +60,6 @@ impl DurableOperationLog {
             .filter(|device_id| membership.is_active(device_id))
             .count();
         let mut room = bounds::CHECKPOINT_HEADS_MAX.saturating_sub(active);
-        // `retain` visits keys in ascending order, so the lowest revoked ids win the free slots.
         latest.retain(|device_id, _| {
             membership.is_active(device_id) || {
                 let kept = room > 0;
@@ -80,9 +70,6 @@ impl DurableOperationLog {
         Ok(latest)
     }
 
-    /// Whether the latest own checkpoint names exactly the heads `issue_own_checkpoint` would name now.
-    ///
-    /// A head that a revocation cutoff pins is ignored on the stored side, because earlier versions named it. A changed set reads as not covered, so the caller issues again.
     pub fn own_checkpoint_covers_current_heads(
         &self,
         db: &CatalogDb,
@@ -137,7 +124,6 @@ impl DurableOperationLog {
             }))
     }
 
-    /// Signs and persists a checkpoint over the exact current heads and epochs.
     pub fn issue_own_checkpoint(
         &mut self,
         db: &mut CatalogDb,
@@ -186,7 +172,6 @@ impl DurableOperationLog {
         Ok(checkpoint)
     }
 
-    /// Builds the next signed operation without changing durable state.
     #[expect(
         clippy::too_many_arguments,
         reason = "the inputs are fresh wire values, encryption material, and authenticated state"
@@ -216,8 +201,6 @@ impl DurableOperationLog {
         )
     }
 
-    /// Composes local catalog edits and their signed outbox in one transaction.
-    /// On failure no accepted in-memory head may outlive the rolled-back rows.
     pub(crate) fn local_transaction<T>(
         &mut self,
         db: &mut CatalogDb,
@@ -231,7 +214,6 @@ impl DurableOperationLog {
         result
     }
 
-    /// Persists a freshly authored local record inside its catalog transaction.
     pub(crate) fn accept_local_in(
         &mut self,
         transaction: &Transaction<'_>,
@@ -267,8 +249,6 @@ impl DurableOperationLog {
         bump_generation(transaction)
     }
 
-    /// Validates one received operation and commits its logical projection,
-    /// record, and accepted head in one catalog transaction.
     pub fn accept_with(
         &mut self,
         db: &mut CatalogDb,
@@ -293,11 +273,6 @@ impl DurableOperationLog {
                 "the device chain is frozen after a durable fork"
             );
         }
-        // The log takes the operation in place. `check_inner` runs every check
-        // before any write, so the exact inverse of one commit restores
-        // whatever the paths below refuse, and the whole-log deep clone this
-        // replaced - one per operation, over a log that holds every accepted
-        // record - is gone with its O(n^2) accept cost.
         match self.log.accept(operation, membership) {
             Ok(ApplyOutcome::Applied) => {
                 let admitted = match gate(&self.log) {
@@ -358,22 +333,11 @@ impl DurableOperationLog {
                     bump_generation(transaction)
                 });
                 if let Err(error) = committed {
-                    // The transaction rolled back, so the durable state is
-                    // exactly the state the operation found: rebuild the log
-                    // from it rather than carry an accepted record no row
-                    // backs. This is the storage-failure path, and the replay
-                    // is its cost.
                     *self = load(db, membership)?;
                     return Err(error);
                 }
                 Ok(ApplyOutcome::Applied)
             }
-            // A pending outcome commits no accepted state, so the log differs
-            // from before only in what the protocol learned from the record it
-            // now holds. `REVOCATION.md` §7 places a revoked device's record by
-            // walking its branch back from the revocation point through held
-            // records, so keeping that learning is what lets the next inbox
-            // pass admit the tail instead of holding it for ever.
             Ok(outcome) => Ok(outcome),
             Err(error) if error.status() == ChurStatus::SyncChainFork => {
                 let evidence = self.log.fork(operation.device_id()).ok_or_else(|| {
@@ -390,7 +354,6 @@ impl DurableOperationLog {
         }
     }
 
-    /// Accepts and persists one signed checkpoint and every raised floor.
     pub fn accept_checkpoint(
         &mut self,
         db: &mut CatalogDb,
@@ -400,9 +363,6 @@ impl DurableOperationLog {
         now_ms: u64,
     ) -> Result<CheckpointOutcome> {
         let commitment = checkpoint.commitment();
-        // The own-checkpoint rule is checked before the protocol sees the
-        // checkpoint, so a refused checkpoint leaves the log where it was and
-        // the trial clone this ordering replaced is gone with it.
         let existing: Option<(Vec<u8>, bool)> = db
             .connection()
             .query_row(
@@ -428,8 +388,6 @@ impl DurableOperationLog {
                 if let Some((existing, _)) = existing.as_ref()
                     && !checkpoint_covers(checkpoint, existing, membership)
                 {
-                    // Protocol floor comparison can accept an older replay
-                    // without raising a floor. Keep its newer signed evidence.
                     *self = load(db, membership)?;
                     ensure!(
                         checkpoint_covers(existing, checkpoint, membership),
@@ -509,9 +467,6 @@ impl DurableOperationLog {
                     bump_generation(transaction)
                 });
                 if let Err(error) = committed {
-                    // As in `accept_gated_with`: the transaction rolled back,
-                    // so the durable state is the state the checkpoint found,
-                    // and the log is rebuilt from it.
                     *self = load(db, membership)?;
                     return Err(error);
                 }
@@ -541,7 +496,6 @@ impl DurableOperationLog {
             .iter()
             .map(|head| head.device_id())
             .find(|device_id| {
-                // Earlier forks of other devices stay in the log, so only evidence that holds this checkpoint names the device that just conflicted.
                 self.log
                     .fork(device_id)
                     .is_some_and(|evidence| evidence.conflicting_record() == encoded)
@@ -574,7 +528,6 @@ impl DurableOperationLog {
         Ok(())
     }
 
-    /// Marks durable fork evidence as seen without unfreezing the chain.
     pub fn acknowledge_fork(&mut self, db: &mut CatalogDb, device_id: &Id) -> Result<()> {
         ensure!(
             self.forked_devices.contains(device_id),
@@ -593,7 +546,6 @@ impl DurableOperationLog {
         })
     }
 
-    /// Clears fork state only after membership revoked the forked device.
     pub fn resolve_by_revocation(
         &mut self,
         db: &mut CatalogDb,
@@ -628,17 +580,12 @@ impl DurableOperationLog {
     }
 }
 
-/// How many device chains hold durable fork evidence, by fork state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ForkCounts {
-    /// Chains in the `detected` state: the user has not seen the report yet.
     pub detected: u64,
-    /// Chains in the `acknowledged` state: seen, and still frozen.
     pub acknowledged: u64,
 }
 
-/// Check an undelivered checkpoint for signed fork evidence. Trial floors
-/// stay in memory; only a conflict confirmed by the protocol is persisted.
 pub(crate) fn check_undelivered_checkpoint(
     db: &mut CatalogDb,
     membership: &MembershipState,
@@ -654,12 +601,6 @@ pub(crate) fn check_undelivered_checkpoint(
     }
 }
 
-/// Counts the fork state `ROLLBACK_PROTECTION.md` §4 persists per device.
-///
-/// The state outlives the pass that found the fork, so a host reads it at
-/// unlock and keeps telling the user until it clears. It reads the table
-/// alone: [`load`] verifies the evidence and replays every accepted operation,
-/// which a status read does not need.
 pub fn fork_counts(db: &CatalogDb) -> Result<ForkCounts> {
     let (detected, acknowledged): (i64, i64) = db
         .connection()
@@ -675,11 +616,6 @@ pub fn fork_counts(db: &CatalogDb) -> Result<ForkCounts> {
     })
 }
 
-/// Moves every `detected` fork to `acknowledged`, §4, and unfreezes nothing.
-///
-/// A chain leaves the fork state only through
-/// [`DurableOperationLog::resolve_by_revocation`] or reconciliation, so this
-/// changes what the user is told and never what the engine applies.
 pub fn acknowledge_forks(db: &mut CatalogDb) -> Result<()> {
     db.transaction(|transaction| {
         let changed = transaction
@@ -692,7 +628,6 @@ pub fn acknowledge_forks(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
-/// Rebuilds and verifies the accepted log, heads, floors, and fork evidence.
 pub fn load(db: &CatalogDb, membership: &MembershipState) -> Result<DurableOperationLog> {
     let devices = device_ids(db)?;
     let total: i64 = db
@@ -754,7 +689,6 @@ pub fn load(db: &CatalogDb, membership: &MembershipState) -> Result<DurableOpera
     })
 }
 
-/// Returns one bounded canonical page from a durable device chain.
 pub fn records_after(db: &CatalogDb, device_id: &Id, after_sequence: u64) -> Result<Vec<Vec<u8>>> {
     let mut statement = db
         .connection()
@@ -936,7 +870,6 @@ pub(crate) fn device_ids(db: &CatalogDb) -> Result<Vec<Id>> {
     Ok(devices)
 }
 
-/// Returns one exact canonical operation from a durable device chain.
 pub fn record_at(db: &CatalogDb, device_id: &Id, sequence: u64) -> Result<Option<Vec<u8>>> {
     operation_at(db, device_id, sequence)
         .map(|record| record.map(|(operation, _)| operation.encode()))
@@ -1067,9 +1000,6 @@ fn restore_and_validate_heads(
     Ok(())
 }
 
-/// Whether a revoked device's signed cutoff already pins this head, so a checkpoint never names it.
-///
-/// The cutoff names the highest accepted sequence and digest on the pinned branch. A head below it is pinned without a digest comparison: fork detection below the cutoff relies on pinned-chain acceptance (`OperationLog` `head_matches` and `check_history`), not on checkpoints. A head at the cutoff with another digest is a fork and stays named. A head above it is history accepted concurrently with the revocation.
 fn pinned_by_revocation(
     membership: &MembershipState,
     device_id: &Id,
@@ -1083,9 +1013,6 @@ fn pinned_by_revocation(
     )
 }
 
-/// Whether the device is revoked and `sequence` lies above its signed cutoff.
-///
-/// Ordinary delivery never returns such an operation and a receiver rejects it, so no one can hold the prefix up to it, and a checkpoint head there creates no floor.
 pub(crate) fn above_revocation_cutoff(
     membership: &MembershipState,
     device_id: &Id,
@@ -1097,9 +1024,6 @@ pub(crate) fn above_revocation_cutoff(
     )
 }
 
-/// Whether `candidate` names every head of `baseline` at the same or a later point.
-///
-/// A baseline head of a device that is not active need not reappear. At or behind its cutoff the signed cutoff pins it; above the cutoff it creates no floor, and `checkpoint_heads` may drop it under the head limit.
 pub(crate) fn checkpoint_covers(
     candidate: &Checkpoint,
     baseline: &Checkpoint,
@@ -1538,10 +1462,6 @@ mod tests {
             .expect("accept revocation");
 
         let mut log = load(&db, &membership).expect("empty log");
-        // `REVOCATION.md` §7 holds a record this receiver cannot place on the
-        // branch the revocation point pins. The record at the point names the
-        // one below it, and that knowledge must outlive the pending offer that
-        // carried it, or the tail waits for ever.
         assert_eq!(
             log.accept_with(&mut db, &first, &membership, |_| Ok(()))
                 .expect("unpinned"),
@@ -1589,9 +1509,6 @@ mod tests {
             ApplyOutcome::PendingCause
         );
         assert!(log.head(&id(3)).is_none());
-        // The undo returned the log to the state the record found, so the
-        // sequence above it is a gap again rather than an accepted head, and
-        // the same sequence can carry a different record once the gate admits.
         let second = operation(&key, 2, first.digest(), 6);
         assert_eq!(
             log.accept_gated_with(&mut db, &second, &membership, |_| Ok(false), |_| Ok(()))
@@ -1645,8 +1562,6 @@ mod tests {
 
     #[test]
     fn acknowledging_every_fork_keeps_each_chain_frozen() {
-        // `ROLLBACK_PROTECTION.md` §4: `acknowledged` records that the user
-        // saw the report; the chain stays frozen until the state clears.
         let (mut db, membership, key) = setup();
         assert_eq!(fork_counts(&db).expect("none"), ForkCounts::default());
         let mut log = load(&db, &membership).expect("empty log");
@@ -1955,7 +1870,6 @@ mod tests {
         );
     }
 
-    /// Enrolls device `byte` through the issuer `id(3)`; its signing seed is `byte`.
     fn enroll_device(
         db: &mut CatalogDb,
         membership: &MembershipState,
@@ -2003,7 +1917,6 @@ mod tests {
         sync_membership::accept_revocation(db, &revocation, &id(3)).expect("accept revocation")
     }
 
-    /// Enrolls device `byte`, accepts `chain` operations it authored, and returns their records.
     fn author_chain(
         db: &mut CatalogDb,
         log: &mut DurableOperationLog,
@@ -2033,7 +1946,6 @@ mod tests {
 
     #[test]
     fn a_revoked_head_is_named_only_when_its_cutoff_does_not_pin_it() {
-        // (revoked head sequence, cutoff sequence, cutoff digest differs, named)
         let cases = [
             ("behind the cutoff", 1, 2, false, false),
             ("at the cutoff with its digest", 1, 1, false, false),
@@ -2080,7 +1992,6 @@ mod tests {
                     .expect("coverage"),
                 "{label}: the issued checkpoint covers the current heads"
             );
-            // A checkpoint that leaves the revoked head out covers one that names it.
             let only_issuer = checkpoint_of(
                 &key,
                 1,
@@ -2130,7 +2041,6 @@ mod tests {
         for byte in 100..109 {
             author_chain(&mut db, &mut log, &mut membership, &key, byte, 1);
         }
-        // Each revoked device has a head above its cutoff, so none is pinned.
         for byte in 40..65 {
             let chain = author_chain(&mut db, &mut log, &mut membership, &key, byte, 2);
             membership = revoke_device(&mut db, &membership, &key, byte, (1, chain[0].digest()));
@@ -2178,7 +2088,6 @@ mod tests {
             log.accept_with(&mut db, record, &membership, |_| Ok(()))
                 .expect("accepted");
         }
-        // The lower-sorting device is already frozen from an earlier conflict.
         let earlier = checkpoint(&key, 1, [9; 32], &membership);
         assert!(
             log.accept_checkpoint(&mut db, &earlier, &membership, false, 9)

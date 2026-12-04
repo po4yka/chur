@@ -19,7 +19,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A system lock must survive a device authorization that answers later. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SystemControlLockHostTest {
     @Test
@@ -29,8 +28,6 @@ class SystemControlLockHostTest {
         root.mkdirs()
         val asked = CompletableDeferred<Unit>()
         val answer = CompletableDeferred<Unit>()
-        // The platform test double returns the real root of this temporary
-        // vault. Keep that same array so the assertion checks its disposal.
         var releasedRoot: ByteArray? = null
         val device = object : DeviceUnlock {
             override val available = true
@@ -86,9 +83,6 @@ class SystemControlLockHostTest {
                 controller.route.collect { routes += it }
             }
             try {
-                // A successful native unlock really runs after the lock.
-                // Its stale epoch must close that session before any private
-                // route or private projection can be restored.
                 answer.complete(Unit)
                 withTimeout(TIMEOUT_MS) { controller.unlocking.first { !it } }
 

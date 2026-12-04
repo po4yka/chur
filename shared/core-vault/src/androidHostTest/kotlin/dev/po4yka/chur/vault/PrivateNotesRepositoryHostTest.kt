@@ -20,7 +20,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Real host JNI, SQLCipher persistence, generation checks, and encrypted backup. */
 class PrivateNotesRepositoryHostTest {
     private val roots = mutableListOf<File>()
     private val repositories = mutableListOf<VaultRepository>()

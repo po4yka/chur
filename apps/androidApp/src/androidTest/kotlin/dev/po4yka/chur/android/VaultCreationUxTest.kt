@@ -45,7 +45,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The production creation form with public credentials, at 320 dp and double font. */
 @RunWith(AndroidJUnit4::class)
 class VaultCreationUxTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -290,7 +289,6 @@ class VaultCreationUxTest {
         require(value == null || (value.none { it.isWhitespace() } && value.toFloatOrNull()?.isFinite() == true)) {
             "An animation scale must be a numeric argument or absent"
         }
-        // UiAutomation executes argument tokens directly; shell quotes would become part of the stored value.
         val command = if (value == null) "settings delete global $setting"
             else "settings put global $setting $value"
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))

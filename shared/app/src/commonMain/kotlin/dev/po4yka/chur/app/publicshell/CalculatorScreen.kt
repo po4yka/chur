@@ -26,7 +26,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.SettingsGlyph
 
-/** Input is intentionally process-local: a partial transition code must never enter saved state. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, onSubmitCode: (String) -> Boolean = { false },

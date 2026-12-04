@@ -13,16 +13,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-/**
- * The system security patch levels that the Settings line of `ANDROID.md`
- * §25.1 shows.
- *
- * [installed] is the level the system declares. [ready] is a newer level that
- * an on-device update client has staged, or `null` when none has.
- */
 internal data class SystemPatchLevels(val installed: String, val ready: String?)
 
-/** The outcome of the one user-started request that ADR-0059 permits. */
 internal sealed interface PublishedCheck {
     data object NotChecked : PublishedCheck
 
@@ -30,16 +22,9 @@ internal sealed interface PublishedCheck {
 
     data object Failed : PublishedCheck
 
-    /** [latest] is the newest level in the bulletin; [covered] says the device has it. */
     data class Done(val latest: String, val covered: Boolean) : PublishedCheck
 }
 
-/**
- * Reads the installed level and asks the trusted update clients over IPC.
- *
- * It reaches no network. A device that declares no level, or whose value the
- * library cannot parse, gets `null`, and the row stays hidden.
- */
 internal suspend fun readSystemPatchLevels(context: Context): SystemPatchLevels? =
     try {
         val state = SecurityPatchState(context)
@@ -52,16 +37,6 @@ internal suspend fun readSystemPatchLevels(context: Context): SystemPatchLevels?
         null
     }
 
-/**
- * Fetches the public vulnerability report for this Android version and compares
- * it with the device.
- *
- * ADR-0059 permits this request only after the user taps the row. It is a GET
- * to the one fixed HTTPS endpoint the library names. It sends no cookie and no
- * vault value, it follows no redirect, and it reads at most
- * [MAX_REPORT_BYTES]. The report stays in memory and is parsed as untrusted
- * input.
- */
 internal suspend fun checkPublishedSystemPatchLevel(context: Context): PublishedCheck =
     withContext(Dispatchers.IO) {
         try {
@@ -80,9 +55,6 @@ internal suspend fun checkPublishedSystemPatchLevel(context: Context): Published
                 } ?: return@withContext PublishedCheck.Failed
             val state = SecurityPatchState(context)
             state.loadVulnerabilityReport(report.decodeToString())
-            // With the report loaded, the device level includes the supplemental
-            // patches of the bulletin's risk-based releases, so a device whose
-            // declared date is older can still hold every published fix.
             val device = state.getDeviceSecurityPatchLevel(COMPONENT_SYSTEM)
             val latest =
                 state.getPublishedSecurityPatchLevel(COMPONENT_SYSTEM).maxOrNull()
@@ -97,7 +69,6 @@ internal suspend fun checkPublishedSystemPatchLevel(context: Context): Published
         }
     }
 
-/** The Settings line, or `null` when the device declares no level. */
 internal fun systemSecurityLine(levels: SystemPatchLevels?, check: PublishedCheck): String? {
     levels ?: return null
     val installed =
@@ -114,7 +85,6 @@ internal fun systemSecurityLine(levels: SystemPatchLevels?, check: PublishedChec
     return "$installed $published"
 }
 
-/** Returns the stream's bytes, or `null` when it holds more than [limit]. */
 internal fun InputStream.readAtMost(limit: Int): ByteArray? {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8 * 1024)
@@ -126,6 +96,5 @@ internal fun InputStream.readAtMost(limit: Int): ByteArray? {
     }
 }
 
-/** The report for one SDK level was 72,858 bytes in September 2026. */
 private const val MAX_REPORT_BYTES = 1024 * 1024
 private const val REPORT_TIMEOUT_MS = 10_000

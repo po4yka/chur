@@ -1,100 +1,35 @@
-//! The portable catalog export, `CatalogExportV1`, of ADR-0068.
-//!
-//! A version 2 backup package carries the catalog as this logical stream and
-//! never as SQLCipher pages. `docs/format/CATALOG_SCHEMA_V1.md` §15 forbids the
-//! pages in a package: they carry one client's page format and SQLCipher build
-//! options, and no other build is required to read them. The stream carries
-//! what the pages mean instead: every row of every ordinary catalog table, in
-//! one order, with one encoding per value.
-//!
-//! ```text
-//! CatalogExportV1 =
-//!     export_version:u16              0x0001
-//!     catalog_format_version:u16
-//!     catalog_generation:u64
-//!     table_count:u32
-//!     table[table_count]
-//!
-//! table =
-//!     table_name:string               ascending byte order across tables
-//!     column_count:u16
-//!     column_name:string[column_count]  in declared column order
-//!     row_count:u64
-//!     value[row_count * column_count]   row by row, in primary-key order
-//!
-//! value =
-//!     0x01                            NULL
-//!   | 0x02 integer:bytes[8]           SQLite INTEGER, two's complement, big-endian
-//!   | 0x03 text:string                strict UTF-8, u32 length
-//!   | 0x04 blob:variable bytes        u32 length
-//! ```
-//!
-//! `CANONICAL_ENCODING_V1.md` §2 forbids signed integers unless a focused
-//! specification defines them. This one does: an INTEGER is the eight bytes of
-//! its 64-bit two's complement form, most significant first. A floating-point
-//! value has no encoding, and no catalog column holds one.
-//!
-//! The stream is cut into chunks for sealing. Every chunk but the last holds
-//! exactly [`bounds::CATALOG_EXPORT_CHUNK_LEN`] bytes and the last holds 1 to
-//! that many, so one stream has exactly one chunk sequence. A value may cross a
-//! chunk boundary; the reader joins chunks as it parses and holds at most one
-//! chunk and one value at a time.
-
 use chur_core::{Result, bail, ensure, limits::backup as bounds};
 use zeroize::Zeroizing;
 
 use crate::constants::CATALOG_EXPORT_VERSION_V1;
 
-/// The `value_type` of a NULL.
 pub const VALUE_NULL: u8 = 0x01;
-/// The `value_type` of a SQLite INTEGER.
 pub const VALUE_INTEGER: u8 = 0x02;
-/// The `value_type` of strict UTF-8 text.
 pub const VALUE_TEXT: u8 = 0x03;
-/// The `value_type` of a blob.
 pub const VALUE_BLOB: u8 = 0x04;
 
-/// The fixed head of the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExportHeader {
-    /// The catalog schema version the rows belong to.
     pub catalog_format_version: u16,
-    /// The catalog generation the export was taken at.
     pub catalog_generation: u64,
-    /// The tables that follow.
     pub table_count: u32,
 }
 
-/// The head of one table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableHeader {
-    /// The table name.
     pub name: String,
-    /// The column names, in declared order.
     pub columns: Vec<String>,
-    /// The rows that follow.
     pub row_count: u64,
 }
 
-/// One column value of one row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// SQL NULL.
     Null,
-    /// A SQLite INTEGER.
     Integer(i64),
-    /// Strict UTF-8 text.
     Text(Zeroizing<String>),
-    /// A blob.
     Blob(Zeroizing<Vec<u8>>),
 }
 
-/// Whether a table or column name has the only shape the export admits.
-///
-/// Every catalog identifier is lower-case ASCII, digits, and underscores, and
-/// `CATALOG_SCHEMA_V1.md` §16.5 keeps user labels out of the DDL. Refusing any
-/// other byte also means an imported name can never change the SQL it is
-/// quoted into.
 #[must_use]
 pub fn name_valid(name: &str) -> bool {
     !name.is_empty()
@@ -104,28 +39,12 @@ pub fn name_valid(name: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-// ---------------------------------------------------------------------------
-// Writer
-// ---------------------------------------------------------------------------
-
-/// Writes the stream and hands each sealed-size chunk to `sink`.
-///
-/// `sink` receives the chunk bytes and whether the chunk is the last. A chunk
-/// is passed on as not last only when more bytes already follow it, so a
-/// stream whose length is a multiple of the chunk size still ends with a full
-/// last chunk rather than with an empty one.
 pub struct ExportWriter<F: FnMut(&[u8], bool) -> Result<()>> {
     sink: F,
     buffer: Zeroizing<Vec<u8>>,
 }
 
 impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
-    /// Starts a stream with its header.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`](chur_core::ChurStatus::InvalidInput) for a table count outside its
-    /// bound.
     pub fn new(sink: F, header: &ExportHeader) -> Result<Self> {
         ensure!(
             (1..=bounds::CATALOG_EXPORT_TABLES_MAX).contains(&header.table_count),
@@ -143,12 +62,6 @@ impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
         Ok(writer)
     }
 
-    /// Starts one table.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`](chur_core::ChurStatus::InvalidInput) for a name [`name_valid`] refuses
-    /// or a column count outside its bound.
     pub fn table(&mut self, table: &TableHeader) -> Result<()> {
         let count = u16::try_from(table.columns.len()).unwrap_or(u16::MAX);
         ensure!(
@@ -164,31 +77,15 @@ impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
         self.push(&table.row_count.to_be_bytes())
     }
 
-    /// Writes one NULL.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of the sink.
     pub fn null(&mut self) -> Result<()> {
         self.push(&[VALUE_NULL])
     }
 
-    /// Writes one INTEGER.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of the sink.
     pub fn integer(&mut self, value: i64) -> Result<()> {
         self.push(&[VALUE_INTEGER])?;
         self.push(&value.to_be_bytes())
     }
 
-    /// Writes one text value from its bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`](chur_core::ChurStatus::InvalidInput) for bytes that are not strict UTF-8
-    /// or that exceed the value bound.
     pub fn text(&mut self, value: &[u8]) -> Result<()> {
         ensure!(
             std::str::from_utf8(value).is_ok(),
@@ -199,21 +96,11 @@ impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
         self.variable(value)
     }
 
-    /// Writes one blob.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`](chur_core::ChurStatus::InvalidInput) above the value bound.
     pub fn blob(&mut self, value: &[u8]) -> Result<()> {
         self.push(&[VALUE_BLOB])?;
         self.variable(value)
     }
 
-    /// Ends the stream and hands the last chunk to the sink.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of the sink.
     pub fn finish(mut self) -> Result<()> {
         (self.sink)(&self.buffer, true)
     }
@@ -245,8 +132,6 @@ impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
         let chunk = bounds::CATALOG_EXPORT_CHUNK_LEN;
         let mut rest = bytes;
         while !rest.is_empty() {
-            // A full chunk is passed on only once a byte beyond it exists, so
-            // the chunk that ends the stream is always the one `finish` sends.
             if self.buffer.len() == chunk {
                 (self.sink)(&self.buffer, false)?;
                 self.buffer.clear();
@@ -259,25 +144,10 @@ impl<F: FnMut(&[u8], bool) -> Result<()>> ExportWriter<F> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Reader
-// ---------------------------------------------------------------------------
-
-/// Supplies the opened chunks of one stream, in order.
 pub trait ChunkSource {
-    /// The next chunk, or `None` after the last.
-    ///
-    /// # Errors
-    ///
-    /// Returns the source's own failure, such as an AEAD rejection.
     fn next_chunk(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>>;
 }
 
-/// Parses the stream from a [`ChunkSource`].
-///
-/// Every failure of the stream's own shape is `VAULT_CORRUPT`: the stream was
-/// sealed by the holder of the vault root, so a shape the writer cannot produce
-/// is damage or forgery, not a caller error.
 pub struct ExportReader<S: ChunkSource> {
     source: S,
     buffer: Zeroizing<Vec<u8>>,
@@ -286,13 +156,6 @@ pub struct ExportReader<S: ChunkSource> {
 }
 
 impl<S: ChunkSource> ExportReader<S> {
-    /// Starts reading and parses the header.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::UnsupportedVersion`](chur_core::ChurStatus::UnsupportedVersion) for an unknown
-    /// `export_version`, and [`ChurStatus::VaultCorrupt`](chur_core::ChurStatus::VaultCorrupt) for a short stream or
-    /// a table count outside its bound.
     pub fn new(source: S) -> Result<(Self, ExportHeader)> {
         let mut reader = Self {
             source,
@@ -319,12 +182,6 @@ impl<S: ChunkSource> ExportReader<S> {
         Ok((reader, header))
     }
 
-    /// Parses the head of the next table.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`](chur_core::ChurStatus::VaultCorrupt) for a short stream, a name
-    /// [`name_valid`] refuses, or a column count outside its bound.
     pub fn table(&mut self) -> Result<TableHeader> {
         let name = self.name()?;
         let count = u16::from_be_bytes(self.fixed()?);
@@ -345,20 +202,12 @@ impl<S: ChunkSource> ExportReader<S> {
         })
     }
 
-    /// Parses one value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`](chur_core::ChurStatus::VaultCorrupt) for a short stream, an unallocated
-    /// `value_type`, a value above its bound, or text that is not UTF-8.
     pub fn value(&mut self) -> Result<Value> {
         let [value_type] = self.fixed::<1>()?;
         match value_type {
             VALUE_NULL => Ok(Value::Null),
             VALUE_INTEGER => Ok(Value::Integer(i64::from_be_bytes(self.fixed()?))),
             VALUE_TEXT => {
-                // The buffer becomes the string in place, so the text exists
-                // once in memory and that one copy is wiped on drop.
                 let mut bytes = self.variable()?;
                 match String::from_utf8(std::mem::take(&mut *bytes)) {
                     Ok(text) => Ok(Value::Text(Zeroizing::new(text))),
@@ -376,11 +225,6 @@ impl<S: ChunkSource> ExportReader<S> {
         }
     }
 
-    /// Requires the stream to end exactly here.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`](chur_core::ChurStatus::VaultCorrupt) when bytes or chunks follow.
     pub fn finish(mut self) -> Result<()> {
         ensure!(
             self.position == self.buffer.len(),
@@ -428,9 +272,6 @@ impl<S: ChunkSource> ExportReader<S> {
         Ok(out)
     }
 
-    /// Takes `length` bytes, joining chunks as needed. The output grows with
-    /// the bytes that arrive, so a forged length cannot make it allocate more
-    /// than the stream holds.
     fn take(&mut self, length: usize) -> Result<Zeroizing<Vec<u8>>> {
         let mut out = Zeroizing::new(Vec::with_capacity(
             length.min(bounds::CATALOG_EXPORT_CHUNK_LEN),
@@ -468,7 +309,6 @@ mod tests {
     use super::*;
     use chur_core::ChurStatus;
 
-    /// Chunks held in memory, with the final flag the writer gave each.
     struct Chunks(std::vec::IntoIter<Vec<u8>>);
 
     impl ChunkSource for Chunks {
@@ -533,12 +373,8 @@ mod tests {
         assert_eq!(values[3], Value::Null);
     }
 
-    /// A stream whose length is a multiple of the chunk size ends with a full
-    /// last chunk, never with an empty one.
     #[test]
     fn an_exact_multiple_ends_with_a_full_last_chunk() {
-        // Header 16, table head 4+5+2+(4+2)+(4+4)+(4+4)+(4+4)+8 = 49, values
-        // 9 + 1+4+8 + 1+4+n + 1 = 28 + n.
         let fixed = 16 + 49 + 28;
         let chunks = write(bounds::CATALOG_EXPORT_CHUNK_LEN - fixed);
         assert_eq!(chunks.len(), 1);
@@ -569,8 +405,6 @@ mod tests {
             assert!(!name_valid(name), "{name}");
         }
         let mut chunks: Vec<Vec<u8>> = write(1).into_iter().map(|(bytes, _)| bytes).collect();
-        // The first byte of the table name, after the 16-byte header and the
-        // name's length prefix.
         chunks[0][20] = b'N';
         assert_eq!(read(chunks).unwrap_err().status(), ChurStatus::VaultCorrupt);
     }

@@ -1,7 +1,6 @@
 import ChurApp
 import UIKit
 
-/// Install before constructing the Compose root. No vault objects cross this API.
 enum ChurSpiritRendererInstaller {
     static func install() {
         IosSpiritRendererHost.shared.factory = {

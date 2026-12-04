@@ -10,7 +10,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.po4yka.chur.ffi.ChurBuffer
 import dev.po4yka.chur.imports.jpegXlSignature
 
-/** Android's native animated decoder supports GIF and WebP; APNG keeps its still fallback. */
 internal actual fun openViewerAnimation(original: ChurBuffer): ViewerAnimationDecoder? {
     if (jpegXlSignature(original.buffer)) return openJpegXlViewerAnimation(original)
     return runCatching {
@@ -39,8 +38,6 @@ internal class AndroidViewerAnimation(internal var drawable: AnimatedImageDrawab
             modifier = modifier,
             factory = { context ->
                 ImageView(context).apply {
-                    // A software canvas decodes synchronously on the UI thread.
-                    // RenderThread decoding could still read the native source after stop().
                     setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     contentDescription = "Animated image"

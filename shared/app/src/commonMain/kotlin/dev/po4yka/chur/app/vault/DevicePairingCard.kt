@@ -24,7 +24,6 @@ import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
-/** Public pairing codes stay in memory on the protected vault screen. */
 data class DevicePairingUiState(
     val devices: List<dev.po4yka.chur.ffi.PairedDevice>? = null,
     val requestCode: String? = null,
@@ -35,7 +34,6 @@ data class DevicePairingUiState(
     val busy: Boolean = false,
 )
 
-/** Explicit approval connects a restored vault using signed peer approval. */
 @Composable
 internal fun DevicePairingCard(
     state: DevicePairingUiState,
@@ -157,5 +155,4 @@ internal fun DevicePairingCard(
     }
 }
 
-/** Bounds pasted public codes before native canonical decoding. */
 internal const val PAIRING_CODE_MAX_CHARS = 1_024

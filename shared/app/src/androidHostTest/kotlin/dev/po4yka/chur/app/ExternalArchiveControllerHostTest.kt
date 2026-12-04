@@ -28,7 +28,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Real controller, provider descriptors, JNI, and authenticated archive restore. Public fixtures only. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ExternalArchiveControllerHostTest {
     @Test

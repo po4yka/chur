@@ -3,7 +3,6 @@ package dev.po4yka.chur.app
 import dev.po4yka.chur.ffi.PrivateNoteSummary
 import dev.po4yka.chur.ffi.PrivateNoteFormat
 
-/** Events from the pure private-notes screen. Storage remains in the session controller. */
 interface PrivateNotesActions {
     fun activity() {}
     fun refresh()

@@ -1,4 +1,3 @@
-//! Byte-exact Live Photo validation through real encrypted import and backup.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Cursor;
@@ -117,7 +116,6 @@ fn source(length: usize) -> SourceCapability {
         requested_object_id: None,
         seekable: true,
         known_length: Some(length as u64),
-        // The final content type, rather than this untrusted hint, controls validation.
         content_type_hint: String::from("image/jpeg"),
         original_filename: Some(String::from("capture.churlive")),
         capture_time_ms: None,

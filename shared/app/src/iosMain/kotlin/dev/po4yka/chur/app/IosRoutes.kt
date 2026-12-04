@@ -124,11 +124,6 @@ import platform.UIKit.accessibilityElementsHidden
 import platform.UIKit.navigationItem
 import platform.posix.unlink
 
-/**
- * The iOS route table.
- *
- * The photo picker is presented by the Xcode host through [IosMediaPicker].
- */
 @Composable
 internal fun IosRoutes(controller: ChurController, route: AppRoute, vaultState: VaultState) {
     val chrome = LocalIosVaultChrome.current
@@ -157,7 +152,6 @@ private fun IosRoutesContent(controller: ChurController, route: AppRoute, vaultS
     val maskRequest by IosLauncherActions.maskRequest.collectAsState()
     LaunchedEffect(route, maskRequest, phrase) {
         if (maskRequest > 0 && phrase == null && (route == AppRoute.PublicShell || route == AppRoute.AppUnlock)) {
-            // Let the neutral composition draw before removing the UIKit cover.
             withFrameNanos { }
             withFrameNanos { }
             IosLauncherActions.onMaskRendered?.invoke()
@@ -172,9 +166,6 @@ private fun IosRoutesContent(controller: ChurController, route: AppRoute, vaultS
     IncomingSharePrompt(IosIncomingShares.inbox, controller, route, incomingImporter)
 
     phrase?.let { value ->
-        // Copying 24 words by hand, `RECOVERY.md` §2.3, outlasts the
-        // auto-lock, which backgrounds the scene and drops the phrase. The
-        // repository's phrase window bounds how long the display stays awake.
         DisposableEffect(Unit) {
             UIApplication.sharedApplication.idleTimerDisabled = true
             onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
@@ -195,10 +186,6 @@ private fun IosRoutesContent(controller: ChurController, route: AppRoute, vaultS
             error = formError,
             onCreate = controller::create,
             onHide = { controller.panic() },
-            // A second vault is set up over an open session, and the public
-            // shell is the last step of a lock, `PLAINTEXT_LIFECYCLE.md` §8.
-            // The route check keeps a lock that already moved the route from
-            // being undone by this composition's stale vault state.
             onCancel = {
                 if (controller.route.value == route) {
                     controller.goTo(if (vaultState is VaultState.Unlocked) AppRoute.Vault else AppRoute.PublicShell)
@@ -310,9 +297,6 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
     val writeFailureId by controller.publicNoteWriteFailureId.collectAsState()
     val disclosureDue by controller.disclosureDue.collectAsState()
     var query by remember { mutableStateOf("") }
-    // Saved state, shared with the Android host. This host does not persist
-    // the composition's saved state, so on iOS it lasts as long as the view
-    // controller; the editor saves its own draft whenever it leaves.
     var editing by rememberOpenNote()
     val newNoteRequest by controller.publicNoteRequest.collectAsState()
     LaunchedEffect(newNoteRequest) { controller.takePublicNoteRequest()?.let { editing = OpenNote(it, isNew = true) } }
@@ -378,7 +362,6 @@ private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> U
     )
 }
 
-/** Each source keeps its scoped provider lease until native encryption returns. */
 @Composable
 private fun IosExternalArchiveRoute(controller: ChurController) {
     val codec = remember { IosMediaCodec() }
@@ -389,7 +372,6 @@ private fun IosExternalArchiveRoute(controller: ChurController) {
             alive = false
             val pickerWasOpen = pending != null
             pending = null
-            // Once handed over, only the operation owner may close source grants.
             if (pickerWasOpen) {
                 IosDocumentPicker.cancel?.invoke()
                 IosAudioPicker.cancel?.invoke()
@@ -545,7 +527,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         openTag = openTag?.let { current -> tags.firstOrNull { it.id == current.id } }
     }
     var selection by remember(generation) { mutableStateOf(setOf<String>()) }
-    // The item on screen in the viewer; a swipe moves it through the page.
     var viewing by remember(generation) { mutableStateOf<ObjectProjection?>(null) }
     LaunchedEffect(albums) {
         val current = openAlbum
@@ -586,8 +567,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     var confirmingDelete by remember { mutableStateOf(false) }
     var confirmingEmptyTrash by remember { mutableStateOf(false) }
     var choosingExport by remember { mutableStateOf(false) }
-    // The originals of the last import, until the user answers the step of
-    // `DESIGN.md` §15.3. A lock disposes of the route and of them.
     var originals by remember { mutableStateOf<PickedOriginals?>(null) }
     val scope = rememberCoroutineScope()
     val codec = remember { IosMediaCodec() }
@@ -642,7 +621,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
                 showingPrivateNotes = true
             }
             LauncherAction.PUBLIC_NOTES, LauncherAction.PUBLIC_CALCULATOR, LauncherAction.PUBLIC_CAMERA, LauncherAction.PUBLIC_PET -> Unit
-            LauncherAction.LOCK_AND_HIDE -> Unit // The controller handles this synchronously.
+            LauncherAction.LOCK_AND_HIDE -> Unit
         }
     }
 
@@ -669,10 +648,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         loadedLocation = browseLocation
     }
 
-    // The cache is the controller's: its lock transitions clear it whether
-    // or not this screen is composed, §4 of `PLAINTEXT_LIFECYCLE.md`. The
-    // session generation in the key is what makes a stale entry unreachable
-    // after a new session opens.
     val cache = controller.thumbnailCache
     LaunchedEffect(generation) {
         if (vaultState is VaultState.Unlocked) controller.loadAlbums()
@@ -681,8 +656,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val thumbnails = rememberGalleryThumbnails(
         controller.vault, cache, generation, page.objects.filter { it.id in visibleMediaIds }, thumbnailsConcealed,
     )
-    // Plain pixels are loaded separately only while the viewer is open. They
-    // never enter the gallery map, including the viewer's adjacent pages.
     val viewerThumbnails = rememberViewerThumbnails(
         controller.vault, cache, generation, page.objects, currentObjectId = viewing?.id,
     )
@@ -693,14 +666,9 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
             onKeep = { originals = null },
             onReview = {
                 originals = null
-                // Photos asks for access and then to confirm. Each alert only
-                // makes the scene resign active, so the two run in one prompt,
-                // which leaving the app ends with a lock, `IOS.md` §21.2.
                 val session = controller.vaultState.value
                 val prompt = controller.beginPrompt()
                 picked.delete { found, deleted ->
-                    // Leaving or a lock ended the prompt with the session, and
-                    // the outcome belongs to no screen of a later one.
                     if (controller.endPrompt(prompt) && controller.vaultState.value == session) {
                         controller.report(SourceDeletionCopy.verifiedOutcome(picked.count, found, deleted))
                     }
@@ -937,10 +905,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
                 if (count > 0) {
                     scope.launch {
                         val outcomes = controller.importAll(importer, count, albumId) { index, prepare ->
-                            // One item is fetched and copied at a
-                            // time, and its copy is deleted when
-                            // its import closes it, so at most one
-                            // plaintext copy exists, `IOS.md` §15.2.
                             val (path, name) = withContext(Dispatchers.Main) {
                                 suspendCancellableCoroutine { continuation ->
                                     load(index, prepare) { path, name ->
@@ -1119,8 +1083,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         return
     }
 
-    // Query registration clears the old page synchronously. Do not publish a
-    // destination with another screen's page while its load effect is pending.
     val currentPage = if (loadedLocation == browseLocation) controller.page.value
         else ObjectPage(emptyList(), 0, 0, null)
     val shellState = VaultUiState(
@@ -1156,8 +1118,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         kinds = mediaKinds,
         albumOrder = albumOrder,
         albumFilter = albumFilter,
-        // The viewer is drawn over the shell here, so the shell leaves
-        // the notice to it while it is open rather than show it twice.
         notice = notice.takeIf { viewing == null },
         operation = operation,
         selectedCount = selection.size,
@@ -1171,8 +1131,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         peerInvitation = peerInvitation,
         devicePairing = vaultDevicePairing,
     )
-    // Callbacks can outlive this rendered selection until Compose publishes
-    // the next frame. Never let that interval retarget an old action.
     fun currentSearchScope() = browseSearchScope(destination, openAlbum, openTag,
         favoritesOnly, trashOpen, quarantineOpen, recentlyAdded)
     val renderedSearchScope = currentSearchScope()
@@ -1180,8 +1138,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     fun renderedMediaIsCurrent(): Boolean = terms == renderedSearchTerms &&
         currentSearchScope() == renderedSearchScope && controller.route.value == AppRoute.Vault &&
         (controller.vaultState.value as? VaultState.Unlocked)?.generation == generation
-    // Read the route's mutable flags when an event arrives, before UIKit or
-    // child NavigationBusyEffect has received the next Compose frame.
     fun routeModalCommandsBlocked(): Boolean = (viewing != null && !nativeChrome.dualPane) || viewerNavigationBusy || showingPrivateNotes ||
         controller.activeOperation.value != null ||
         choosingArchive != null || choosingArchiveImport || choosingPrivateNoteExport != null ||
@@ -1194,7 +1150,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         if (!routeModalCommandsBlocked() && controller.route.value == AppRoute.Vault &&
             (controller.vaultState.value as? VaultState.Unlocked)?.generation == generation
         ) {
-            // Browse commands leave the current detail before changing its query or opening a modal.
             viewing = null
             block()
         }
@@ -1231,17 +1186,10 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
             selection = emptySet()
             destination = target
         } },
-        // Opening is opening. Before the viewer existed on this host it
-        // toggled selection, which made a video unreachable and a tap on a
-        // photograph mean two things.
         onOpen = open@{ projection ->
-            // A queued tile event cannot open or select a result from the previous query.
             if (!renderedMediaIsCurrent() || routeModalCommandsBlocked()) return@open
             if (selection.isEmpty()) {
                 controller.report(null)
-                // A text field of the shell left focused would keep
-                // the keyboard open over the viewer, which is edge to
-                // edge (`ChurApp`), and take what is typed under it.
                 focusManager.clearFocus()
                 searchFocusRequest = null
                 viewerVisit++
@@ -1408,8 +1356,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         },
         onCancelOperation = controller::cancelActiveOperation,
         onNoticeShown = controller::consume,
-        // The controller brackets iOS's local-network alert during a direct
-        // peer connection so the alert does not prematurely lock the vault.
     )
     val albumScreens = openAlbum?.let { albumPath(albums, it.id) }.orEmpty()
         .map { IosVaultScreen.Album(it.id) }
@@ -1419,9 +1365,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val viewerScreen = projection?.let { IosVaultScreen.Viewer(viewerVisit) }
     val viewerPage = projection?.let { viewerPages(currentPage.objects, it) }.orEmpty()
     val screenStack = listOf(IosVaultScreen.Root(destination)) + albumScreens + listOfNotNull(viewerScreen)
-    // Read child-owned busy state during composition. A read made only inside
-    // SideEffect is not observed by this composition, so opening Viewer Info
-    // would otherwise leave UIKit Back and toolbar commands enabled.
     val nativeNavigationBusy = modalNavigationBusy || shellNavigationBusy || viewerNavigationBusy
     SideEffect {
         if (controller.route.value != AppRoute.Vault ||
@@ -1482,7 +1425,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
             ) {
                 if (viewing != null && target == shellScreen) viewing = null
                 else {
-                    // A primary-pane Back changes the browse query just like a tile navigation.
                     viewing = null
                     when (target) {
                         is IosVaultScreen.Album -> navigateAlbum(albums.firstOrNull { it.id == target.id })
@@ -1501,19 +1443,6 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
 
 }
 
-/**
- * The viewer over one object, with the platform player when it has one.
- *
- * `MEDIA_PIPELINE.md` §8 has the timeline read derivatives and the viewer
- * decrypt more only for detailed viewing, which is why the preview is loaded
- * here rather than in the grid, and §9 has a video ask for ranges rather than
- * for a decoded file.
- *
- * A swipe moves through [pages], `DESIGN.md` §13.1, and this route follows
- * it: [projection] is the item on screen, and its detail, its still, its
- * player and its dialogs are keyed to it, so they are made once, for that
- * item, and not for each page a swipe passes.
- */
 @Composable
 private fun IosViewerRoute(
     controller: ChurController,
@@ -1537,9 +1466,6 @@ private fun IosViewerRoute(
     val scene = checkNotNull(LocalIosVaultScene.current)
     val nativeChrome = checkNotNull(LocalIosVaultChrome.current)
     val colors = LocalChurColors.current
-    // A scene survives paging. A never-reused identity also rejects an old A
-    // callback after paging A → B → A; the parent predicate closes the gap
-    // between a settled page changing and this composition being refreshed.
     val itemVisit = remember(projection.id, generation) { Any() }
     val currentItemVisit by rememberUpdatedState(itemVisit)
     fun canAct(): Boolean = scene.canAct() && isCurrentItem() && currentItemVisit === itemVisit
@@ -1563,8 +1489,6 @@ private fun IosViewerRoute(
     val chrome = remember { ViewerChrome() }
     val chromePinned = projection.mediaKind == 4 || showDetail || choosingTags || choosingExport || confirmingDelete || operation != null
     val chromeVisible = chrome.visible(chromePinned)
-    // §6.2 and §13.1: the status bar is light over the black canvas and goes
-    // with the chrome, and it gets the theme's style back when the viewer goes.
     val navigationBusy = showDetail || choosingTags || choosingExport || confirmingDelete || operation != null
     LaunchedEffect(scene, scene.active, chromeVisible) {
         if (canObserve()) currentChromeChanged(chromeVisible)
@@ -1575,7 +1499,6 @@ private fun IosViewerRoute(
     DisposableEffect(scene) {
         onDispose {
             nativeChrome.clearViewer(generation, viewerToken)
-            // A retired outgoing scene must not reset a newer Viewer's status.
             if (canObserve()) {
                 currentChromeChanged(null)
                 currentNavigationBusyChanged(false)
@@ -1587,8 +1510,6 @@ private fun IosViewerRoute(
     val animation = rememberViewerAnimation(controller.vault, projection, generation, detail?.contentType)
     LaunchedEffect(projection.id, generation, zoomedPhoto, scene.active) {
         if (!canObserve()) return@LaunchedEffect
-        // `IOS.md` §18: a preview before full-resolution ranges. A retired
-        // native scene must never accept a late decrypted result.
         val cached = cache.load(controller.vault, generation, projection.objectId, projection.id)
         if (!canObserve()) return@LaunchedEffect
         preview = cached
@@ -1618,10 +1539,6 @@ private fun IosViewerRoute(
         }
     }
 
-    // DESIGN.md §20.3: a quarantined object is never silently retried in a
-    // viewer, and CATALOG_SCHEMA_V1.md §5.1 says its container is absent or
-    // unreadable. A player would retry the failed lease with no sign to the
-    // user, so the viewer opens it without one.
     val playback = if (PresentedState.of(projection) == PresentedState.QUARANTINED) {
         null
     } else {
@@ -1716,8 +1633,6 @@ private fun IosViewerRoute(
         nativeControls = true,
         player = playback?.let { source ->
             { modifier, controlsPadding ->
-                // `DESIGN.md` §13.1 and §13.2: the video opens on its poster,
-                // and its controls show and hide with the chrome.
                 VaultPlayer(
                     source = source,
                     modifier = modifier,
@@ -1814,7 +1729,6 @@ private fun IosViewerRoute(
 
 }
 
-/** The object identifiers the selection names, in the page's order. */
 private fun selectedObjects(
     page: ObjectPage,
     selection: Set<String>,
@@ -1823,25 +1737,6 @@ private fun selectedObjects(
 private fun Set<String>.toggle(id: String): Set<String> =
     if (id in this) this - id else this + id
 
-/**
- * The photo picker the Xcode host presents, `IOS.md` §15.1.
- *
- * The host answers once, with how many items the user picked, in the order
- * picked, and a way to load each one. A load fetches the item, from iCloud
- * when it is not on the device, and reports the fetch to `prepare`; when
- * `prepare` answers false, the user has cancelled and the host stops the
- * fetch. It then answers with the path of a protected copy in the app's
- * temporary directory and the item's own name, or with no path when there is
- * nothing to import. The copy has a random name, because §12 keeps a file
- * name from telling the filename; the name travels here instead.
- *
- * `review` deletes the originals of the items at the given indices from the
- * photo library, `DESIGN.md` §15.3 and `IOS.md` §15.4: the host asks for
- * read-write access then and not before, and Photos asks the user before it
- * deletes. It answers on the main thread with how many originals it found
- * and how many were deleted. The host keeps the items' Photos identifiers,
- * which §28 keeps out of every log, only as long as Kotlin keeps `review`.
- */
 public object IosMediaPicker {
     public var present: (
         (
@@ -1859,7 +1754,6 @@ public object IosMediaPicker {
     )? = null
 }
 
-/** Full resource capture uses the same protected-file bridge and never offers source deletion. */
 public object IosLivePhotoPicker {
     public var present: (
         (
@@ -1877,19 +1771,12 @@ public object IosLivePhotoPicker {
     )? = null
 }
 
-/** The originals an import committed, and the host's way to delete them. */
 private class PickedOriginals(val count: Int, val delete: (done: (found: Int, deleted: Int) -> Unit) -> Unit)
 
-/** Deletes a copy the photo picker made, and nothing outside the temporary directory. */
 private fun discardPickedCopy(path: String) {
     if (path.startsWith(NSTemporaryDirectory())) unlink(path)
 }
 
-/**
- * The restore route, `docs/format/BACKUP_FORMAT_V1.md` §8.
- *
- * The host holds a coordinated file descriptor until the restore finishes.
- */
 @Composable
 private fun IosRestoreRoute(controller: ChurController) {
     val formError by controller.formError.collectAsState()
@@ -1964,19 +1851,16 @@ private fun IosRestoreRoute(controller: ChurController) {
     )
 }
 
-/** The host answers each archive request on the main thread. */
 public object IosBackupPicker {
     public var present: ((IosArchivePickRequest) -> Unit)? = null
 }
 
-/** The host keeps a selected folder grant and returns one transient opaque token. */
 public object IosAlbumExportPicker {
     public var present: ((answer: (String?) -> Unit) -> Unit)? = null
     public var discard: ((token: String) -> Unit)? = null
     public var cancel: (() -> Unit)? = null
 }
 
-/** The host retains source grants only until the sequential import closes them. */
 public object IosDocumentPicker {
     public var present: ((answer: (
         count: Int,
@@ -1988,7 +1872,6 @@ public object IosDocumentPicker {
 
 private enum class IosMediaFileSource { Audio, LivePhoto, Media }
 
-/** Media from Files uses the codec pipeline and keeps its scoped source lease. */
 public object IosMediaFilesPicker {
     public var present: ((answer: (
         count: Int,
@@ -1999,7 +1882,6 @@ public object IosMediaFilesPicker {
     public var cancel: (() -> Unit)? = null
 }
 
-/** Audio files use a coordinated readable URL until the import releases the source. */
 public object IosAudioPicker {
     public var present: ((answer: (
         count: Int,
@@ -2010,7 +1892,6 @@ public object IosAudioPicker {
     public var cancel: (() -> Unit)? = null
 }
 
-/** Portable Live Photo packages use the media pipeline and keep their scoped source lease. */
 public object IosLivePhotoFilesPicker {
     public var present: ((answer: (
         count: Int,
@@ -2021,7 +1902,6 @@ public object IosLivePhotoFilesPicker {
     public var cancel: (() -> Unit)? = null
 }
 
-/** One opening of a route modal; completing or disposing it can never revive it. */
 internal class IosRouteModalVisit {
     private var active = true
 

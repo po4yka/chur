@@ -89,57 +89,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * System Back on the routes of `ChurRoutes`, in the note editor and inside the
- * vault.
- *
- * Without a handler Back is the platform's back-to-home: the activity pauses,
- * and the background lock of `MainActivity.onPause` closes the vault and drops
- * what the screen held. Each case presses Back once and checks that the
- * application stayed in front and landed where the screen's own control goes.
- * The note editor's cases also pin what leaving it writes, since that write,
- * not the press, is what keeps the draft, and that Delete asks before it
- * removes a note; they remove the notes they make.
- * The order of the vault's ladder is a pure function, pinned by
- * `VaultBackTest`; the vault cases here pin that the host delivers it, and the
- * viewer's own handlers.
- *
- * The vault cases open a vault of their own: they create it on an application
- * without one and unlock it on later runs, and they keep it from growing. A
- * device whose vault refuses this test's password skips them rather than
- * touching that vault. The screens are driven through the accessibility tree,
- * which needs no test dependency.
- *
- * The gate's forms are checked here too, since they share the harness: each
- * clears the status bar and the keyboard, `DESIGN.md` §25.5, and the keyboard's
- * own action does what the form's button does. A screen reader hears every
- * refused unlock, not only the first, §23.2. The vault's lock settings are
- * switches that show the state in force, and a tap flips it. Stopping sync
- * asks first, §26, and only the confirm forgets the server. Private playback
- * holds the audio focus, so another app's playback pauses it, and the lock
- * gives the focus up, `ANDROID.md` §17.3, with no media session published.
- * The player's own controls sit clear of the viewer's actions, `DESIGN.md`
- * §13.2, and show and hide with the viewer's chrome. A swipe away from the
- * player keeps the chrome. After the first play, a pause or the end brings
- * the controls back, and the chrome with them. A video's poster keeps the
- * controls under it off.
- * The viewer carries the lock control of `DISCREET_MODE.md` "The panic
- * gesture": a press locks and releases the player, and the panic is a screen
- * reader's custom action on the same control. A long press on a media tile
- * that does not move starts a selection, `DESIGN.md` §11.4, in the Library, in
- * an album and in Trash, and a screen reader starts one through the tile's
- * long-click action; the selection bar then reaches the bulk actions. A long
- * press that moves still drops the item into an album. A tile is named by its
- * kind and its length in words, §23.2. The viewer is drawn over the grid:
- * closing it, or a delete from it, leaves the grid where it was, a screen
- * reader and the keyboard focus cannot reach the shell under it, and Back
- * closes it before the scope under it. A photo too small for a screen preview
- * is shown from its original, at full size and upright. The activity's saved
- * state holds no object ID while the viewer shows a player, `ANDROID.md` §6.3.
- * A recovery phrase from Settings waits for the device authentication of
- * `DESIGN.md` §17.1 step 2; the cases that pass it need the screen-lock PIN as
- * the `devicePin` runner argument and are skipped without it.
- */
 @RunWith(AndroidJUnit4::class)
 class BackNavigationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -153,9 +102,6 @@ class BackNavigationTest {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         }
-        // Each case starts as a finger leaves the screen. A key press, from an
-        // earlier case or run, leaves touch mode for the whole display, and
-        // the player holds its controls while the keyboard moves the focus.
         instrumentation.setInTouchMode(true)
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, MainActivity::class.java)
@@ -168,10 +114,6 @@ class BackNavigationTest {
     fun finish() {
         activity.finish()
     }
-
-    // -----------------------------------------------------------------------
-    // Routes
-    // -----------------------------------------------------------------------
 
     @Test
     fun theNotesRootLetsBackThrough() {
@@ -206,10 +148,6 @@ class BackNavigationTest {
         assertEquals(AppRoute.PublicShell, backFrom(AppRoute.RestoreBackup))
     }
 
-    // -----------------------------------------------------------------------
-    // The gate's forms
-    // -----------------------------------------------------------------------
-
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.R)
     fun theCreationFormClearsTheBarsAndNextMovesToTheRepeat() = onGateRoute(AppRoute.CreateVault) {
@@ -233,7 +171,6 @@ class BackNavigationTest {
         assertTrue("the unlock form", await { find { it.isEditable } != null })
         assertFormEndsAbove(showKeyboardFor(find { it.isEditable }!!), "Unlock")
 
-        // An empty field disables the button, and Go must not try either.
         assertTrue(find { it.isEditable }!!.pressImeAction())
         assertFalse(
             "an empty field must not be tried",
@@ -254,27 +191,17 @@ class BackNavigationTest {
         lockQuietly()
         instrumentation.runOnMainSync { controller.goTo(AppRoute.Unlock) }
         assertTrue("the unlock form", await { find { it.isEditable } != null })
-        // §27: the controller's sentence, not a fixed one without its next step.
         val refusal = REFUSAL
         repeat(2) { attempt ->
             instrumentation.runOnMainSync { controller.unlock("not the password") }
-            // The refusal of the last attempt leaves the same locked state, so
-            // the error region goes blank while this one runs.
             assertTrue(
                 "attempt $attempt is busy",
-                // Accessibility snapshots can keep the previous refusal
-                // while the next attempt runs. Read both labels from the
-                // same current composition to verify the blank interval.
                 await { onScreen { nodes ->
                     val labels = nodes.flatMap { it.labels }
                     "Opening" in labels && refusal !in labels
                 } },
             )
             assertTrue("attempt $attempt is refused", await(60_000) { find(label(refusal)) != null })
-            // `DESIGN.md` §23.2: a polite live region speaks the refusal, and
-            // the field carries it as its error rather than a generic one.
-            // The message and the field have separate accessibility nodes;
-            // seeing the message does not mean the field update arrived yet.
             var refusalLiveRegion: Int? = null
             var fieldError: String? = null
             assertTrue("the refusal reaches the live region and the field", await {
@@ -283,8 +210,6 @@ class BackNavigationTest {
                 val error = find(root) { it.isEditable }?.error?.toString()
                 (liveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && error == refusal).also { matches ->
                     if (matches) {
-                        // Keep the properties that passed in this snapshot.
-                        // The next tree can already have retired these nodes.
                         refusalLiveRegion = liveRegion
                         fieldError = error
                     }
@@ -295,18 +220,10 @@ class BackNavigationTest {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // The note editor
-    // -----------------------------------------------------------------------
-
     @Test
     fun backClosesTheNoteEditorAndKeepsTheDraft() = inNewNote {
         assertTrue("the editor holds Back", backIsHandled())
 
-        // The text lands and Back is pressed in one main-thread message, so no
-        // frame composes the text before the editor leaves. Its autosave never
-        // starts, and only the save on leaving can write the draft, however
-        // slow the device.
         pressBack { replaceBodyText(NOTE_TEXT) }
 
         assertEquals(AppRoute.PublicShell, controller.route.value)
@@ -353,8 +270,6 @@ class BackNavigationTest {
 
     @Test
     fun openingANoteTheUserEmptiedKeepsIt() = inNotes {
-        // A note the user emptied: stored with text, then written blank. It is
-        // pinned and the newest, so its row heads the list.
         val emptied = Note(id = "back-test-${System.nanoTime()}", title = "", body = NOTE_TEXT, updatedMs = 0L, pinned = true)
         instrumentation.runOnMainSync { controller.putNote(emptied) }
         assertTrue("the note is stored", await { madeNotes().any { it.body == NOTE_TEXT } })
@@ -368,10 +283,6 @@ class BackNavigationTest {
 
         assertFalse("leaving must not remove it", await(1_000) { madeNotes().isEmpty() })
     }
-
-    // -----------------------------------------------------------------------
-    // The vault
-    // -----------------------------------------------------------------------
 
     @Test
     fun theLibraryRootLetsBackThrough() = inTestVault {
@@ -388,14 +299,12 @@ class BackNavigationTest {
     @Test
     fun backClosesAnAlbumAndThenItsTab() = inTestVault {
         tap(label("Albums"))
-        // The tab loads the albums; the album is created on the first run only.
         if (!await(3_000) { find(label(ALBUM)) != null }) {
             instrumentation.runOnMainSync { controller.createAlbum(ALBUM) }
         }
         tap(label(ALBUM))
         val album = controller.albums.value.first { it.name == ALBUM }
         val currentAlbumTag = "album-breadcrumb-current-${album.id}"
-        // An empty album's Android accessibility tree can omit the Back node.
         val opened = await { onScreen { nodes -> nodes.any {
             it.config.getOrNull(SemanticsProperties.TestTag) == currentAlbumTag &&
                 it.config.getOrNull(SemanticsProperties.StateDescription) == "Current album" &&
@@ -437,8 +346,6 @@ class BackNavigationTest {
                     it.config.getOrNull(SemanticsProperties.StateDescription) == "Current album" &&
                     it.config.getOrNull(SemanticsProperties.Selected) == true
             } }
-            // Compose maps Selected to checked for a non-tab. Its merge node owns
-            // stateDescription, while the full label lives on a synthetic child.
             return semanticCurrent && find { node ->
                 node.stateDescription?.toString() == "Current album" && node.isCheckable && node.isChecked &&
                     find(node, label(name)) != null
@@ -487,14 +394,12 @@ class BackNavigationTest {
 
     @Test
     fun backClosesTheInfoOverlayAndThenTheViewer() = inTestVault {
-        // The photo is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_IMAGE } }) importPhoto()
         var tile: AccessibilityNodeInfo? = null
         assertTrue("a media tile", await { findTile()?.also { tile = it } != null })
         tap { it == tile }
         assertTrue("the viewer opens", await { find(label("Info")) != null })
         tap(label("Info"))
-        // The overlay is drawn, and Back closes it, once the detail has loaded.
         assertTrue(
             "the overlay opens",
             await { find(::isCaptureLine) != null },
@@ -511,8 +416,6 @@ class BackNavigationTest {
 
     @Test
     fun theViewerLeavesTheGridWhereItWas() = inTestVault {
-        // A grid long enough to scroll; the photos go again at the end, so
-        // the tiles other cases look for stay on the first screen.
         val imported = mutableListOf<ByteArray>()
         try {
             repeat(SCROLLING_LIBRARY) { index ->
@@ -528,18 +431,12 @@ class BackNavigationTest {
             val tile = photoTile()
             tap { it == tile }
             assertTrue("the viewer opens", await { find(label("Info")) != null })
-            // `PLAINTEXT_LIFECYCLE.md` §4: the grid under the viewer is out of
-            // a screen reader's reach, and its semantics are cleared, not only
-            // left out as covered.
-            // The viewer's pager is a collection too, of one row: its pages.
             assertTrue("no grid behind the viewer", await { findAll { it.collectionInfo.let { info -> info != null && info.rowCount != 1 } }.isEmpty() })
             assertTrue("no grid semantics behind the viewer", onGrids { it.isEmpty() })
             pressBack()
             assertTrue("the viewer closes", await { find(label("Info")) == null })
             assertEquals("the grid shows the same rows", place, onGrids { it.single().scroll }, 0f)
 
-            // The delete reloads the page once, and the grid never empties on
-            // the way, which would also drop its place.
             val emptied = AtomicBoolean(false)
             val watch = CoroutineScope(Dispatchers.Main).launch {
                 controller.page.collect { if (it.objects.isEmpty()) emptied.set(true) }
@@ -556,8 +453,6 @@ class BackNavigationTest {
             assertFalse("the grid never empties", emptied.get())
             assertTrue("the grid stays down", onGrids { it.single().scroll } > 0f)
 
-            // The shell's Back is live under the viewer; the viewer's answers
-            // first.
             tap(label("Browse"))
             tap(label("Trash"))
             val trashed = photoTile()
@@ -577,8 +472,6 @@ class BackNavigationTest {
 
     @Test
     fun aSwipeInTheViewerMovesToTheAdjacentItem() = inTestVault {
-        // `DESIGN.md` §13.1. The newest photos lead the library, so these
-        // three are the first items of the scope.
         val names = (1..3).map { "swipe-test-$it.jpg" }
         val imported = names.mapIndexed { index, name ->
             val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
@@ -611,7 +504,6 @@ class BackNavigationTest {
 
     @Test
     fun aZoomedPhotoPansUnderOneFingerAndDoesNotSwipe() = inTestVault {
-        // `DESIGN.md` §13.1: zoom and pan follow platform expectations.
         val names = (1..3).map { "zoom-test-$it.jpg" }
         val imported = names.mapIndexed { index, name ->
             val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
@@ -627,7 +519,6 @@ class BackNavigationTest {
                 node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK && it.label?.toString() == "Hide controls" }
             }
             val (left, right, y) = Triple(media.left + media.width() / 6, media.right - media.width() / 6, media.centerY())
-            // A swipe the pager took has landed by then.
             val landed = { Thread.sleep(1_000) }
 
             doubleTap(media.centerX(), media.centerY())
@@ -669,10 +560,6 @@ class BackNavigationTest {
         )
         tap { it == result }
         assertTrue("the viewer opens", await { find(label("Info")) != null })
-        // `DESIGN.md` §23.3: the field under the viewer lets the focus go, so
-        // the keyboard closes, the viewer stays edge to edge, and typing does
-        // not reach the field. A hardware keyboard moves the focus to the
-        // viewer, not back under it, where it would be out of sight.
         assertTrue(
             "the keyboard closes",
             await { !onWindow { insets, _ -> insets.isVisible(WindowInsetsCompat.Type.ime()) } },
@@ -699,15 +586,10 @@ class BackNavigationTest {
         pressBack()
 
         assertNotNull("Back must not leave the phrase", controller.recoveryPhrase.value)
-        // Nor the step that asks for words of it back.
         tap(label("Show words"))
         tap(label("I have written them down"))
         pressBack()
         assertNotNull("Back must not leave the check", controller.recoveryPhrase.value)
-        // The slot commits only when the phrase is confirmed, and a lock
-        // discards it. A descriptor holds at most 16 slots, so the test vault
-        // must not keep one per run; a failure above leaves through the same
-        // lock in `inTestVault`.
         lockQuietly()
         assertTrue("the lock leaves the vault", await { controller.route.value != AppRoute.Vault })
         instrumentation.runOnMainSync {
@@ -718,11 +600,6 @@ class BackNavigationTest {
         assertEquals(before, runBlocking { controller.vault.slots() }.map { it.id }.toSet())
     }
 
-    /**
-     * `RECOVERY.md` §2.3 in the steps of `DESIGN.md` §17.1: the words appear
-     * only on request, under the version marker and in order, and the slot
-     * commits only once three of them are typed back.
-     */
     @Test
     fun theRecoveryPhraseShowsOnRequestAndCommitsOnceThreeWordsAreTypedBack() = inTestVault {
         val pin = devicePin()
@@ -754,7 +631,6 @@ class BackNavigationTest {
             nodes.first { "Continue" in it.labels }.config.getOrNull(SemanticsProperties.Disabled) == null
         }
 
-        // A wrong word names its position and never the word.
         type(asked[0], "zzzz")
         type(asked[1], words[asked[1]])
         type(asked[2], words[asked[2]])
@@ -763,9 +639,6 @@ class BackNavigationTest {
         assertFalse("Continue waits for all three", canContinue())
         assertEquals("nothing commits yet", before, runBlocking { controller.vault.slots() }.map { it.id }.toSet())
 
-        // §2.2: the first four letters decide, whatever the case.
-        // A three-letter word must stay complete: adding a fourth letter
-        // changes its significant prefix rather than an ignored ending.
         val expected = words[asked[0]]
         type(asked[0], expected.uppercase() + if (expected.length >= 4) "x" else "")
         awaitFrames()
@@ -775,18 +648,9 @@ class BackNavigationTest {
         assertTrue("the user is told", await(60_000) { controller.notice.value?.text == "Recovery phrase saved." })
         val added = runBlocking { controller.vault.slots() }.filter { it.id !in before }
         assertEquals(listOf("Recovery"), added.map { it.familyName })
-        // A descriptor holds at most 16 slots, so the test vault keeps none of these.
         runBlocking { added.forEach { controller.vault.removeSlot(it.slotId) } }
     }
 
-    /**
-     * `RECOVERY.md` §8 from Settings: once a phrase exists the row offers to
-     * replace it and asks first, Cancel stages nothing, and the confirmed
-     * phrase is the only one left: the old phrase no longer opens the vault.
-     * Each phrase waits for the device authentication of `DESIGN.md` §17.1
-     * step 2, which follows the explanation of step 1, and a cancelled prompt
-     * shows and stages nothing.
-     */
     @Test
     fun replacingTheRecoveryPhraseAsksFirstAndRetiresTheOldOne() = inTestVault {
         val pin = devicePin()
@@ -850,22 +714,13 @@ class BackNavigationTest {
             instrumentation.runOnMainSync { controller.recover(new) }
             assertTrue("the new phrase opens the vault", await(60_000) { isOpen() })
         } finally {
-            // A descriptor holds at most 16 slots, so the test vault keeps no
-            // phrase of this run. The password slot stays, so the removal is
-            // allowed.
             if (isOpen()) runCatching { runBlocking { recovery().forEach { controller.vault.removeSlot(it.slotId) } } }
         }
     }
 
-    /**
-     * `DESIGN.md` §17.1 step 2 under `Biometrics only`: the screen lock does
-     * not pass, so a device with no strong biometric enrolled is told to set
-     * one up and shows no phrase. The switch is restored after.
-     */
     @Test
     fun biometricsOnlyKeepsTheScreenLockFromSettingUpARecoveryPhrase() = inTestVault {
         assumeFalse("a device with a strong biometric enrolled", ownerFactorEnrolled(activity, DeviceSlotPolicy.STRICT))
-        // With a device slot the switch would re-enroll it behind a biometric.
         assumeTrue("a test vault with a device slot", runBlocking { controller.vault.slots() }.none { it.slotType == 2 })
         val before = controller.deviceSlotStrict.value
         try {
@@ -895,22 +750,16 @@ class BackNavigationTest {
         val outcome = "Imported into vault."
         instrumentation.runOnMainSync { controller.reportImport(outcome) }
 
-        // `DESIGN.md` §23.2: a screen reader hears the outcome. Material's
-        // snackbar host makes its container a polite live region.
         assertTrue(
             "the outcome is in a polite live region",
             await { find { it.liveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && find(it, label(outcome)) != null } != null },
         )
-        // §26: a routine confirmation times out, and a tab change does not
-        // bring it back.
         assertTrue("the snackbar times out", await(20_000) { find(label(outcome)) == null })
         tap(label("Albums"))
         pressBack()
         assertFalse("the outcome does not come back", await(2_000) { find(label(outcome)) != null })
         assertEquals(null, controller.notice.value)
 
-        // "Set up a second vault" opens a clean creation form. It used to
-        // show the vault's last outcome there, in error red.
         instrumentation.runOnMainSync {
             controller.report(outcome)
             controller.createSecondIdentity()
@@ -948,9 +797,6 @@ class BackNavigationTest {
         assertFalse("the list keeps the session choice", concealed())
         tap(label("Search"))
         assertTrue("Search shares the same choice", await { find(label("Hide thumbnails")) != null && !concealed() })
-        // Search refreshes the query while this tab changes. Read and invoke
-        // its current action together; a cached accessibility node can have
-        // a retired virtual ID even when its label is still returned.
         assertTrue("the Library tab receives the action", await {
             onScreen { nodes ->
                 nodes.firstOrNull { "Library" in it.labels && SemanticsActions.OnClick in it.config }
@@ -958,8 +804,6 @@ class BackNavigationTest {
             }
         })
         awaitFrames()
-        // The destination reloads its query. Use its current semantics on
-        // the UI thread, rather than an accessibility node detached by that reload.
         assertTrue("the grid choice receives the action", await {
             onScreen { nodes ->
                 nodes.firstOrNull { "Grid" in it.labels }
@@ -1010,7 +854,6 @@ class BackNavigationTest {
             instrumentation.runOnMainSync { assertTrue(controller.requestLauncherAction(LauncherAction.IMPORT)) }
             tap(label("Media files"))
             assertTrue("the system file picker must open", await { systemPromptShown() })
-            // DocumentsUI can start in Recents or the most recently used folder.
             if (find(label(name)) == null) {
                 tap(label("Show roots"))
                 tap(label("Downloads"))
@@ -1034,7 +877,6 @@ class BackNavigationTest {
     @Test
     @SdkSuppress(minSdkVersion = 37)
     fun leavingDuringLocalNetworkPermissionLocksTheVault() = inTestVault {
-        // A fresh installation shows the first-run guide over the vault navigation.
         instrumentation.runOnMainSync { controller.guide.stop() }
         assertEquals(PackageManager.PERMISSION_DENIED, activity.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK))
         tap(label("Settings"))
@@ -1058,7 +900,6 @@ class BackNavigationTest {
     @Test
     fun theLockSettingsAreSwitchesThatShowTheirState() = inTestVault {
         tap(label("Settings"))
-        // `KEY_SLOTS.md` §1: the row shows the device-slot policy in force.
         assertEquals(controller.deviceSlotStrict.value, switchRow("Biometrics only").isChecked)
 
         val before = controller.appLockEnabled.value
@@ -1073,7 +914,6 @@ class BackNavigationTest {
                 await { controller.appLockEnabled.value == before && switchRow("Lock whole app").isChecked == before },
             )
         } finally {
-            // Whole-app lock left on would gate the Notes cases that follow.
             if (controller.appLockEnabled.value != before) {
                 instrumentation.runOnMainSync { controller.toggleAppLock() }
                 await { controller.appLockEnabled.value == before }
@@ -1087,10 +927,8 @@ class BackNavigationTest {
         val chosen = AutoLock.AFTER_30_SECONDS
         try {
             tap(label("Settings"))
-            // `DESIGN.md` §14.4: the row states the choice in force.
             assertNotNull("the row shows ${before.label}", find(autoLockRow(), label(before.label)))
             tap(label("Auto-lock"))
-            // A reader hears each choice as a radio button and its state.
             AutoLock.entries.forEach { choice ->
                 assertEquals("${choice.label} is checked", choice == before, radio(choice.label).isChecked)
             }
@@ -1099,7 +937,6 @@ class BackNavigationTest {
             val appliedAt = SystemClock.elapsedRealtime()
             assertTrue("the row shows it", await { find(autoLockRow(), label(chosen.label)) != null })
 
-            // Nothing on Settings reads the vault, so it is idle from here.
             assertTrue(
                 "the vault locks after about 30 idle seconds",
                 await(45_000) { controller.vaultState.value !is VaultState.Unlocked },
@@ -1107,8 +944,6 @@ class BackNavigationTest {
             val waited = SystemClock.elapsedRealtime() - appliedAt
             assertTrue("not before the limit: $waited ms", waited >= 29_000)
         } finally {
-            // Other cases need the default back, and it changes only in an
-            // open vault.
             if (controller.autoLock.value != before) {
                 if (controller.vaultState.value !is VaultState.Unlocked) {
                     instrumentation.runOnMainSync {
@@ -1125,7 +960,6 @@ class BackNavigationTest {
 
     @Test
     fun privatePlaybackYieldsTheAudioFocusAndTheLockGivesItUp() = inTestVault {
-        // The recording is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_AUDIO } }) importRecording()
         tap(::isRecording)
         tap(label("Play"))
@@ -1135,7 +969,6 @@ class BackNavigationTest {
             "package=${activity.packageName}" in shell("dumpsys media_session"),
         )
 
-        // Another app that starts to play asks for the whole focus.
         val audio = activity.getSystemService(AudioManager::class.java)
         val other = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener {}.build()
         assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, audio.requestAudioFocus(other))
@@ -1153,15 +986,12 @@ class BackNavigationTest {
 
     @Test
     fun theViewerOffersThePanicToAScreenReader() = inTestVault {
-        // The photo is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_IMAGE } }) importPhoto()
         var tile: AccessibilityNodeInfo? = null
         assertTrue("a media tile", await { findTile()?.also { tile = it } != null })
         tap { it == tile }
         assertTrue("the viewer opens", await { find(label("Info")) != null })
 
-        // `DISCREET_MODE.md` "The panic gesture": the control is in the
-        // viewer's own chrome, where a press can reach it, §25.5.
         val statusBar = onWindow { insets, _ -> insets.getInsets(WindowInsetsCompat.Type.statusBars()).top }
         assertTrue("the lock sits below the status bar", boundsOf(label("Lock now")).top >= statusBar)
         val control = generateSequence(find(label("Lock now"))) { it.parent }.first { it.isClickable }
@@ -1178,7 +1008,6 @@ class BackNavigationTest {
 
     @Test
     fun aTapOnThePhotoHidesTheChromeAndTheSystemBars() = inTestVault {
-        // The photo is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_IMAGE } }) importPhoto()
         val tile = photoTile()
         tap { it == tile }
@@ -1187,21 +1016,16 @@ class BackNavigationTest {
             node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK && it.label?.toString() == action }
         } }
         val media = boundsOf(showsControls("Hide controls"))
-        // The status bar stands for both: `isVisible` of `systemBars()` also
-        // asks for a caption bar, which a phone window never has.
         val barsShown = { onWindow { insets, _ -> insets.isVisible(WindowInsetsCompat.Type.statusBars()) } }
 
-        // A drag is not a tap.
         shell("input swipe ${media.centerX()} ${media.centerY()} ${media.centerX()} ${media.centerY() + media.height() / 4} 300")
         assertFalse("a drag keeps the chrome", await(1_000) { find(label("Back")) == null })
 
-        // `DESIGN.md` §13.1: a finger on the photo, as a user taps.
         shell("input tap ${media.centerX()} ${media.centerY()}")
 
         assertTrue("the chrome goes", await { find(label("Back")) == null && find(label("Info")) == null })
         assertTrue("the system bars go with it", await { !barsShown() })
 
-        // A screen reader brings it back through the media's own action.
         val hidden = find(showsControls("Show controls"))
         assertNotNull("the media offers to show the controls", hidden)
         assertTrue(checkNotNull(hidden).performAction(AccessibilityNodeInfo.ACTION_CLICK))
@@ -1209,7 +1033,6 @@ class BackNavigationTest {
         assertTrue("the chrome comes back", await { find(label("Back")) != null })
         assertTrue("with the system bars", await { barsShown() })
 
-        // §13.4: the chrome stays while the sheet it opened is up.
         tap(label("Info"))
         assertTrue(
             "the overlay opens",
@@ -1225,11 +1048,6 @@ class BackNavigationTest {
         assertTrue("the system bars stay", barsShown())
     }
 
-    /**
-     * A provider that publishes no taken time, as a document provider does,
-     * leaves the importer to read the photo's EXIF, and the time it records
-     * is kept rather than substituted, `CATALOG_SCHEMA_V1.md` §8.1.
-     */
     @Test
     fun anImportKeepsTheCaptureTimeThePhotoRecords() = inTestVault {
         val source = File(instrumentation.targetContext.cacheDir, "exif-source.jpg")
@@ -1250,20 +1068,14 @@ class BackNavigationTest {
 
     @Test
     fun thePlayerControlsSitClearOfTheActionsAndGoWithTheChrome() = inTestVault {
-        // The recording is imported on the first run only. It plays in the
-        // same player view as a video, with the same controls.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_AUDIO } }) importRecording()
         tap(::isRecording)
-        // The controls move until the chrome rows have their size, so they
-        // are measured and tapped once two looks agree.
         var progress = Rect()
         assertTrue("the controls settle", await {
             val now = boundsOf(playerControl("exo_progress"))
             (now == progress).also { progress = now }
         })
 
-        // `DESIGN.md` §13.2: the time and the settings are not under the
-        // viewer's actions, and one item has no previous or next.
         val settings = boundsOf(playerControl("exo_settings"))
         for (action in listOf("Favourite", "Export", "Move to Trash")) {
             val bounds = boundsOf(label(action))
@@ -1273,8 +1085,6 @@ class BackNavigationTest {
         assertNull("no previous item", find(playerControl("exo_prev")))
         assertNull("no next item", find(playerControl("exo_next")))
 
-        // §13.1: a tap on the player reaches the player, and the chrome goes
-        // with its controls.
         val media = boundsOf { node ->
             node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK && it.label?.toString() == "Hide controls" }
         }
@@ -1282,8 +1092,6 @@ class BackNavigationTest {
         assertTrue("the controls go", await { find(playerControl("exo_progress")) == null })
         assertTrue("and the chrome with them", await { find(label("Back")) == null })
 
-        // UIAutomation can retain the old action after the chrome changes.
-        // Invoke Show controls from the current semantics, as a screen reader does.
         assertTrue("the hidden player's controls can be shown", await {
             onScreen { nodes ->
                 nodes.firstOrNull {
@@ -1299,9 +1107,6 @@ class BackNavigationTest {
 
     @Test
     fun theChromeHidesWithThePlayerControlsAfterPlaybackWithNoTouch() = inTestVault {
-        // `DESIGN.md` §13.4: the chrome hides after a time of playback with no
-        // touch, and not while it is pinned. The recording plays in the same
-        // player view as a video, with the same controls.
         val imported = listOf(importRecording("inactivity-test.wav", seconds = 120))
         try {
             tap(label("Audio, 2 minutes"))
@@ -1312,9 +1117,6 @@ class BackNavigationTest {
             assertTrue("playback hides the controls", await { find(playerControl("exo_progress")) == null })
             assertTrue("and the chrome with them", await { find(label("Back")) == null })
 
-            // A touch on a chrome control that leaves the chrome as it is,
-            // as Favourite does, is activity, and the time starts again. The
-            // touch comes 3 s into the 5 s, and the controls stay 3 s more.
             shell("input tap ${media.centerX()} ${media.top + media.height() / 4}")
             assertTrue("a tap brings the chrome back", await { find(label("Favourite")) != null })
             Thread.sleep(3_000)
@@ -1324,9 +1126,6 @@ class BackNavigationTest {
             assertTrue("then the controls go", await { find(playerControl("exo_progress")) == null })
             assertTrue("and the chrome with them", await { find(label("Back")) == null })
 
-            // The Info sheet pins the chrome, and the player holds its
-            // controls with it. Without the hold, each timeout would hide
-            // them and the pinned chrome would show them again.
             shell("input tap ${media.centerX()} ${media.top + media.height() / 4}")
             assertTrue("a tap brings the chrome back", await { find(label("Info")) != null })
             assertTrue("the controls time out", (controlsTimeoutMs() ?: 0) > 0)
@@ -1334,8 +1133,6 @@ class BackNavigationTest {
             assertEquals("the pinned chrome holds the controls", 0, controlsTimeoutMs())
             assertFalse("the controls stay", await(7_000) { find(playerControl("exo_progress")) == null || find(label("Back")) == null })
 
-            // The accessibility snapshot can keep the old label for seconds,
-            // so the sheet closes through the semantics, as in [nameInInfo].
             onScreen { nodes -> nodes.first { "Hide info" in it.labels }.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() }
             awaitFrames()
             assertTrue("without the sheet the controls go", await { find(playerControl("exo_progress")) == null })
@@ -1350,10 +1147,6 @@ class BackNavigationTest {
 
     @Test
     fun aScreenReaderOrAKeyboardHoldsThePlayerControls() = inTestVault {
-        // `DESIGN.md` §13.4 and §23.3: the controls, and the chrome with them,
-        // do not hide by themselves while a screen reader explores the screen
-        // or the keyboard moves the focus. The test's own accessibility
-        // service asks for touch exploration, as TalkBack does.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_AUDIO } }) importRecording()
         tap(::isRecording)
         assertTrue("the controls time out", await { (controlsTimeoutMs() ?: 0) > 0 })
@@ -1372,7 +1165,6 @@ class BackNavigationTest {
         }
         assertTrue("without it they time out again", await { (controlsTimeoutMs() ?: 0) > 0 })
 
-        // A key that moves the focus leaves touch mode, and a touch ends it.
         shell("input keyevent KEYCODE_TAB")
         assertTrue("the keyboard holds them", await { controlsTimeoutMs() == 0 })
         val media = boundsOf { node ->
@@ -1406,10 +1198,6 @@ class BackNavigationTest {
 
     @Test
     fun aPauseOrTheEndBringsBackThePlayerControlsAndTheChrome() = inTestVault {
-        // `DESIGN.md` §13.2 and §13.4: the controls and the chrome hide after a
-        // time of playback with no touch. A pause that the user did not make,
-        // or the end of playback, then shows the controls again, and the
-        // chrome with them, so Back and the state of playback are in view.
         val imported = listOf(importRecording("resume-test.wav", seconds = 20))
         try {
             tap(label("Audio, 20 seconds"))
@@ -1417,8 +1205,6 @@ class BackNavigationTest {
             assertTrue("playback hides the controls", await { find(playerControl("exo_progress")) == null })
             assertTrue("and the chrome with them", await { find(label("Back")) == null })
 
-            // Another app that starts to play takes the whole focus, and the
-            // vault's playback pauses.
             val audio = activity.getSystemService(AudioManager::class.java)
             val other = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener {}.build()
             assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, audio.requestAudioFocus(other))
@@ -1443,12 +1229,6 @@ class BackNavigationTest {
 
     @Test
     fun aSwipeOffOrOntoThePlayerLeavesTheChromeAsItIs() = inTestVault {
-        // `DESIGN.md` §13.1: a swipe is not a tap. The player's view hides
-        // its controls when its page leaves, and that must not hide the
-        // chrome of the page the swipe lands on. A paused player shows its
-        // controls by itself, and that must not show a chrome the user hid.
-        // The newest items lead the scope, so the recording is the first
-        // item and the photo the second.
         val names = listOf("swipe-from-player.jpg", "swipe-from-player.wav")
         val photo = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF304050.toInt()) }
         val imported = listOf(
@@ -1465,7 +1245,6 @@ class BackNavigationTest {
             val (left, right, y) = Triple(media.left + media.width() / 6, media.right - media.width() / 6, media.centerY())
 
             shell("input swipe $right $y $left $y 250")
-            // The released view hides its controls well inside this wait.
             assertFalse("the chrome stays", await(3_000) { onScreen { nodes -> nodes.none { "Back" in it.labels } } })
             assertEquals("the swipe lands on the photo", names[0], nameInInfo(names, previous = names[1]))
 
@@ -1475,8 +1254,6 @@ class BackNavigationTest {
             assertFalse("the chrome stays hidden", await(3_000) {
                 onScreen { nodes -> nodes.any { "Back" in it.labels } } || find(playerControl("exo_progress")) != null
             })
-            // A swipe replaces the page's semantics. UIAutomation can still
-            // hold the previous tree; invoke the current labelled action.
             assertTrue("the hidden player's controls can be shown", await {
                 onScreen { nodes ->
                     nodes.firstOrNull {
@@ -1496,10 +1273,6 @@ class BackNavigationTest {
 
     @Test
     fun aPhotoWithNoScreenPreviewIsShownFromItsOriginalUpright() = inTestVault {
-        // `MEDIA_PIPELINE.md` §8: 1600 by 1200 as stored is inside the 2048 px
-        // edge, so the photo has no screen preview and the viewer decodes the
-        // original. Its EXIF orientation 6 turns it to 1200 by 1600, which §11
-        // leaves to that decoder.
         val jpeg = java.io.ByteArrayOutputStream().also {
             Bitmap.createBitmap(1_600, 1_200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }.toByteArray()
@@ -1522,14 +1295,11 @@ class BackNavigationTest {
 
     @Test
     fun theLockInTheViewerStopsPlayback() = inTestVault {
-        // The recording is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_AUDIO } }) importRecording()
         tap(::isRecording)
         tap(label("Play"))
         assertTrue("playback takes the media focus", await { focusEntries().isNotEmpty() })
 
-        // Playback can hide the controls while the audio focus check runs.
-        // Restore them through the current UI action, then press the current Lock.
         assertTrue("the Lock action is delivered", await {
             onScreen { nodes ->
                 val lock = nodes.firstOrNull { "Lock now" in it.labels }
@@ -1553,15 +1323,10 @@ class BackNavigationTest {
 
     @Test
     fun theViewerPutsNoObjectIdInTheSavedState() = inTestVault {
-        // The recording is imported on the first run only.
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_AUDIO } }) importRecording()
         tap(::isRecording)
-        // The player's view saves its own state, as any view does.
         assertTrue("the viewer shows the player", await { find(label("Play")) != null })
 
-        // What the activity writes when it stops, for example when Export
-        // opens the system's file picker over the viewer. A Bundle that was
-        // never parcelled prints every value it holds.
         val saved = Bundle()
         instrumentation.runOnMainSync { instrumentation.callActivityOnSaveInstanceState(activity, saved) }
         val written = saved.toString()
@@ -1572,8 +1337,6 @@ class BackNavigationTest {
     @Test
     fun aLongPressThatStaysPutSelectsAndATapAddsToTheSelection() = inTestVault {
         withMedia()
-        // A finger that does not move: the release reaches the tile's click
-        // alone, and that click must select rather than open.
         longPress(photoTile())
         assertTrue("the long press starts a selection", await { find(label("1 selected")) != null })
         assertNull("and does not open the viewer", find(label("Info")))
@@ -1583,8 +1346,6 @@ class BackNavigationTest {
         pressBack()
 
         assertTrue("Back ends the selection", await { find(label("Clear selection")) == null })
-        // A finger that drifts under the touch slop: the drag takes the move
-        // and cancels the click, and the end of the drag selects.
         longPress(photoTile(), drift = 6)
         assertTrue("a small drift still selects", await { find(label("1 selected")) != null })
         assertNull("and does not open the viewer", find(label("Info")))
@@ -1596,9 +1357,6 @@ class BackNavigationTest {
         longPress(photoTile())
         assertTrue("the long press starts a selection", await { find(label("1 selected")) != null })
 
-        // `DISCREET_MODE.md` "The panic gesture": the selection bar replaces
-        // the top bar, so it draws the lock control itself, and the panic
-        // needs no "Clear selection" first.
         val control = generateSequence(find(label("Lock now"))) { it.parent }.first { it.isClickable }
         val panic = control.actionList.firstOrNull {
             it.label?.toString() == "Lock immediately" && it.id != AccessibilityNodeInfo.ACTION_LONG_CLICK
@@ -1615,12 +1373,8 @@ class BackNavigationTest {
     fun aScreenReaderSelectsWithTheLongClickActionOfATile() = inTestVault {
         withMedia()
         val tile = photoTile()
-        // Compose reports `selected` outside a tab as a checked state, which
-        // a screen reader speaks as selected or not selected, §23.5.
         assertFalse("nothing is selected yet", tile.isChecked)
         assertEquals("Select", tile.longClickLabel())
-        // §23.2: a tile is named by its kind and its length in words, and
-        // its length is not read a second time as a time of day.
         assertEquals("Audio, 1 minute", find(::isRecording)?.contentDescription?.toString())
         assertNull("the length is read once", find { it.text?.matches(Regex("\\d+:\\d{2}")) == true })
 
@@ -1642,7 +1396,6 @@ class BackNavigationTest {
             controller.page.value.objects.first { it.mediaKind == kind }.objectId
         }
         tap(label("Albums"))
-        // The tab loads the albums; the album is created on the first run only.
         if (!await(3_000) { find(label(ALBUM)) != null }) {
             instrumentation.runOnMainSync { controller.createAlbum(ALBUM) }
         }
@@ -1655,8 +1408,6 @@ class BackNavigationTest {
         assertTrue("the media land in the album", placed.await(30, TimeUnit.SECONDS))
         val count = albumMembers()
         tap(label(ALBUM))
-        // The album keeps a manual order, where a long press that moves
-        // reorders and one that stays put selects.
         longPress(photoTile())
         assertTrue("the long press starts a selection", await { find(label("1 selected")) != null })
         tap(::isRecording)
@@ -1678,8 +1429,6 @@ class BackNavigationTest {
             instrumentation.runOnMainSync { controller.createAlbum(ALBUM) }
         }
         assertTrue("the album", await { controller.albums.value.any { it.name == ALBUM } })
-        // Batch removal requires each membership to exist. Other cases can
-        // leave this album without photos, so establish that precondition.
         val placed = CountDownLatch(1)
         instrumentation.runOnMainSync {
             val album = controller.albums.value.first { it.name == ALBUM }
@@ -1687,7 +1436,6 @@ class BackNavigationTest {
         }
         assertTrue("the photos enter the album", placed.await(30, TimeUnit.SECONDS))
         val populatedCount = albumMembers()
-        // The photos start outside the album, so the drop is what adds one.
         val cleared = CountDownLatch(1)
         instrumentation.runOnMainSync {
             val album = controller.albums.value.first { it.name == ALBUM }
@@ -1696,7 +1444,6 @@ class BackNavigationTest {
         assertTrue("the photos leave the album", cleared.await(30, TimeUnit.SECONDS))
         assertEquals("the album no longer contains the photos", populatedCount - photos.size, albumMembers())
         val count = albumMembers()
-        // Back leaves the Albums tab for the Library.
         pressBack()
         val tile = Rect().also { photoTile().getBoundsInScreen(it) }
         val tray: (AccessibilityNodeInfo) -> Boolean = { it.text?.endsWith("Choose album…") == true }
@@ -1707,8 +1454,6 @@ class BackNavigationTest {
         try {
             Thread.sleep(800)
             assertNull("a long press that has not moved shows no album tray", find(tray))
-            // Small steps, as a finger moves: the first stays under the touch
-            // slop, so the drag takes it before the grid can scroll.
             repeat(4) {
                 y += 10
                 shell("input motionevent MOVE $x $y")
@@ -1722,7 +1467,6 @@ class BackNavigationTest {
             shell("input motionevent UP $x $y")
             down = false
             assertTrue("the drop adds the photo", await { albumMembers() == count + 1 })
-            // §26: the outcome is a count, and never the album's private name.
             assertTrue("the drop is confirmed", await { find(label("Added 1 item to the album.")) != null })
         } finally {
             if (down) shell("input motionevent UP $x $y")
@@ -1737,7 +1481,6 @@ class BackNavigationTest {
         assertTrue("the long press starts a selection", await { find(label("1 selected")) != null })
         tap(label("More"))
         tap(label("Move to Trash"))
-        // The confirmation names the same action.
         tap(label("Move to Trash"))
         var trashed = emptySet<String>()
         assertTrue(
@@ -1748,8 +1491,6 @@ class BackNavigationTest {
             tap(label("Browse"))
             tap(label("Trash"))
             assertTrue("Trash shows it", await { controller.page.value.objects.any { it.id in trashed } })
-            // Trash has no album tray and no order, and a long press selects
-            // there too.
             longPress(photoTile())
             assertTrue("a long press selects in Trash", await { find(label("1 selected")) != null })
 
@@ -1758,7 +1499,6 @@ class BackNavigationTest {
 
             assertTrue("the item leaves Trash", await { controller.page.value.objects.none { it.id in trashed } })
         } finally {
-            // A failure above must not leave the test's media in Trash.
             val restored = CountDownLatch(1)
             instrumentation.runOnMainSync { controller.restoreTrash { restored.countDown() } }
             restored.await(30, TimeUnit.SECONDS)
@@ -1772,12 +1512,9 @@ class BackNavigationTest {
         val tile = photoTile()
         tap { it == tile }
         tap(label("Move to Trash"))
-        // §27: the single item is still confirmed first.
         assertTrue("the confirmation", await { find(label("Chur keeps this item for 30 days so you can restore it.")) != null })
         tap(label("Move to Trash"))
         try {
-            // §26: the outcome is counted, and a mis-tap is taken back here
-            // rather than from Trash.
             assertTrue("the move is confirmed", await { find(label("Moved 1 item to Trash.")) != null })
             assertTrue("the item left All media", controller.page.value.objects.size == before.size - 1)
             tap(label("Undo"))
@@ -1820,7 +1557,6 @@ class BackNavigationTest {
         assertTrue("Trash shows it", await { controller.page.value.objects.isNotEmpty() })
         tap(label("Browse"))
         tap(label("Empty trash"))
-        // §27: what goes and what stays.
         assertTrue(
             "the confirmation",
             await { find(label("This removes Chur's local keys and encrypted objects for everything in Trash. " +
@@ -1832,18 +1568,11 @@ class BackNavigationTest {
         assertTrue("Trash is empty", await { controller.page.value.objects.isEmpty() })
     }
 
-    // -----------------------------------------------------------------------
-    // Helpers
-    // -----------------------------------------------------------------------
-
-    /** Imports a photo and a recording on the first run only. */
     private fun withMedia() {
         if (!await(3_000) { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_IMAGE } }) importPhoto()
         if (controller.page.value.objects.none { it.mediaKind == MEDIA_CLASS_AUDIO }) importRecording()
     }
 
-    // These generated test-vault sources are small. The UI page is cleared
-    // during async loads, so retention checks read the native catalog instead.
     private fun nativeHealthyContents(): Map<String, ByteArray> = runBlocking {
         val contents = linkedMapOf<String, ByteArray>()
         var cursor: ByteArray? = null
@@ -1873,18 +1602,8 @@ class BackNavigationTest {
         return checkNotNull(tile)
     }
 
-    /** The label of the recording's tile: its kind and its length, `DESIGN.md` §23.2. */
     private fun isRecording(node: AccessibilityNodeInfo): Boolean = node.contentDescription?.startsWith("Audio, ") == true
 
-    /**
-     * The filename, one of [names], that the viewer's Info overlay shows once
-     * it names an item other than [previous]. The overlay is the item's own,
-     * so a swipe that lands closes it, and it is opened again until it names
-     * the item the swipe landed on. It is closed again before this returns.
-     *
-     * The semantics are read where they are current: the accessibility
-     * snapshot can keep a label a swipe changed for seconds.
-     */
     private fun nameInInfo(names: List<String>, previous: String? = null): String {
         val click = { nodes: List<SemanticsNode>, label: String ->
             nodes.firstOrNull { label in it.labels }?.config?.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
@@ -1905,7 +1624,6 @@ class BackNavigationTest {
         return checkNotNull(name)
     }
 
-    /** The merged semantics nodes on screen, read on the main thread. */
     private fun <T> onScreen(read: (List<SemanticsNode>) -> T): T {
         var value: Result<T>? = null
         instrumentation.runOnMainSync {
@@ -1925,7 +1643,6 @@ class BackNavigationTest {
 
     private fun albumMembers(): Long = controller.albums.value.first { it.name == ALBUM }.memberCount
 
-    /** Failure-only evidence distinguishes route state from the active Android accessibility window. */
     private fun albumNavigationDiagnostic(albumId: ByteArray): String {
         val album = controller.albums.value.firstOrNull { it.albumId.contentEquals(albumId) }
         val compose = onScreen { nodes ->
@@ -1968,11 +1685,6 @@ class BackNavigationTest {
             "activityState=${activity.lifecycle.currentState}"
     }
 
-    /**
-     * Holds a finger on [node] past the long-press timeout and lifts it, as
-     * `adb shell input swipe x y x y 800` does. The finger moves [drift]
-     * pixels on the way, which stays under the touch slop.
-     */
     private fun longPress(node: AccessibilityNodeInfo, drift: Int = 0) {
         val bounds = Rect().also { node.getBoundsInScreen(it) }
         val x = bounds.centerX()
@@ -1981,7 +1693,6 @@ class BackNavigationTest {
         awaitFrames()
     }
 
-    /** Two taps on the focused decor, without an input-transaction wait between taps. */
     private fun doubleTap(x: Int, y: Int) {
         assertEquals("the gesture must target Chur", activity.packageName,
             instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString())
@@ -2019,7 +1730,6 @@ class BackNavigationTest {
         awaitFrames()
     }
 
-    /** Two fingers above and below [x], [y] that spread from [from] to [to] pixels off it. */
     private fun pinch(x: Int, y: Int, from: Int, to: Int) {
         val fingers = { gap: Int -> listOf(x to y - gap, x to y + gap) }
         val down = SystemClock.uptimeMillis()
@@ -2057,7 +1767,6 @@ class BackNavigationTest {
             .bufferedReader()
             .use { it.readText() }
 
-    /** This application's entries in the audio focus stack of `dumpsys audio`. */
     private fun focusEntries(): List<String> =
         shell("dumpsys audio").lineSequence()
             .dropWhile { !it.startsWith("Audio Focus stack entries") }
@@ -2065,13 +1774,8 @@ class BackNavigationTest {
             .filter { "pack: ${activity.packageName}" in it }
             .toList()
 
-    /**
-     * The settings row named [title], scrolled into view: a switch, which a
-     * screen reader announces with its name and its state, `DESIGN.md` §23.5.
-     */
     private fun switchRow(title: String): AccessibilityNodeInfo {
         var row: AccessibilityNodeInfo? = null
-        // A partially visible title can precede the switch's role in the tree.
         assertTrue("$title must be on screen", scrollUntil(match = { node ->
             if (!label(title)(node)) false else {
                 row = generateSequence(node) { it.parent }.firstOrNull { it.isCheckable }
@@ -2081,8 +1785,6 @@ class BackNavigationTest {
             }
         }))
         assertTrue("$title must have a checkable row", row?.isCheckable == true)
-        // Compose gives a row with children its role on a child of its own,
-        // as a role description, and the reader speaks it with the row.
         assertNotNull(
             "$title must be a switch",
             find(row) { AccessibilityNodeInfoCompat.wrap(it).roleDescription?.toString() == "Switch" },
@@ -2090,7 +1792,6 @@ class BackNavigationTest {
         return checkNotNull(row)
     }
 
-    /** The Auto-lock row of Settings, scrolled into view. */
     private fun autoLockRow(): AccessibilityNodeInfo {
         var row: AccessibilityNodeInfo? = null
         assertTrue("Auto-lock must be on screen", scrollUntil(label("Auto-lock")))
@@ -2104,7 +1805,6 @@ class BackNavigationTest {
         return checkNotNull(row)
     }
 
-    /** The dialog choice named [text]: a radio button, which a reader announces with its state. */
     private fun radio(text: String): AccessibilityNodeInfo {
         var row: AccessibilityNodeInfo? = null
         assertTrue(
@@ -2115,20 +1815,16 @@ class BackNavigationTest {
         return checkNotNull(row)
     }
 
-    /** Shows [route], presses Back once, and returns where the press landed. */
     private fun backFrom(route: AppRoute): AppRoute {
         instrumentation.runOnMainSync { controller.goTo(route) }
         pressBack()
         return controller.route.value
     }
 
-    /** Presses Back, after [first] in the same main-thread message. */
     private fun pressBack(first: () -> Unit = {}) {
         awaitFrames()
         instrumentation.runOnMainSync {
             first()
-            // Without a handler the press below would go home. This fails at
-            // once rather than through the pause that follows.
             assertTrue("the screen must register a Back handler", activity.onBackPressedDispatcher.hasEnabledCallbacks())
             activity.onBackPressedDispatcher.onBackPressed()
         }
@@ -2147,7 +1843,6 @@ class BackNavigationTest {
         return handled
     }
 
-    /** One frame recomposes the new state, the next runs the effects that register its handlers. */
     private fun awaitFrames() {
         repeat(2) {
             val frame = CountDownLatch(1)
@@ -2168,22 +1863,14 @@ class BackNavigationTest {
         return condition()
     }
 
-    /**
-     * The screen-lock PIN of the device, which a run passes as the `devicePin`
-     * runner argument. A recovery phrase from Settings asks for the device
-     * authentication of `DESIGN.md` §17.1 step 2 first, and this test cannot
-     * know the PIN, so a run without it skips the case.
-     */
     private fun devicePin(): String {
         val pin = InstrumentationRegistry.getArguments().getString("devicePin")
         assumeTrue("pass the screen-lock PIN as the devicePin runner argument", pin != null)
         return checkNotNull(pin)
     }
 
-    /** A credential field or the complete PIN pad identifies authentication, not any foreign dialog. */
     private fun ownerPromptShown(): Boolean = ownerPromptRoot() != null
 
-    /** Permission dialogs need no credential control. */
     private fun systemPromptShown(): Boolean =
         instrumentation.uiAutomation.rootInActiveWindow?.packageName?.let { it != activity.packageName } == true
 
@@ -2204,8 +1891,6 @@ class BackNavigationTest {
         fun keyboardShown(): Boolean = instrumentation.uiAutomation.windows.any {
             it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
         }
-        // The EditText credential UI has a separate IME Back layer. The
-        // native PIN pad has none, so its first Back cancels authentication.
         if (keyboardShown()) {
             shell("input keyevent KEYCODE_BACK")
             assertTrue("Back hides the credential keyboard", await { !keyboardShown() })
@@ -2214,18 +1899,11 @@ class BackNavigationTest {
         assertTrue("Back cancels the prompt", await { !ownerPromptShown() })
     }
 
-    /**
-     * Waits for the device authentication prompt to finish its entrance.
-     *
-     * A PIN entered while the dialog still animates in is verified and then
-     * never answered, so both PIN input and Back wait for the animation to end.
-     */
     private fun awaitOwnerPromptReady() {
         assertTrue("the device asks who it is", await { ownerPromptShown() })
         SystemClock.sleep(1_000)
     }
 
-    /** Uses the actual credential field/IME on older SDKs, or the system's own PIN pad. */
     private fun passOwnerCheck(pin: String) {
         awaitOwnerPromptReady()
         val root = checkNotNull(ownerPromptRoot())
@@ -2249,18 +1927,6 @@ class BackNavigationTest {
         assertTrue("the vault must lock", controller.vaultState.value !is VaultState.Unlocked)
     }
 
-    /**
-     * Locks without asserting, so a cleanup cannot hide the failure it follows.
-     *
-     * The lock also discards a recovery slot or a creation whose phrase is
-     * still on screen, so nothing the test did not confirm is committed.
-     *
-     * It waits for the route the lock ends on, not only for the vault state.
-     * The repository locks off the main thread, and the controller moves to
-     * the public shell after it, on the main thread. A route a case set in
-     * between, the unlock form of its next step, was replaced by the shell,
-     * and the case timed out waiting for the form.
-     */
     private fun lockQuietly() {
         if (controller.vaultState.value !is VaultState.Unlocked && controller.recoveryPhrase.value == null) return
         instrumentation.runOnMainSync { controller.lock() }
@@ -2273,7 +1939,6 @@ class BackNavigationTest {
     private fun isOpen(): Boolean =
         controller.route.value == AppRoute.Vault && controller.vaultState.value is VaultState.Unlocked
 
-    /** Runs [body] on the Library root of this test's vault, and locks it after. */
     private fun inTestVault(body: () -> Unit) {
         val opening = controller.vaultState.value
         instrumentation.runOnMainSync {
@@ -2292,8 +1957,6 @@ class BackNavigationTest {
         }
         await(60_000) { isOpen() || controller.formError.value != null }
         if (!isOpen()) {
-            // Only a vault this test did not create refuses its password. Any
-            // other way of not opening is a failure, not a reason to skip.
             assumeTrue("a vault this test did not create", opening is VaultState.Locked && controller.formError.value != null)
             fail("the test vault did not open: ${controller.formError.value}")
         }
@@ -2305,7 +1968,6 @@ class BackNavigationTest {
         }
     }
 
-    /** The notes that were not in the store when the running case began. */
     private var notesBefore: Set<String> = emptySet()
 
     private fun madeNotes() = controller.notesState.value.filter { it.id !in notesBefore }
@@ -2316,14 +1978,11 @@ class BackNavigationTest {
         tap(label("Trash"))
     }
 
-    /** Runs [body] in the editor of a new note, and removes every note it made. */
     private fun inNewNote(body: () -> Unit) = inNotes {
-        // The empty list offers "Create note"; a list with notes, its button.
         tap { label("Create note")(it) || label("New note")(it) }
         body()
     }
 
-    /** Runs [body] on the Notes root, and removes every note it made. */
     private fun inNotes(body: () -> Unit) {
         lockIfOpen()
         instrumentation.runOnMainSync { controller.goTo(AppRoute.PublicShell) }
@@ -2332,10 +1991,6 @@ class BackNavigationTest {
         try {
             body()
         } finally {
-            // The editor writes its draft as it leaves, so a case that failed
-            // with it open leaves through Delete and its confirmation, which
-            // write nothing, before the rest is removed. Nothing here asserts,
-            // so a cleanup cannot hide the failure it follows.
             fun click(node: AccessibilityNodeInfo) {
                 generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -2352,10 +2007,8 @@ class BackNavigationTest {
         }
     }
 
-    /** Replaces the text of the editor's body, as typing it does. */
     private fun typeNote(text: String) {
         var field: AccessibilityNodeInfo? = null
-        // The title comes first and the body last.
         assertTrue("the note field", await { findAll { it.isEditable }.lastOrNull()?.also { field = it } != null })
         setText(field, text)
     }
@@ -2368,7 +2021,6 @@ class BackNavigationTest {
         awaitFrames()
     }
 
-    /** Runs [body] on the gate form of [route], locked, and returns to Notes after. */
     private fun onGateRoute(route: AppRoute, body: () -> Unit) {
         lockIfOpen()
         instrumentation.runOnMainSync { controller.goTo(route) }
@@ -2380,7 +2032,6 @@ class BackNavigationTest {
         }
     }
 
-    /** Reads the window's insets and height on the main thread. */
     private fun <T> onWindow(read: (insets: WindowInsetsCompat, height: Int) -> T): T {
         var value: Result<T>? = null
         instrumentation.runOnMainSync {
@@ -2390,12 +2041,10 @@ class BackNavigationTest {
         return checkNotNull(value).getOrThrow()
     }
 
-    /** The keyboard's action key, as the platform delivers it to accessibility services. */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun AccessibilityNodeInfo.pressImeAction(): Boolean =
         performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
 
-    /** Taps [field], as a user does, and returns the top of the keyboard it shows. */
     private fun showKeyboardFor(field: AccessibilityNodeInfo): Int {
         assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         assertTrue(
@@ -2405,13 +2054,8 @@ class BackNavigationTest {
         return onWindow { insets, height -> height - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom }
     }
 
-    /**
-     * `DESIGN.md` §25.5 on a gate form: the area it scrolls in ends at the
-     * keyboard, and [action], brought on screen, ends above it.
-     */
     private fun assertFormEndsAbove(keyboardTop: Int, action: String) {
         assertTrue("the form must end above the keyboard", await { scrollAreaBottom() <= keyboardTop })
-        // Reveal the full current control once, then observe the actual scroll result.
         var target: Pair<Int, Float>? = null
         onScreen { nodes ->
             val node = nodes.firstOrNull { action in it.labels }
@@ -2448,7 +2092,6 @@ class BackNavigationTest {
                     scroll.boundsInWindow.bottom <= keyboardTop
             }
         })
-        // Read a fresh accessibility node only after the scroll has reached its target.
         assertTrue("$action must be above the keyboard", await {
             val node = find(label(action))
             val bounds = node?.let { current -> Rect().also { current.getBoundsInScreen(it) } }
@@ -2458,7 +2101,6 @@ class BackNavigationTest {
         })
     }
 
-    /** The lowest edge of a vertically scrolling area on screen, in window pixels. */
     private fun scrollAreaBottom(): Float {
         var bottom = Float.MAX_VALUE
         instrumentation.runOnMainSync {
@@ -2476,13 +2118,7 @@ class BackNavigationTest {
         return Rect().also { checkNotNull(node).getBoundsInScreen(it) }
     }
 
-    /**
-     * Replaces the text of the editor's body through its semantics, on the
-     * main thread. Unlike the accessibility action of [typeNote], which runs in
-     * a message of its own, this lets a case press Back before a frame runs.
-     */
     private fun replaceBodyText(text: String) {
-        // The title comes first and the body last.
         val body = activity.window.decorView.composeRoots()
             .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
             .last { SemanticsActions.SetText in it.config }
@@ -2495,12 +2131,6 @@ class BackNavigationTest {
             ((this as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { group.getChildAt(it).composeRoots() } }
                 ?: emptyList())
 
-    /**
-     * How long the player view keeps its controls with no touch during
-     * playback, in milliseconds, 0 while it holds them, or `null` before the
-     * view is there. The test does not link Media3, so it finds the view and
-     * its getter by name.
-     */
     private fun controlsTimeoutMs(): Int? {
         fun View.player(): View? = takeIf { it.javaClass.name == "androidx.media3.ui.PlayerView" }
             ?: (this as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { group.getChildAt(it).player() } }
@@ -2511,18 +2141,12 @@ class BackNavigationTest {
         return timeout
     }
 
-    /** Imports one generated photograph through the production importer. */
     private fun importPhoto() {
         val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366CC.toInt()) }
         importFile("back-test.jpg") { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         assertTrue("the page shows it", await { controller.page.value.objects.any { it.mediaKind == MEDIA_CLASS_IMAGE } })
     }
 
-    /**
-     * Imports a generated recording of silence through the production
-     * importer: a 16-bit mono WAV, long enough to still play when a check
-     * that needs it paused looks. Returns its object ID.
-     */
     private fun importRecording(name: String = "focus-test.wav", seconds: Int = 60): ByteArray {
         val samples = 8_000 * seconds
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -2539,13 +2163,6 @@ class BackNavigationTest {
         return id
     }
 
-    /**
-     * Imports a video that no player can read through the production
-     * importer: its bytes are zeros, so no frame ever replaces its poster. The
-     * platform cannot probe such a file or take a frame from it, so a test
-     * codec gives the importer the size, the length and a poster of one
-     * colour. Returns its object ID.
-     */
     private fun importUnplayableVideo(name: String): ByteArray {
         val codec = object : MediaCodec {
             override fun probe(media: PickedMedia) = ProbedMedia(MediaBounds.CLASS_VIDEO, 320, 240, 2_000, "video/mp4")
@@ -2561,18 +2178,12 @@ class BackNavigationTest {
         return importFile(name, codec) { it.write(ByteArray(16_384)) }
     }
 
-    /** Runs [call] on the main thread and waits for its success callback. */
     private fun settle(call: (done: () -> Unit) -> Unit) {
         val done = CountDownLatch(1)
         instrumentation.runOnMainSync { call { done.countDown() } }
         done.await(60, TimeUnit.SECONDS)
     }
 
-    /**
-     * Reads the semantics nodes of the media grid on the main thread: one while
-     * it shows. The merged tree is the one a screen reader is given, and it
-     * leaves out what `clearAndSetSemantics` replaced.
-     */
     private fun <T> onGrids(read: (List<SemanticsNode>) -> T): T {
         var value: Result<T>? = null
         instrumentation.runOnMainSync {
@@ -2587,7 +2198,6 @@ class BackNavigationTest {
 
     private val SemanticsNode.scroll: Float get() = config[SemanticsProperties.VerticalScrollAxisRange].value()
 
-    /** The focused nodes in the merged tree, which leaves out what `clearAndSetSemantics` replaced. */
     private fun focusedNodes(): Int {
         var count = 0
         instrumentation.runOnMainSync {
@@ -2600,9 +2210,6 @@ class BackNavigationTest {
 
     private fun importFile(name: String, codec: MediaCodec? = null, write: (java.io.OutputStream) -> Unit): ByteArray {
         val context = instrumentation.targetContext
-        // The application's own provider serves this directory, so the file
-        // arrives as a content URI with a name, a size and a type, as a picked
-        // one does.
         val file = File(context.cacheDir, "export-scratch/$name")
         file.parentFile?.mkdirs()
         file.outputStream().use(write)
@@ -2614,22 +2221,15 @@ class BackNavigationTest {
         return (outcome as MediaImporter.Outcome.Imported).objectId
     }
 
-    /** The Info line that says when the item was captured, or that no date was recorded. */
     private fun isCaptureLine(node: AccessibilityNodeInfo): Boolean =
         node.text?.toString()?.let { it.startsWith("Captured ") || it == "No capture date recorded" } == true
 
     private fun label(text: String): (AccessibilityNodeInfo) -> Boolean =
         { it.text?.toString() == text || it.contentDescription?.toString() == text }
 
-    /** A view of Media3's player controls, by its resource name. */
     private fun playerControl(id: String): (AccessibilityNodeInfo) -> Boolean =
         { it.viewIdResourceName?.endsWith(":id/$id") == true }
 
-    /**
-     * A photo tile: the clickable node of the media grid's collection whose
-     * label, `DESIGN.md` §23.2, starts with its kind. Compose puts a control's
-     * label on a child, so the search climbs from the label to the tile.
-     */
     private fun findTile(): AccessibilityNodeInfo? =
         findAll { it.collectionInfo != null }.firstNotNullOfOrNull { grid ->
             var node = find(grid) { it.contentDescription?.startsWith("Photo") == true }
@@ -2640,15 +2240,6 @@ class BackNavigationTest {
     private fun find(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
         find(instrumentation.uiAutomation.rootInActiveWindow, match)
 
-    /**
-     * Scrolls the list on screen forward a page at a time until [match] finds
-     * a node.
-     *
-     * A page scroll animates, and the accessibility tree shows the new page
-     * only after the list settles. A search that scrolls again at once can
-     * skip the page that holds the node, as the Settings list's Sync section
-     * was skipped, so each page gets time to reach the tree first.
-     */
     private fun scrollUntil(
         match: (AccessibilityNodeInfo) -> Boolean,
         direction: Int = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
@@ -2677,12 +2268,8 @@ class BackNavigationTest {
         return found
     }
 
-    /** Clicks the first node [match] finds, through its nearest clickable ancestor. */
     private fun tap(match: (AccessibilityNodeInfo) -> Boolean) {
         assertTrue("nothing to tap", await { find(match) != null })
-        // Scrolling and recomposition can replace a node between the read
-        // and the action. Retry only a refused action, with a fresh tree;
-        // a delivered click must never be sent twice.
         assertTrue("the tap must land", await {
             val node = find(match)
             val target = node?.let { generateSequence(it) { parent -> parent.parent }.firstOrNull { it.isClickable } }
@@ -2697,10 +2284,8 @@ class BackNavigationTest {
         const val SCROLLING_LIBRARY = 40
         const val NOTE_TEXT = "BackNavigationTest note"
 
-        /** What the unlock form says for every refused credential, `DESIGN.md` §27. */
         const val REFUSAL = "Unable to unlock. Try again or use recovery."
 
-        /** An EXIF segment that holds only orientation 6, a quarter turn clockwise. */
         val EXIF_ORIENTATION_6: ByteArray = "ffe100224578696600004d4d002a00000008000101120003000000010006000000000000"
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }

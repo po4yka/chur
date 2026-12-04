@@ -25,14 +25,11 @@ import dev.po4yka.chur.app.ExcludeWindowFromCapture
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 
-/** Bound only around private routes: a public dialog never advertises a private action. */
 val LocalPrivatePanic = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** Only explicitly selected flows opt into a platform-owned presentation. */
 enum class PrivateModalPresentation { Dialog, Sheet, Popover }
 enum class PrivateModalAnchor { Automatic, Info, Export }
 
-/** Eligibility is supplied by the route that owns the form's actual operation. */
 val LocalPrivateModalGuard = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 internal interface PrivateModalPresenter {
@@ -52,14 +49,12 @@ internal interface PrivateModalPresenter {
 internal val LocalPrivateModalPresenter = staticCompositionLocalOf<PrivateModalPresenter?> { null }
 internal val LocalPrivateModalActionDispatcher = staticCompositionLocalOf<((() -> Unit) -> Unit)?> { null }
 
-/** Close UIKit before actions that may immediately present a Photos/Files picker. */
 @Composable
 fun privateModalAction(action: () -> Unit): () -> Unit {
     val dispatch = LocalPrivateModalActionDispatcher.current
     return if (dispatch == null) action else ({ dispatch(action) })
 }
 
-/** A modal owns its window's input; the covered screen's lock cannot receive it. */
 @Composable
 fun PrivateAlertDialog(
     onDismissRequest: () -> Unit,
@@ -84,8 +79,6 @@ fun PrivateAlertDialog(
         dismissButton = dismissButton,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-                // The dialog is its own window, outside the activity decor view
-                // that the privacy cover excludes.
                 ExcludeWindowFromCapture()
                 panic?.let { hide ->
                     TextButton(onClick = hide, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
@@ -97,7 +90,6 @@ fun PrivateAlertDialog(
     )
 }
 
-/** Private menus keep their exit outside the list's scroll container. */
 @Composable
 fun PrivateDropdownMenu(
     expanded: Boolean,
@@ -115,10 +107,6 @@ fun PrivateDropdownMenu(
     val maxHeight = with(density) {
         (windowHeight - safeInsets.getTop(density) - safeInsets.getBottom(density)).toDp()
     }.minus(112.dp).coerceAtLeast(48.dp)
-    // Material3 reserves 48 dp above and below the popup, plus 8 dp of content
-    // padding at each end. Bound its single child to that available height so
-    // only the inner list scrolls; anchoring, focus, keyboard and insets remain
-    // owned by DropdownMenu.
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
         Column(Modifier.width(IntrinsicSize.Max).heightIn(max = maxHeight)) {
             ExcludeWindowFromCapture()

@@ -15,13 +15,6 @@ import java.security.SecureRandom
 import dev.po4yka.chur.app.LauncherAction
 import java.util.concurrent.Executors
 
-/**
- * Fixed, public capabilities only. Never publish session state or private content.
- *
- * The one extra is the per-install [LauncherToken]. MainActivity is exported, so
- * any app can send it an action; only the launcher that holds the shortcut has the
- * token, and an action without it is an ordinary launch.
- */
 internal fun launcherShortcutIntent(context: Context, action: LauncherAction): Intent =
     Intent(context, MainActivity::class.java).apply {
         this.action = action.externalAction
@@ -29,17 +22,11 @@ internal fun launcherShortcutIntent(context: Context, action: LauncherAction): I
         putExtra(EXTRA_LAUNCHER_TOKEN, LauncherToken.get(context))
     }
 
-/** The launcher action of [intent], or null when the action or the launcher token is wrong. */
 internal fun externalLauncherAction(context: Context, intent: Intent): LauncherAction? =
     LauncherAction.fromExternalAction(intent.action)?.takeIf { LauncherToken.matches(context, intent) }
 
 internal const val EXTRA_LAUNCHER_TOKEN = "dev.po4yka.chur.extra.LAUNCHER_TOKEN"
 
-/**
- * A random value that only Chur and the launcher know. It names no vault, session or
- * identity, and it stays in noBackupFilesDir, so a restored install makes a new one
- * and republishes its shortcuts.
- */
 internal object LauncherToken {
     @Volatile private var cached: String? = null
 
@@ -47,10 +34,6 @@ internal object LauncherToken {
         cached ?: load(context.applicationContext).also { cached = it }
     }
 
-    /**
-     * True only when [intent] carries this install's token. A token that cannot be
-     * read or stored matches nothing: the shortcut then opens the app with no command.
-     */
     fun matches(context: Context, intent: Intent): Boolean {
         val supplied = try { intent.getStringExtra(EXTRA_LAUNCHER_TOKEN) } catch (_: RuntimeException) { null }
             ?: return false
@@ -58,7 +41,6 @@ internal object LauncherToken {
         return MessageDigest.isEqual(supplied.toByteArray(), expected.toByteArray())
     }
 
-    /** Drops the cached value, so the next use reads storage again. Tests only. */
     @androidx.annotation.VisibleForTesting
     internal fun forget() = synchronized(this) { cached = null }
 
@@ -107,13 +89,10 @@ internal fun launcherShortcutInfos(context: Context): List<ShortcutInfo> =
             .build()
     }
 
-/** Consume external commands into process state; recreation retains no payload or action to replay. */
 internal fun sanitizedLauncherIntent(context: Context): Intent =
     Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
 
 internal object LauncherShortcuts {
-    // These platform calls may block for seconds. Serialize refreshes across all
-    // activity instances and locale broadcasts, without holding a window alive.
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "Chur-launcher-shortcuts").apply { isDaemon = true }
     }
@@ -125,12 +104,8 @@ internal object LauncherShortcuts {
             try {
                 publish(application)
             } catch (_: IOException) {
-                // The launcher token could not be read or stored; publish nothing
-                // rather than shortcuts that no launch would accept.
                 Log.w("ChurShortcuts", "App actions could not be refreshed.")
             } catch (_: RuntimeException) {
-                // The OS may refuse updates while the device user is locked.
-                // Retry on the next foreground/locale refresh, never by polling.
                 Log.w("ChurShortcuts", "App actions could not be refreshed.")
             } finally {
                 finished()
@@ -152,7 +127,6 @@ internal object LauncherShortcuts {
         val obsolete = manager.pinnedShortcuts.filter { it.id !in all.map { item -> item.id } }.map { it.id }
         if (obsolete.isNotEmpty()) manager.disableShortcuts(obsolete)
         manager.enableShortcuts(all.map { it.id })
-        // Also update mutable pinned copies omitted from a small launcher's menu.
         val pinnedIds = manager.pinnedShortcuts.map { it.id }.toSet()
         val pinnedOnly = all.filter { it.id in pinnedIds && it.id !in visible.map { item -> item.id } }
         if (pinnedOnly.isNotEmpty() && !manager.updateShortcuts(pinnedOnly)) {
@@ -163,7 +137,6 @@ internal object LauncherShortcuts {
     }
 }
 
-/** Refresh even when no activity is alive; labels stay generic in every locale. */
 class LauncherLocaleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_LOCALE_CHANGED && intent.action != Intent.ACTION_APPLICATION_LOCALE_CHANGED) return

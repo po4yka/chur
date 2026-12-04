@@ -21,7 +21,6 @@ import dev.po4yka.chur.app.theme.LocalChurMotion
 
 internal val LocalGuide = staticCompositionLocalOf<GuideCoordinator?> { null }
 
-/** The target owns its border. No full-screen touch interception or coordinate hit testing. */
 internal fun Modifier.guideTarget(id: String, enabled: Boolean = true, variant: GuideLessonVariant? = null): Modifier = composed {
     val guide = LocalGuide.current
     val owner = remember(guide, id) { Any() }
@@ -47,7 +46,6 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
     val preferenceError by controller.publicShellError.collectAsState()
     val current = session
     val density = LocalDensity.current.density
-    // A public route can only show public lessons or the explicit first-launch introduction.
     val publicRoute = route == AppRoute.PublicShell || route == AppRoute.PublicSettings
     val introductory = current?.step in listOf(GuideStep.CHOOSE, GuideStep.PRIVACY)
     val show = !obscured && current != null && (current.publicOnly && publicRoute || !current.publicOnly &&

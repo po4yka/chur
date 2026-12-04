@@ -121,6 +121,15 @@ An ADR uses the document-status vocabulary defined once in [`../README.md`](../R
 | [0070](0070-public-utilities-and-configured-entry.md) | Public utilities and configured entry | Accepted |
 | [0072](0072-judge-retention-by-a-trusted-time-mark.md) | Judge trash and note retention by a trusted-time mark | Accepted |
 | [0073](0073-internal-post-quantum-profile.md) | Use a mandatory post-quantum profile for the internal prototype | Experimental |
+| [0074](0074-code-carries-no-comments.md) | Code carries no comments | Accepted |
+| [0075](0075-rust-catalog-and-core-decisions.md) | Rust catalog and core decisions moved from code comments | Accepted |
+| [0076](0076-rust-ffi-and-jni-decisions.md) | Rust FFI and JNI decisions moved from code comments | Accepted |
+| [0077](0077-rust-format-crypto-media-sync-decisions.md) | Rust format, crypto, media, sync, and CLI decisions moved from code comments | Accepted |
+| [0078](0078-shared-app-decisions.md) | Shared app decisions moved from code comments | Accepted |
+| [0079](0079-shared-libraries-decisions.md) | Shared library decisions moved from code comments | Accepted |
+| [0080](0080-android-app-decisions.md) | Android app decisions moved from code comments | Accepted |
+| [0081](0081-ios-app-decisions.md) | iOS app decisions moved from code comments | Accepted |
+| [0082](0082-build-ci-and-tooling-decisions.md) | Build, CI, and tooling decisions moved from code comments | Accepted |
 
 Rows are ordered by ADR number. Number 0015 was not used; no ADR carries it and none will.
 

@@ -57,8 +57,6 @@ final class IncomingShareSystemTests: XCTestCase {
             return nil
         }
 
-        // The sheet loads app extensions asynchronously. Both the app tile and More
-        // can be cells in a horizontal list in the sender or the sharing service.
         let initial = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             visible(NSCompoundPredicate(orPredicateWithSubpredicates: [app, more, tile])) != nil
         }, object: nil)

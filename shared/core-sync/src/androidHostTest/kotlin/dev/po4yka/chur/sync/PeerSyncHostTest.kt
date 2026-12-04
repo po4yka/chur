@@ -9,7 +9,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
-/** Real encrypted vaults, JNI, and direct TCP; no service, mock transport, or account. */
 class PeerSyncHostTest {
     @Test
     fun paired_devices_transfer_originals_and_album_edits_in_both_directions_and_reconnect() = runBlocking {
@@ -29,7 +28,6 @@ class PeerSyncHostTest {
             val preview = left.inspectDevicePairing(request.request)
             assertFailsWith<ChurFailure> { left.approveDevicePairing(request.request, "wrong fingerprint") }
             right.acceptPairingApproval(left.approveDevicePairing(request.request, preview.fingerprint))
-            // Reopen the actual encrypted catalog before any connection; no approval-file replay.
             right.endSession()
             ChurVault.closeSession(target.session)
             target.session = ChurVault.unlockWithPassword(target.runtime, PASSWORD.encodeToByteArray())
@@ -48,12 +46,9 @@ class PeerSyncHostTest {
             connect(left, right)
             assertContentEquals(secondBytes, export(source.session, directory, second))
             assertEquals("From second device", ChurVault.albums(source.session).single().name)
-            // A new transport and fresh handshake do not duplicate existing objects.
             connect(left, right)
             assertEquals(2, ChurVault.query(source.session, ObjectQuery()).objects.size)
             assertEquals(2, ChurVault.query(target.session, ObjectQuery()).objects.size)
-            // The sender authenticates both sources before issuing its invitation. Move only
-            // the test containers offline until the next visit, like an unavailable local store.
             val absent = (1..2).associate { index ->
                 val bytes = ByteArray(1200 + index) { index.toByte() }
                 import(source.session, directory, bytes).hex() to bytes
@@ -160,8 +155,6 @@ class PeerSyncHostTest {
             }
             val writer = enroll(author)
             val reader = enroll(offline)
-            // The writer knows the relay's key, but has not seen the offline device enroll.
-            // The relay's next operation genuinely observes that device's signed first operation.
             val relayAlbum = ChurVault.createAlbum(relay.session, "After enrollment")
             val album = ChurVault.createAlbum(author.session, "Before revocation")
             exchange(writer, "accept the author’s history on the relay")
@@ -218,7 +211,6 @@ class PeerSyncHostTest {
         override suspend fun peerCall(input: ByteArray): ByteArray {
             val output = ChurVault.peerCall(session, input)
             if (input[0] == 16.toByte()) {
-                // Command, issuer, preceding sequence, timestamp, and page byte length.
                 val records = java.nio.ByteBuffer.wrap(input).apply { position(1 + 16 + 8 + 8 + 4) }
                 val staged = java.nio.ByteBuffer.wrap(output).short.toInt()
                 repeat(staged) {

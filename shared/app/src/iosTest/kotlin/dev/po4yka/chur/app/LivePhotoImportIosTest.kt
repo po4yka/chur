@@ -16,7 +16,6 @@ import platform.Foundation.*
 import platform.posix.*
 import kotlin.test.*
 
-/** Real iOS ImageIO/AVPlayer, SQLCipher, encryption, restart and resource export. */
 class LivePhotoImportIosTest {
     @Test
     fun full_bundle_survives_restart_and_plays_its_encrypted_movie_with_audio(): Unit = runBlocking {

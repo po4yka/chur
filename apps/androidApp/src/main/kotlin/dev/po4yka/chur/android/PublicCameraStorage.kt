@@ -19,7 +19,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class PublicCameraEntry(val id: String, val label: String)
 
-/** One public capture transaction. Its paths never refer to vault storage. */
 internal class PublicCameraStorage(private val context: Context) : AutoCloseable {
     private val directory = ownedDirectory(context.cacheDir, "public-camera")
     private val album = ownedDirectory(context.filesDir, "public/camera")
@@ -31,7 +30,6 @@ internal class PublicCameraStorage(private val context: Context) : AutoCloseable
     val discardedPreviousCapture: Boolean
 
     init {
-        // A new route owns no previous capture. This also removes process-death leftovers.
         validateDirectory(directory)
         validateDirectory(album)
         discardedPreviousCapture = directory.listFiles().orEmpty().isNotEmpty()
@@ -56,7 +54,6 @@ internal class PublicCameraStorage(private val context: Context) : AutoCloseable
         }
     }
 
-    /** Decode only bounded JPEG input and write a normalized, metadata-free public image. */
     @Synchronized
     fun finishCapture(success: Boolean): Bitmap? {
         revoke()
@@ -113,7 +110,6 @@ internal class PublicCameraStorage(private val context: Context) : AutoCloseable
         }
     }
 
-    /** Commit to the local public album only after the explicit Save action. */
     @Synchronized
     fun save(): Boolean {
         if (!active.get()) return false
@@ -195,7 +191,6 @@ internal class PublicCameraStorage(private val context: Context) : AutoCloseable
     override fun close() {
         active.set(false)
         synchronized(this) {
-            // A replaced path is no longer ours to clean. Revoke the grant in all cases.
             revoke()
             runCatching { discardFiles() }
         }
@@ -233,7 +228,6 @@ internal class PublicCameraStorage(private val context: Context) : AutoCloseable
 
         private fun ownedDirectory(base: File, relative: String): File {
             val owned = File(base.canonicalFile, relative).absoluteFile
-            // Check before mkdir/list/delete, including a link in an existing parent.
             check(owned.canonicalFile == owned) { "Public camera storage is not available." }
             check(owned.isDirectory || owned.mkdirs()) { "Public camera storage is not available." }
             validateDirectory(owned)

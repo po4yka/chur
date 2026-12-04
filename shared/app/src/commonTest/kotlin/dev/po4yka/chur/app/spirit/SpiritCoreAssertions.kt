@@ -8,8 +8,6 @@ fun runSpiritCoreChecks() {
     val initial = SpiritInteraction().bounds(500f, 700f, 144f)
     val pressed = initial.down(40f, 40f)
     verify(pressed.move(43f, 43f, 8f).up().render.clip == "tap_react", "sub-slop tap")
-    // Both events use the same committed offset; uncommitted model changes must not
-    // enter coordinate conversion. Compose uses LayoutCoordinates.localToRoot.
     val committedX = initial.x
     val eventOne = pressed.move(60f + committedX, 40f, 8f)
     val eventTwo = eventOne.move(70f + committedX, 40f, 8f)
@@ -70,7 +68,6 @@ fun runSpiritCoreChecks() {
     val nextMoving = moving.move(120f, 120f, 8f)
     verify(nextMoving.render.motionSerial == moving.render.motionSerial + 1, "constant-speed input retains motion heartbeat")
     verify(nextMoving.move(120f, 120f, 8f).render.motionSerial == nextMoving.render.motionSerial, "stationary event does not refresh motion")
-    // Identical physical velocity at 30/60/120 Hz and 1x/3x density.
     for (hz in listOf(30, 60, 120)) for (density in listOf(1f, 3f)) {
         var input = SpiritInteraction().bounds(3000f*density, 3000f*density, 144f*density).down(0f, 0f, 0L)
         for (frame in 1..hz) {

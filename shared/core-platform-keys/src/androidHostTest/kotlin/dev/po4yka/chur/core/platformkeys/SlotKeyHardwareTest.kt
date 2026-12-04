@@ -5,12 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * `KEY_SLOTS.md` section 4: a device-slot key lives in secure hardware.
- *
- * A key the Keystore keeps in software is refused after generation, because a
- * copy of the app data then carries everything an offline attack needs.
- */
 class SlotKeyHardwareTest {
     @Test
     fun reads_existing_keys_by_their_protection_when_android_reports_it() {

@@ -1,4 +1,3 @@
-/* Generates synthetic ICC and associated-alpha samples with reference libjxl. */
 #include <jxl/encode.h>
 #include <stdint.h>
 #include <stdio.h>

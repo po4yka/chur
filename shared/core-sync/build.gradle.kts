@@ -1,5 +1,3 @@
-// Foreground-only, direct encrypted peer synchronization. No service or account.
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)

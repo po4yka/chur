@@ -1,5 +1,3 @@
-//! Phase 4 collection-sharing identity C ABI.
-
 use chur_core::{ChurStatus, Error, Id, ensure};
 use chur_crypto::Key;
 use chur_format::codec::{Reader, Writer};
@@ -38,8 +36,6 @@ fn permission_profile(value: u8) -> Result<PermissionProfile, Error> {
     }
 }
 
-/// Idempotently provisions or returns the ordinary local sharing identity.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points
@@ -105,8 +101,6 @@ pub unsafe extern "C" fn chur_sharing_identity(
     })
 }
 
-/// Returns the default collection and its current and historical recipient devices.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points
@@ -185,8 +179,6 @@ pub unsafe extern "C" fn chur_sharing_overview(
     })
 }
 
-/// Authenticates a self-signed initial enrollment before showing its identity.
-///
 /// # Safety
 ///
 /// `enrollment` covers `enrollment_length` readable bytes, `destination`
@@ -241,8 +233,6 @@ pub unsafe extern "C" fn chur_sharing_inspect_enrollment(
     })
 }
 
-/// Prepares one recipient membership and HPKE collection-key grant.
-///
 /// # Safety
 ///
 /// Fixed and variable input pointers cover their declared readable ranges.
@@ -319,8 +309,6 @@ pub unsafe extern "C" fn chur_sharing_prepare(
     })
 }
 
-/// Prepares a grant for one device in an authenticated recipient vault.
-///
 /// # Safety
 ///
 /// Fixed and variable input pointers cover their declared readable ranges.
@@ -356,11 +344,6 @@ pub unsafe extern "C" fn chur_sharing_prepare_device(
         // SAFETY: the caller guarantees the fixed input range above.
         let recipient_device_id =
             Id::from_slice(unsafe { borrow_bytes(recipient_device_id, 16)? })?;
-        // FFI_CONTRACT.md section 6.13 admits 16 MiB of evidence, so the
-        // `ensure!` above is the operative bound; `borrow_bytes` would refuse
-        // anything over its own 64 KiB argument bound first, which makes the
-        // documented ceiling unreachable. Section 6.8's `chur_sync_stage` has
-        // the same shape.
         // SAFETY: the caller guarantees the variable input range above.
         let evidence = decode_recipient_evidence(unsafe {
             borrow_large(recipient_evidence, recipient_evidence_length)?
@@ -415,8 +398,6 @@ pub unsafe extern "C" fn chur_sharing_prepare_device(
     })
 }
 
-/// Revokes one recipient and prepares the forward-only collection rotation.
-///
 /// # Safety
 ///
 /// Each identifier points to 16 readable bytes. `destination` covers
@@ -521,8 +502,6 @@ pub unsafe extern "C" fn chur_sharing_revoke(
     })
 }
 
-/// Authenticates and installs one recipient share bundle.
-///
 /// # Safety
 ///
 /// `bundle` covers `bundle_length` readable bytes for this call.
@@ -542,11 +521,6 @@ pub unsafe extern "C" fn chur_sharing_accept(
             ResourceLimitExceeded,
             "the sharing acceptance bundle exceeds the ABI limit"
         );
-        // FFI_CONTRACT.md section 6.11 admits a 16 MiB bundle, so the `ensure!`
-        // above is the operative bound; `borrow_bytes` would refuse anything
-        // over its own 64 KiB argument bound first, which makes the documented
-        // ceiling unreachable. Section 6.8's `chur_sync_stage` has the same
-        // shape.
         // SAFETY: the caller guarantees the readable input range above.
         let bytes = unsafe { borrow_large(bundle, bundle_length)? };
         let (issuers, membership, grant, grant_operation) = decode_accept_bundle(bytes)?;
@@ -616,8 +590,6 @@ fn decode_accept_bundle(bytes: &[u8]) -> Result<DecodedAcceptBundle, Error> {
     Ok((issuers, membership, grant, grant_operation))
 }
 
-/// Accepts one page of shared collection operations and returns verified download work.
-///
 /// # Safety
 ///
 /// Input pointers cover their lengths. `destination` covers `capacity` writable
@@ -695,9 +667,6 @@ pub unsafe extern "C" fn chur_sharing_receive(
             &records,
         )?;
         crate::product::finish_pending_deletions(&mut session, crate::api::now_ms())?;
-        // The ABI plan is bounded, while a whole vault can contain more
-        // objects. Activated rows leave the pending projection, so the next
-        // sync returns the following page without a separate cursor.
         let download_count = plan.objects.len().min(BUNDLE_RECORDS_MAX);
         let mut writer = Writer::new();
         writer
@@ -737,8 +706,6 @@ pub unsafe extern "C" fn chur_sharing_receive(
     })
 }
 
-/// Reads the durable staging offset for a currently authenticated shared object.
-///
 /// # Safety
 ///
 /// The identifier pointers cover 16 bytes and `out_offset` is writable and aligned.
@@ -783,8 +750,6 @@ pub unsafe extern "C" fn chur_sharing_download_offset(
     })
 }
 
-/// Appends one ciphertext range whose destination was signed by the source.
-///
 /// # Safety
 ///
 /// The identifier pointers cover 16 bytes and `bytes` covers `length` bytes.
@@ -838,8 +803,6 @@ pub unsafe extern "C" fn chur_sharing_download_append(
     })
 }
 
-/// Verifies every ciphertext record and activates one shared object.
-///
 /// # Safety
 ///
 /// The identifier pointers each cover 16 readable bytes.
@@ -956,8 +919,6 @@ fn bounded_count(
     Ok(count)
 }
 
-/// Requests an object key through an authenticated disposable recipient key.
-///
 /// # Safety
 /// Input and output pointers cover their declared lengths; `bytes_written` is writable.
 #[unsafe(no_mangle)]
@@ -1001,8 +962,6 @@ pub unsafe extern "C" fn chur_object_key_request(
     }
 }
 
-/// Issues an object key through an authenticated disposable recipient key.
-///
 /// # Safety
 /// Input and output pointers cover their declared lengths; `bytes_written` is writable.
 #[unsafe(no_mangle)]
@@ -1033,8 +992,6 @@ pub unsafe extern "C" fn chur_object_key_issue(
     }
 }
 
-/// Accepts an object key through an authenticated disposable recipient key.
-///
 /// # Safety
 /// Input and output pointers cover their declared lengths; `bytes_written` is writable.
 #[unsafe(no_mangle)]
@@ -1111,7 +1068,6 @@ unsafe fn object_key_call(
         );
         // SAFETY: the input covers input_length bytes.
         let input = unsafe { borrow_large(input, input_length)? };
-        // Check output capacity before any destructive key acceptance.
         ensure!(
             capacity >= required,
             ResourceLimitExceeded,
@@ -1143,8 +1099,6 @@ unsafe fn object_key_call(
     })
 }
 
-/// Lists locally authored collection operations, including permanent deletion.
-///
 /// # Safety
 /// The output buffer covers capacity bytes and bytes_written is writable.
 #[unsafe(no_mangle)]

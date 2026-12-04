@@ -1,4 +1,3 @@
-//! A backup of the ordinary production identity restores recovery-only keys.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Cursor;
@@ -32,7 +31,6 @@ fn production_local_identity_backs_up_and_restores_without_replacing_the_live_si
         .unwrap();
     let root = session.root_secret().unwrap().duplicate();
     let vault_id = session.vault_id();
-    // This is the production path used by the native sharing identity boundary.
     let (enrollment, _) =
         sync_receive::provision_local_identity(session.catalog().unwrap(), &root, vault_id)
             .unwrap();
@@ -97,7 +95,6 @@ fn production_local_identity_backs_up_and_restores_without_replacing_the_live_si
     backup::restore(&destination, &mut package, PASSWORD, &mut Uninterrupted)
         .expect("actual restore");
     let mut restored = vault::unlock_with_password(&destination, PASSWORD, NOW + 2).unwrap();
-    // The mobile sync coordinator requests the ordinary identity on the first unlock.
     let error =
         sync_receive::provision_local_identity(restored.catalog().unwrap(), &root, vault_id)
             .err()

@@ -4,7 +4,6 @@ import Photos
 import UniformTypeIdentifiers
 import CryptoKit
 
-/// Owns one cancellable resource request. Callbacks retain this owner until completion.
 final class LivePhotoCapture {
     private let lock = NSLock()
     private var request: PHAssetResourceDataRequestID?
@@ -67,7 +66,7 @@ final class LivePhotoCapture {
                       fresh.modificationDate == modified, Self.inventory(fresh) == initial else { throw LivePhotoBundleFile.Failure.changed }
                 try file.seek(toOffset: 0); try file.write(contentsOf: bundle.header()); try file.synchronize()
                 success = true
-            } catch { /* Public caller reports a redacted, recoverable import failure. */ }
+            } catch { }
         }
     }
     private static func inventory(_ asset: PHAsset) -> [String] {
@@ -75,7 +74,6 @@ final class LivePhotoCapture {
     }
 }
 
-/// Restores every stored role in one Photos transaction. No resource is dropped.
 enum LivePhotoRestoration {
     static func save(_ source: URL, shouldContinue: @escaping () -> Bool = { true }, completion: @escaping (Bool) -> Void) {
         restore(source, shouldContinue: shouldContinue) { completion($0 != nil) }

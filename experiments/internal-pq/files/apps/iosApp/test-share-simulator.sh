@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Send a file from a separate app through the embedded extension, then open it in the vault.
 set -euo pipefail
 if (( $# > 1 )) || [[ $# == 1 && $1 != --bundle-only ]]; then
     echo "Usage: $0 [--bundle-only]" >&2
@@ -22,7 +21,6 @@ for bundle in "$app" "$extension"; do
     test "$(plutil -extract CFBundleIdentifier raw "$bundle/Info.plist")" = "$expected"
     codesign --verify --strict "$bundle"
     executable=$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")
-    # CoreSimulator reads entitlements from the signed executable's Mach-O section.
     xcrun segedit "$bundle/$executable" -extract __TEXT __entitlements "$work/$executable.plist"
     python3 - "$work/$executable.plist" "$group" <<'PY'
 import plistlib, sys
@@ -57,7 +55,6 @@ for ((i=0; i<60; i++)); do
 done
 if [[ ! -s "$shared/ingress-public-key-v2" ]]; then
     echo "The app did not publish the share receiving key." >&2
-    # Inspect the test container on the runner without printing vault or Keychain data.
     swift - "$container/Documents/chur" <<'SWIFT'
 import Darwin
 import Foundation

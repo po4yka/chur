@@ -1,7 +1,4 @@
 version: 2
-# Minor and patch updates of one ecosystem share a pull request: separate pull
-# requests conflict on the same lockfile, and each rebase reruns the full build.
-# Major and security updates keep their own pull requests.
 updates:
   - package-ecosystem: cargo
     directory: /rust
@@ -12,7 +9,6 @@ updates:
       cargo:
         update-types: [minor, patch]
 
-  # The libFuzzer graph has its own manifest and lockfile.
   - package-ecosystem: cargo
     directory: /rust/fuzz
     schedule:

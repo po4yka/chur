@@ -29,7 +29,6 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The shared peer transport stores the original only. This exercises its iOS presentation path. */
 class JpegXlSyncedPreviewIosTest {
     @Test
     fun original_only_image_supports_gallery_mosaic_viewer_and_session_cache_invalidation(): Unit = runBlocking {

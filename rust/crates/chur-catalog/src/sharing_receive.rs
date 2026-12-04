@@ -1,5 +1,3 @@
-//! Recipient-side acceptance of signed collection content and download plans.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -23,47 +21,28 @@ use crate::sharing_log::Accepted;
 use crate::{CatalogDb, sharing, sharing_log, sharing_service, store, sync_keys, sync_membership};
 use rusqlite::params;
 
-/// Authenticated immutable facts needed to fetch and verify one shared container.
 pub struct SharedObject {
-    /// Source vault that signed the object commit.
     pub source_vault_id: Id,
-    /// Security collection that grants access to the object key.
     pub collection_id: Id,
-    /// Stable object identifier.
     pub object_id: Id,
-    /// Committed object generation.
     pub object_generation: u64,
-    /// Original stream identifier.
     pub stream_id: Id,
-    /// Opaque remote store identifier.
     pub store_id: Id,
-    /// Exact encoded container length.
     pub container_length: u64,
-    /// Signed final chunk commitment.
     pub container_commitment: [u8; 32],
-    /// Signed wrapping of the object key.
     pub object_key_commitment: [u8; 32],
-    /// Initial private metadata from the creation operation.
     pub metadata: Vec<MetadataField>,
 }
 
-/// Current selector and objects that have authenticated commits but no local copy.
 pub struct ReceivePlan {
-    /// Current collection selector for the paginated transport.
     pub selector: Id,
-    /// Source vault identifier.
     pub source_vault_id: Id,
-    /// Shared collection identifier.
     pub collection_id: Id,
-    /// Committed objects absent from the local catalog.
     pub objects: Vec<SharedObject>,
-    /// Records awaiting an earlier signed chain step or causal predecessor.
     pub pending_operations: usize,
-    /// Records skipped because their authenticated issuer can never have authored them. Rust only; the FFI plan encoding omits it.
     pub rejected_operations: usize,
 }
 
-/// Applies one bounded page only after the issuer chain and addressed grant verify.
 #[expect(
     clippy::too_many_arguments,
     reason = "share acceptance needs signed grant and issuer evidence"
@@ -154,12 +133,9 @@ pub fn receive(
                     "collection operation issuer is unknown",
                 )
             })?;
-        // A key that has not arrived is local state: the page fails so a retry can open the record.
         keys.domain(record.key_selector())?;
         let payload = match OperationPayload::open_for_collection_operation(record, &keys) {
             Ok(payload) => payload,
-            // With the key held, opening is a function of the record bytes alone, so every
-            // failure (seal, version, size, encoding, binding, kind) is the issuer's own.
             Err(_) => {
                 collection_state.authenticate_collection_issuer(record, issuer)?;
                 rejected_operations += 1;
@@ -195,7 +171,6 @@ pub fn receive(
     })
 }
 
-/// Resolves pending objects from the accepted, encrypted local operation log.
 pub fn pending_for_collection(
     db: &mut CatalogDb,
     root: &Key,
@@ -253,23 +228,16 @@ fn recipient_context(
     Ok((state, keys, selector))
 }
 
-/// Signed ciphertext bounds for one object in the unlocked catalog. The cache
-/// holds no plaintext metadata, key material, or authority beyond its generation.
 #[derive(Clone, Copy)]
 pub struct DownloadTarget {
     generation: u64,
     collection_id: Id,
     object_id: Id,
-    /// Original stream identifier from the signed commit.
     pub stream_id: Id,
-    /// Exact encoded container length.
     pub container_length: u64,
-    /// Signed final chunk commitment.
     pub container_commitment: [u8; 32],
 }
 
-/// Reuses the verified target for successive ranges until the catalog changes.
-/// Activation separately resolves the full object and verifies the staged bytes.
 pub fn download_target(
     session: &mut crate::vault::Session,
     collection_id: Id,
@@ -300,7 +268,6 @@ pub fn download_target(
     Ok(target)
 }
 
-/// Resolves one authenticated object without requiring a transport page cursor.
 pub fn pending_object_for_collection(
     db: &mut CatalogDb,
     root: &Key,
@@ -364,7 +331,6 @@ impl Draft {
     }
 }
 
-/// Rebuilds the immutable create/commit projection from the accepted local log.
 pub fn pending_objects(
     db: &mut CatalogDb,
     keys: &KeyDirectory,
@@ -398,8 +364,6 @@ pub fn pending_objects(
             collection_state.source_vault_id(),
         )?;
         let Some(draft) = draft else {
-            // A CommitObject may precede CreateObject across accepted issuers.
-            // The later create increments the projection revision and re-dirties it.
             sharing_log::mark_object_clean(db, selector, &object_id, revision)?;
             continue;
         };
@@ -412,7 +376,6 @@ pub fn pending_objects(
         let generation = draft.lifecycle.generation();
         let created_generation = draft.created_generation;
         let Some(expected) = committed_shared_object(draft, collection_state, object_id) else {
-            // A later signed commit will mark this object dirty again.
             sharing_log::mark_object_clean(db, selector, &object_id, revision)?;
             continue;
         };
@@ -465,8 +428,6 @@ fn project_object(
     Ok((drafts.remove(&object_id), missing))
 }
 
-/// Checks a new lifecycle event against the already accepted object history
-/// before the signed operation and fail-closed hide become durable.
 pub(crate) fn validate_lifecycle_candidate(
     db: &CatalogDb,
     keys: &KeyDirectory,
@@ -501,12 +462,9 @@ pub(crate) fn validate_lifecycle_candidate(
         CausalStamp::from_collection_operation(record),
         payload.clone(),
     ));
-    // Projection reads no state beyond these records, and the stored ones already projected,
-    // so any failure is the candidate's.
     let Ok((_, missing)) = project_drafts(&records, source_vault_id) else {
         return Ok(Accepted::Rejected);
     };
-    // A creation or commit never waits: projection keeps a commit until its creation arrives.
     Ok(Accepted::Outcome(if missing == 0 || creation {
         ApplyOutcome::Applied
     } else {
@@ -514,8 +472,6 @@ pub(crate) fn validate_lifecycle_candidate(
     }))
 }
 
-/// Refuses legacy accepted lifecycle records that cannot converge before
-/// marking their v6 object index ready for recipient reads.
 pub(crate) fn validate_backfill_lifecycle(
     records: &[(CausalStamp, OperationPayload)],
     source_vault_id: &Id,
@@ -617,7 +573,6 @@ fn reconcile_present(
         Conflict,
         "shared object cannot become active without a newer restore"
     );
-    // A restore changes visibility, not the verification verdict of retained bytes.
     let summary = IntegritySummary::Unverified;
     let generation = as_sqlite_integer(generation, "shared object generation is too large")?;
     db.transaction(|transaction| {
@@ -714,8 +669,6 @@ fn project_drafts(
             _ => {}
         }
     }
-    // Collection records are stored by participant, not global causal order.
-    // Generations give lifecycle operations a stable order across participants.
     let mut lifecycle = payloads
         .iter()
         .filter_map(|(stamp, payload)| match payload.body() {
@@ -1169,8 +1122,6 @@ mod tests {
         assert!(
             ensure_present_matches(&inactive, std::slice::from_ref(&stream), &expected).is_ok()
         );
-        // The immutable signed container check is independent of lifecycle.
-        // reconcile_present rejects an irreversible local tombstone.
     }
 
     #[test]

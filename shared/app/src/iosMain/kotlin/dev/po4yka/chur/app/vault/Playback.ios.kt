@@ -117,20 +117,6 @@ import platform.darwin.dispatch_queue_create
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_queue_t
 
-/**
- * The AVFoundation half of `MEDIA_PIPELINE.md` §9.
- *
- * `AVPlayer` owns the codec and the surface and never sees a container, a key,
- * or a path. It asks a resource loader for byte ranges, and the loader asks the
- * vault, which is §1's split applied to playback exactly as the Android side
- * applies it.
- *
- * AVFoundation consults a resource-loader delegate only for a URL whose scheme
- * it does not itself handle, which is why the asset carries the `chur` scheme.
- * The URL names no object: `DISCREET_MODE.md`'s "Deep links" section forbids a
- * private identifier in one, and the delegate already knows which object it is
- * for.
- */
 @Composable
 actual fun VaultPlayer(
     source: PlaybackSource,
@@ -228,9 +214,6 @@ private fun NativeVaultPlayer(
                         }
                     } else resumeApplied = true
                 }
-                // Native playback can accept AAC while silently dropping an
-                // unsupported MP4 video track. A ready item alone is not proof
-                // that this video asset is playable.
                 if (nativeDiagnostic == null) {
                     nativeDiagnostic = iosAssetUnsupportedDiagnostic(item.asset, containerFacts)
                 }
@@ -284,14 +267,11 @@ private fun NativeVaultPlayer(
         started = true
         if (duration > 0 && position >= duration) player.seekToTime(CMTimeMakeWithSeconds(0.0, 600))
         player.play()
-        // Acknowledge the accepted action before the next native clock sample.
         phase = IosPlaybackPhase.BUFFERING
         onControlsVisibleChange(true)
     }
     DisposableEffect(player) {
         onDispose {
-            // `PLAINTEXT_LIFECYCLE.md` §8 step 1: private playback stops before
-            // anything else, and leaving the surface is that event here.
             if (resumeApplied) { timeline.sample((position * 1000).toLong(), (duration * 1000).toLong()); timeline.flush() }
             player.pause()
             player.replaceCurrentItemWithPlayerItem(null)
@@ -308,16 +288,12 @@ private fun NativeVaultPlayer(
                 view
             },
             update = { view ->
-                // The layer does not follow its host's bounds on its own, and a
-                // Compose surface resizes on rotation and on a split view.
                 (view.layer.sublayers?.firstOrNull() as? AVPlayerLayer)?.setFrame(view.bounds)
             },
         ) }
         val posterShown = !audio && covered && poster != null && problem == null
         val posterOffersPlay = posterShown && !started
         if (posterShown) PlayerPoster(checkNotNull(poster), onPlay = if (posterOffersPlay) play else null)
-        // The poster owns the only Play until it is pressed. Hidden transport
-        // controls must not remain in the keyboard or VoiceOver focus order.
         TimelinePreview(timeline, Modifier.align(Alignment.Center).padding(controlsPadding))
         if (diagnostic != null) {
             PlaybackProblemPanel(
@@ -360,7 +336,6 @@ private fun NativeVaultPlayer(
                         scrub.target?.let { target ->
                             val revision = scrub.revision
                             player.seekToTime(CMTimeMakeWithSeconds(target.toDouble(), 600)) { _ ->
-                                // Read the confirmed time before releasing the optimistic thumb.
                                 position = CMTimeGetSeconds(player.currentTime())
                                     .takeIf { it.isFinite() }?.toFloat() ?: position
                                 scrub = scrub.complete(revision)
@@ -434,7 +409,6 @@ private fun MediaTrackMenu(
     }
 }
 
-/** Only select tracks embedded in the current native group; null means subtitles off. */
 internal fun selectMediaTrack(item: AVPlayerItem, group: AVMediaSelectionGroup, option: AVMediaSelectionOption?): Boolean {
     if (option == null && !group.allowsEmptySelection) return false
     if (option != null && (option !in group.options || !option.playable)) return false
@@ -442,16 +416,13 @@ internal fun selectMediaTrack(item: AVPlayerItem, group: AVMediaSelectionGroup, 
     return true
 }
 
-/** Forbid remote and local references outside the encrypted container. */
 internal fun privatePlaybackAsset(url: NSURL): AVURLAsset = AVURLAsset(
     url,
     options = mapOf(AVURLAssetReferenceRestrictionsKey to NSNumber(unsignedLongLong = AVAssetReferenceRestrictionForbidAll)),
 )
 
-/** Create a private player item that reads authenticated vault ranges. */
 internal fun privatePlayerItem(loader: ChurResourceLoader): AVPlayerItem {
     val asset = privatePlaybackAsset(NSURL(string = "chur://vault/object"))
-    // Native range reads run on one serial queue, away from the main thread.
     asset.resourceLoader.setDelegate(loader, loaderQueue)
     return AVPlayerItem(
         asset as AVAsset,
@@ -459,35 +430,19 @@ internal fun privatePlayerItem(loader: ChurResourceLoader): AVPlayerItem {
     )
 }
 
-/** Private playback starts paused and cannot use an external player. */
 internal fun privatePlayer(item: AVPlayerItem): AVPlayer = AVPlayer().apply {
     allowsExternalPlayback = false
     replaceCurrentItemWithPlayerItem(item)
 }
 
-/**
- * Serves one vault object's ranges to AVFoundation.
- *
- * One reader lease is held for the loader's life and every request goes through
- * it, which `FFI_CONTRACT.md` §8 permits from the loader's own queue.
- *
- * The delegate answers `shouldWaitForLoadingOfRequestedResource` synchronously
- * and returns `true`: the range is served and the request finished before the
- * method returns, which is the simplest correct shape and is what a local
- * source can do. A network source would return `true` and finish later.
- */
 internal class ChurResourceLoader(private val source: PlaybackSource) :
     NSObject(), AVAssetResourceLoaderDelegateProtocol {
 
     private val vault: VaultRepository get() = source.vault
     val problem = MutableStateFlow<PlaybackProblem?>(null)
-    // The terminal flag crosses threads; the reader and size stay on loaderQueue.
     private var reader = 0L
     private var size = 0L
     private val generation = (vault.state.value as? VaultState.Unlocked)?.generation
-    // Video chunks are 1 MiB. Native parser reads are often only a few KiB;
-    // one private window avoids authenticating and decrypting the whole chunk
-    // again for each read. Only loaderQueue accesses these bytes.
     private var cachedOffset = -1L
     private var cachedBytes = ByteArray(0)
     private val retirement = IosPlaybackReaderRetirement(loaderQueue) { releaseReader() }
@@ -509,15 +464,10 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
             ensureReader()
             if (retirement.terminal) return finishRetired(request)
 
-            // Publish a length only after the authenticated reader confirms
-            // completeness. A partial source must never reach the decoder.
             request.contentInformationRequest?.let { information ->
                 information.setContentLength(size)
                 information.setByteRangeAccessSupported(true)
                 information.setContentType(utTypeOf(source.contentType))
-                // This complete authenticated object is local and every byte
-                // can be supplied on demand. Without this hint, native fMP4
-                // loading repeatedly requests the whole object as a stream.
                 information.setEntireLengthAvailableOnDemand(true)
             }
             val data = request.dataRequest
@@ -540,7 +490,6 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
                 val take = minOf(65_536L, wanted - delivered).toInt()
                 val bytes = readCached(offset + delivered, take)
                 try {
-                    // Disposal wins even when an authenticated read was already in flight.
                     if (retirement.terminal) return finishRetired(request)
                     checkGeneration()
                     if (bytes.isEmpty()) return fail(request, ChurStatus.OBJECT_INCOMPLETE)
@@ -555,12 +504,9 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
         }
     }
 
-    /** Marks disposal now; queued close never makes the UI wait for IO. */
     fun release() = retirement.retire()
 
     private fun finishRetired(request: AVAssetResourceLoadingRequest): Boolean {
-        // Disposal must not replace a known codec/integrity problem with a
-        // synthetic session error from a callback that was already queued.
         request.finishLoadingWithError(iosReaderPlaybackError(ChurStatus.SESSION_EXPIRED))
         return true
     }
@@ -578,11 +524,10 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
     }
 
     private fun fail(request: AVAssetResourceLoadingRequest, status: ChurStatus): Boolean {
-        // A terminal failure prevents AVFoundation from reopening the reader.
         retirement.retire()
         if (problem.value == null) problem.value = playbackProblem(status)
         request.finishLoadingWithError(iosReaderPlaybackError(status))
-        return true // The delegate handled this request, including its error.
+        return true
     }
 
     private fun ensureReader() {
@@ -628,7 +573,6 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
 
 }
 
-/** Retires immediately, then closes after the owning queue's in-flight read. */
 internal class IosPlaybackReaderRetirement(
     private val queue: dispatch_queue_t,
     private val closeReader: () -> Unit,
@@ -643,24 +587,15 @@ internal class IosPlaybackReaderRetirement(
     }
 }
 
-/** Resolve the authenticated MIME type through the native type registry. */
 internal fun utTypeOf(contentType: String): String? =
     UTType.typeWithMIMEType(contentType)?.identifier
 
-/**
- * The queue the resource loader answers on.
- *
- * One serial queue preserves request and reader-release order for each loader.
- * Players and derivative readers can share it without sharing plaintext caches.
- */
 private val loaderQueue = dispatch_queue_create("dev.po4yka.chur.resource-loader", null)
 
-/** Copies a Kotlin array into an `NSData` AVFoundation can hold. */
 private fun ByteArray.toNSData(): NSData = usePinned { pinned ->
     NSData.create(bytes = pinned.addressOf(0), length = size.toULong())
 }
 
-/** Native codec failures are separate from authenticated reader failures. */
 internal fun iosVideoPlaybackSupportProblem(item: AVPlayerItem): PlaybackProblem? =
     if (item.status == AVPlayerItemStatusReadyToPlay && !item.asset.playable) PlaybackProblem.UNSUPPORTED else null
 
@@ -669,7 +604,6 @@ internal fun iosNativePlaybackProblem(error: NSError?): PlaybackProblem =
         (error.code == AVErrorDecoderNotFound || error.code == AVErrorFileFormatNotRecognized)
     ) PlaybackProblem.UNSUPPORTED else PlaybackProblem.UNAVAILABLE
 
-/** AVFoundation receives a real, redacted error, never a successful nil error. */
 internal fun iosReaderPlaybackError(status: ChurStatus): NSError = NSError(
     domain = "dev.po4yka.chur.playback",
     code = status.value.toLong(),

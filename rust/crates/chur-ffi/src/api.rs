@@ -1,19 +1,3 @@
-//! The Phase-1 export surface of `docs/interop/FFI_CONTRACT.md` §6.2.
-//!
-//! The surface is frozen: adding an export raises the minor ABI version, and
-//! changing or removing one raises the major version.
-//!
-//! Every function here wraps its whole body in `crate::panic::guard_status`,
-//! which §11 requires unconditionally, and converts a caught panic into
-//! `INTERNAL_FAILURE`. Every pointer argument is validated for null before it
-//! is read, every length is bounded before it is allocated against, and no
-//! pointer is retained after return.
-//!
-//! The `unsafe` in this file is confined to turning a caller's pointer and
-//! length into a slice, and to writing through a caller's out-parameter. Each
-//! block states the invariants the caller must satisfy, which the header
-//! documents as the contract.
-
 use core::ffi::c_int;
 
 use chur_catalog::vault;
@@ -32,17 +16,10 @@ use crate::records::{
 use crate::registry::{self, Entry, Handle, Kind};
 use crate::runtime::Runtime;
 
-/// The ABI type of a status: `chur_status_t`.
 pub type Status = i32;
 
-/// Success, which is `0` and is not an error code.
 const OK: Status = chur_core::CHUR_OK;
 
-/// Writes a 32-byte secret through a caller's buffer, §12.
-///
-/// It is the one place a secret crosses the boundary. The caller clears the
-/// buffer as soon as it is done with it and never converts it to a string.
-///
 /// # Safety
 ///
 /// `out` points to at least 32 writable bytes.
@@ -60,8 +37,6 @@ pub(crate) unsafe fn write_secret(out: *mut u8, secret: &[u8; 32]) -> Result<()>
     Ok(())
 }
 
-/// Writes a 16-byte identifier through a caller's buffer.
-///
 /// # Safety
 ///
 /// `out` points to at least 16 writable bytes.
@@ -79,15 +54,6 @@ pub(crate) unsafe fn write_id(out: *mut u8, value: &Id) -> Result<()> {
     Ok(())
 }
 
-/// Borrows a caller's data-plane byte range rather than a control value.
-///
-/// The bound is the derivative bound of `docs/interop/MEDIA_PIPELINE.md` §12
-/// rather than the control-plane bound, because a screen preview is larger than
-/// any argument [`borrow_bytes`] admits and is still bounded. It is the ceiling
-/// for every data-plane record, so a caller whose own contract section states a
-/// smaller one — the 16 MiB of `docs/interop/FFI_CONTRACT.md` §6.11 and §6.13,
-/// the sync response bound of §6.8 — checks that bound itself before it borrows.
-///
 /// # Safety
 ///
 /// As [`borrow_bytes`].
@@ -114,7 +80,6 @@ pub(crate) unsafe fn borrow_large<'a>(pointer: *const u8, length: u32) -> Result
     Ok(unsafe { core::slice::from_raw_parts(pointer, length as usize) })
 }
 
-/// Deletes an object whole, `CATALOG_SCHEMA_V1.md` §14.1.
 pub(crate) fn delete_object(
     session: &mut vault::Session,
     object_id: &Id,
@@ -130,19 +95,8 @@ fn revoked_reader() -> Error {
     )
 }
 
-/// The largest byte length any string argument may declare.
-///
-/// It bounds every `*const u8` plus length pair before a slice is built from
-/// it, which §15 asks for by name: an oversized length is `INVALID_INPUT`
-/// rather than an allocation.
 const MAX_ARGUMENT_LEN: u32 = 65_536;
 
-// ---------------------------------------------------------------------------
-// Argument helpers
-// ---------------------------------------------------------------------------
-
-/// Borrows a caller's byte range.
-///
 /// # Safety
 ///
 /// `pointer` must be null or point to at least `length` initialized bytes that
@@ -174,8 +128,6 @@ pub(crate) unsafe fn borrow_bytes<'a>(pointer: *const u8, length: u32) -> Result
     Ok(unsafe { core::slice::from_raw_parts(pointer, length as usize) })
 }
 
-/// Borrows a caller's writable byte range.
-///
 /// # Safety
 ///
 /// As [`borrow_bytes`], and the range must be writable and not aliased.
@@ -202,8 +154,6 @@ pub(crate) unsafe fn borrow_bytes_mut<'a>(
     Ok(unsafe { core::slice::from_raw_parts_mut(pointer, capacity) })
 }
 
-/// Writes a value through a caller's out-parameter.
-///
 /// # Safety
 ///
 /// `out` must be null or point to a writable, aligned `T`.
@@ -227,8 +177,6 @@ pub(crate) unsafe fn write_out<T>(out: *mut T, value: T) -> Result<()> {
     Ok(())
 }
 
-/// Reads a caller's structure by reference.
-///
 /// # Safety
 ///
 /// `pointer` must be null or point to a valid, aligned `T`.
@@ -249,12 +197,6 @@ pub(crate) unsafe fn read_request<'a, T>(pointer: *const T) -> Result<&'a T> {
     Ok(unsafe { &*pointer })
 }
 
-// ---------------------------------------------------------------------------
-// Runtime and session
-// ---------------------------------------------------------------------------
-
-/// Opens the process runtime, §14.
-///
 /// # Safety
 ///
 /// `config` points to a valid `ChurRuntimeConfigV1` whose `root_path` covers
@@ -280,8 +222,6 @@ pub unsafe extern "C" fn chur_runtime_open(
     })
 }
 
-/// Closes the runtime and every handle it owns.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued, or zero.
@@ -292,12 +232,6 @@ pub unsafe extern "C" fn chur_runtime_open(
 )]
 pub unsafe extern "C" fn chur_runtime_close(runtime: Handle) -> Status {
     guard_status_for(runtime, || {
-        // Closing the runtime closes everything: §3 says no handle revives
-        // after lock, and a runtime close is a stronger event than a lock.
-        // §14 permits one runtime per process, so closing it ends every
-        // session it opened and everything those sessions own. The entries drop
-        // outside the registry lock, which §8 requires: dropping a session
-        // closes a database and dropping an operation joins a worker.
         let owned = registry::drain_owned_by(runtime);
         let taken = registry::close(runtime)?;
         drop(owned);
@@ -306,25 +240,6 @@ pub unsafe extern "C" fn chur_runtime_close(runtime: Handle) -> Status {
     })
 }
 
-/// Unlocks a vault and opens a session, `KEY_SLOTS.md` §8.
-///
-/// It reconciles the import journal before the session becomes a handle.
-/// `ARCHITECTURE.md` §21.3 puts that scan after a crash, and
-/// `OBJECT_CONTAINER_V1.md` §14.4 fixes what the cleanup destroys and in
-/// which order. This is the one export that opens a session over a vault this
-/// process did not create, so it is the one place that runs: an interrupted
-/// import keeps a live `ContentKey` envelope and a partial container until
-/// the reconciliation kills them. v1 declares every interrupted import dead,
-/// because no export resumes one, although §21.3 also permits the resume of
-/// §14.3.
-///
-/// The host sees two consequences. A correct credential can return a storage
-/// status and open no session, `ERROR_MODEL.md`; that is not an
-/// authentication failure. And the reconciliation kills a live import that
-/// another session of the same vault is running, which `FFI_CONTRACT.md`
-/// §8.1 already forbids: one process opens a vault, and one runtime shares
-/// one session.
-///
 /// # Safety
 ///
 /// `request` points to a valid `ChurUnlockRequestV1` whose `secret` covers
@@ -350,10 +265,6 @@ pub unsafe extern "C" fn chur_vault_unlock(
         // SAFETY: the caller guarantees the pointers above for the call.
         let request = unsafe { read_request(request)? };
         let secret = unsafe { borrow_bytes(request.secret, request.secret_length)? };
-        // §8.1: at most one unlock is in flight per runtime, and a second
-        // unlock returns CONFLICT before deriving anything, so a double-tapped
-        // unlock button never starts two derivations. The claim outlives the
-        // mutex borrow, which the derivation must not hold.
         let (root, _in_flight) = {
             let guard = registry::lock(guarded);
             let in_flight = guard.begin_unlock().ok_or_else(|| {
@@ -362,9 +273,6 @@ pub unsafe extern "C" fn chur_vault_unlock(
             (guard.root().clone(), in_flight)
         };
         let now = now_ms();
-        // `PASSWORD_PROFILE.md` §11: a password attempt waits after repeated
-        // failures. The other factors are never delayed, and any success
-        // resets the count.
         let factor = request.factor;
         let unlocked = crate::unlock_throttle::guarded(
             &root,
@@ -391,9 +299,6 @@ pub unsafe extern "C" fn chur_vault_unlock(
                     vault::unlock_with_apple_keychain(&root, &Key::new(bytes), now)
                 }
                 4 => {
-                    // The Keystore already performed the unwrap, so what arrives is
-                    // the root itself rather than a secret a slot body opens.
-                    // ADR-0041 records why this family is the exception.
                     let bytes: [u8; 32] = secret.try_into().map_err(|_| {
                         Error::new(
                             ChurStatus::AuthenticationFailed,
@@ -409,20 +314,7 @@ pub unsafe extern "C" fn chur_vault_unlock(
             },
         );
         let mut session = unlocked?;
-        // `ARCHITECTURE.md` §21.3 scans the journal after a crash, and
-        // `OBJECT_CONTAINER_V1.md` §14.4 gives the cleanup its order. It runs
-        // here rather than at each call site, so no unlock path can skip it,
-        // and it runs before the session becomes a handle, so no host call
-        // reaches a vault whose journal still holds a dead transaction. The
-        // other dead form of §14.4, a temporary container with no journal
-        // record, is swept right after it.
         if let Err(error) = import::reconcile(&mut session) {
-            // The session is not a handle yet, so no `chur_vault_lock` can
-            // reach it, and `Session` has no `Drop`. A plain drop closes the
-            // catalog through `rusqlite` alone, which discards the outcome of
-            // step 5 of `PLAINTEXT_LIFECYCLE.md` §8, and runs step 8 not at
-            // all. The lock outcome is discarded here, because the
-            // reconciliation failure is the one the host must see.
             let _ = session.lock();
             return Err(error);
         }
@@ -430,18 +322,10 @@ pub unsafe extern "C" fn chur_vault_unlock(
             let _ = session.lock();
             return Err(error);
         }
-        // `PLAINTEXT_LIFECYCLE.md` §5: startup cleanup deletes every scratch
-        // entry a previous process abandoned. It runs beside the import
-        // reconciliation and before this session becomes a handle, so no host
-        // call observes an entry that is about to be deleted and a crash the
-        // previous process died in leaves no readable plaintext behind it.
         if let Err(error) = export::clear_scratch(&session) {
             let _ = session.lock();
             return Err(error);
         }
-        // A backup that was killed leaves its encrypted catalog snapshot in
-        // `incoming/`. It is removed here, for the same reason as the scratch
-        // entries above.
         if let Err(error) = backup::clear_snapshot(&session) {
             let _ = session.lock();
             return Err(error);
@@ -466,11 +350,6 @@ pub unsafe extern "C" fn chur_vault_unlock(
     })
 }
 
-/// Locks a session, `PLAINTEXT_LIFECYCLE.md` §8.
-///
-/// Every handle the session owns fails afterwards, which §4 requires: locking
-/// invalidates the generation and no handle revives.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued.
@@ -482,10 +361,6 @@ pub unsafe extern "C" fn chur_vault_unlock(
 pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status {
     guard_status_for(session, || {
         let entry = registry::get(session, Kind::Session)?;
-        // Steps 1 to 4 of §8: cancel every operation and invalidate every
-        // reader this session owns before the catalog closes, so no worker is
-        // inside a read when the connection goes. Dropping an operation cancels
-        // and joins it, so this returns only once no worker is running.
         let owned = registry::drain_owned_by(session);
         drop(owned);
         let Entry::Session {
@@ -499,12 +374,10 @@ pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status
                 "the handle is of another type",
             ));
         };
-        // Stop peer IO before waiting for a bounded native catalog call to finish.
         if let Entry::Session { peer, .. } = entry.as_ref() {
             registry::lock(peer).take();
         }
         let mut guard = registry::lock(guarded);
-        // Steps 5, 6, and 8.
         const PANIC_LOCK_REASON: u32 = 4;
         let draft = if reason == PANIC_LOCK_REASON {
             crate::private_notes::clear_draft(&guard)
@@ -517,16 +390,6 @@ pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status
     })
 }
 
-/// Closes a session handle.
-///
-/// Everything the session owns goes first. §4 makes a session's handles
-/// invalid once the session is, and `drain_owned_by` reaches them by walking
-/// from a slot that still holds its entry — so emptying this slot before
-/// draining would leave a reader or an operation with no owner to reach it,
-/// and an operation worker running against a session nothing can lock any
-/// more. Dropping an operation cancels and joins it, so this returns only once
-/// no worker of this session is running.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued, or zero.
@@ -545,12 +408,6 @@ pub unsafe extern "C" fn chur_session_close(session: Handle) -> Status {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Catalog queries
-// ---------------------------------------------------------------------------
-
-/// Writes one page of the catalog into a caller buffer, §6.4.
-///
 /// # Safety
 ///
 /// `query` points to a valid `ChurQueryV1`, `destination` covers `capacity`
@@ -568,8 +425,6 @@ pub unsafe extern "C" fn chur_catalog_query(
     bytes_written: *mut usize,
 ) -> Status {
     guard_status_for(session, || {
-        // §6.3's rule for a byte count applies here too: it is set on every
-        // call, including every failure.
         // SAFETY: the caller guarantees `bytes_written` is writable.
         let _ = unsafe { write_out(bytes_written, 0usize) };
         let entry = registry::get(session, Kind::Session)?;
@@ -616,16 +471,6 @@ pub unsafe extern "C" fn chur_catalog_query(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Operations
-// ---------------------------------------------------------------------------
-
-/// Starts an import from a source descriptor, §13.
-///
-/// Rust duplicates the descriptor, because the import runs on a worker thread
-/// and §13 requires an asynchronous lifetime to be Rust's own. The caller's
-/// descriptor closes deterministically on its own schedule.
-///
 /// # Safety
 ///
 /// `source_fd` is an open readable descriptor, `request` points to a valid
@@ -715,8 +560,6 @@ pub unsafe extern "C" fn chur_import_begin(
     })
 }
 
-/// Starts an export to a destination descriptor.
-///
 /// # Safety
 ///
 /// As [`chur_import_begin`], with a writable destination.
@@ -749,8 +592,6 @@ pub unsafe extern "C" fn chur_export_begin(
     })
 }
 
-/// Starts an integrity scan, `CATALOG_SCHEMA_V1.md` §13.
-///
 /// # Safety
 ///
 /// `request` points to a valid `ChurScanRequestV1` and `out_scan` to a writable
@@ -791,8 +632,6 @@ pub unsafe extern "C" fn chur_integrity_scan_begin(
     })
 }
 
-/// Copies an operation's progress snapshot, §10.
-///
 /// # Safety
 ///
 /// `out_progress` points to a writable `ChurProgressV1`.
@@ -837,8 +676,6 @@ pub unsafe extern "C" fn chur_operation_poll(
     })
 }
 
-/// Cancels an operation, §9.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued.
@@ -861,8 +698,6 @@ pub unsafe extern "C" fn chur_operation_cancel(operation: Handle) -> Status {
     })
 }
 
-/// Closes an operation handle, waiting for its worker.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued, or zero.
@@ -879,12 +714,6 @@ pub unsafe extern "C" fn chur_operation_close(operation: Handle) -> Status {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Object reader
-// ---------------------------------------------------------------------------
-
-/// Opens a random-access reader, §6.
-///
 /// # Safety
 ///
 /// `object` points to a valid `ChurObjectRefV1` and `out_reader` to a writable
@@ -938,15 +767,11 @@ pub unsafe extern "C" fn chur_object_reader_open(
             object_id,
             reader: std::sync::Mutex::new(Some(opened)),
         })?;
-        // Publish the handle while still holding the session lock. A permanent
-        // deletion cannot miss a reader between key opening and registration.
         drop(guard);
         unsafe { write_out(out_reader, handle) }
     })
 }
 
-/// Writes the authenticated plaintext size.
-///
 /// # Safety
 ///
 /// `out_size` points to a writable `uint64_t`.
@@ -976,8 +801,6 @@ pub unsafe extern "C" fn chur_object_reader_size(reader: Handle, out_size: *mut 
     })
 }
 
-/// Writes the content information, §6.1.
-///
 /// # Safety
 ///
 /// `out_info` points to a writable `ChurContentInfoV1`.
@@ -1027,11 +850,6 @@ pub unsafe extern "C" fn chur_object_reader_content_info(
     })
 }
 
-/// Reads a plaintext range into a caller buffer, §6.3.
-///
-/// The status is the return value and the count is written through
-/// `bytes_written`, which is set on every call including every failure.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points to
@@ -1071,11 +889,6 @@ pub unsafe extern "C" fn chur_object_reader_read_at(
     })
 }
 
-/// Runs complete verification and writes the state it reached, §6.2.
-///
-/// Proven corruption is a lifecycle change rather than a verification verdict,
-/// so it returns `OBJECT_CORRUPT` and writes no state.
-///
 /// # Safety
 ///
 /// `out_state` points to a writable `uint32_t`.
@@ -1108,8 +921,6 @@ pub unsafe extern "C" fn chur_object_reader_verify_complete(
     })
 }
 
-/// Closes a reader handle.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued, or zero.
@@ -1125,10 +936,6 @@ pub unsafe extern "C" fn chur_object_reader_close(reader: Handle) -> Status {
         Ok(())
     })
 }
-
-// ---------------------------------------------------------------------------
-// Workers
-// ---------------------------------------------------------------------------
 
 pub(crate) fn session_of(
     entry: &std::sync::Arc<Entry>,
@@ -1204,14 +1011,6 @@ fn run_scan(
             chur_catalog::store::integrity_scan_targets(session.catalog_ref()?)?
         }
     };
-    // `docs/ERROR_MODEL.md` "Integrity states versus errors": each target
-    // reaches an outcome, either an integrity state the catalog records or
-    // proven corruption, which reaches the caller as OBJECT_CORRUPT. No outcome
-    // ends the scan: it goes on to every remaining target, so one corrupt
-    // object never hides the outcome for the rest, and the terminal snapshot's
-    // `processed` still counts every object checked. A cancellation, or a
-    // failure that reaches no outcome for a target, still ends the scan early
-    // with its status.
     let mut corrupt = false;
     for (index, object_id) in targets.iter().enumerate() {
         if shared.cancelled() {
@@ -1220,10 +1019,6 @@ fn run_scan(
         {
             let mut session = registry::lock(guarded);
             let mut progress = crate::operation::SharedProgress::new(shared, Stage::Running);
-            // The per-object probe matters as much as the per-target one: one
-            // multi-gigabyte object verifies for minutes, and a scan that
-            // checked only between objects would ignore a cancellation for all
-            // of it.
             let outcome =
                 integrity::scan_object_with(&mut session, object_id, now_ms, &mut progress)?;
             corrupt |= outcome.state == ObjectState::Corrupt;
@@ -1239,8 +1034,6 @@ fn run_scan(
     Ok(None)
 }
 
-/// Duplicates a caller's descriptor, §13.
-///
 /// # Safety
 ///
 /// `fd` is an open descriptor for the duration of the call.
@@ -1282,13 +1075,6 @@ pub(crate) unsafe fn duplicate_descriptor(fd: c_int) -> Result<std::fs::File> {
     Ok(file)
 }
 
-/// The device clock, `CATALOG_SCHEMA_V1.md` §8.1.
-///
-/// A wrong device clock produces a wrong import time and Chur does not detect
-/// it. Nothing cryptographic depends on the value and it is not ordering proof.
-/// Retention is not judged against it either: trash and private-note expiry use
-/// `chur_catalog::trusted_time`, which takes this value only as an input that
-/// it bounds, `CATALOG_SCHEMA_V18.md`.
 pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

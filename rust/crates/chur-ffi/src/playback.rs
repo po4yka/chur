@@ -1,4 +1,3 @@
-//! Bounded scalar access to SQLCipher-owned playback positions.
 #![expect(
     unsafe_code,
     reason = "the C ABI validates caller pointers for each synchronous call"
@@ -13,7 +12,6 @@ use crate::{
 use chur_catalog::playback;
 use chur_core::Id;
 
-/// Reads a local position. An absent or stale value is zero.
 /// # Safety
 /// `object` is null or points to a valid aligned reference, and `out_position_ms`
 /// is null or points to writable aligned u64 storage. Both live for this call.
@@ -43,7 +41,6 @@ pub unsafe extern "C" fn chur_playback_position_get(
     })
 }
 
-/// Saves one bounded local position. No caller pointer is retained.
 /// # Safety
 /// `object` is null or points to a valid aligned reference that lives for this call.
 #[unsafe(no_mangle)]

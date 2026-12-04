@@ -1,5 +1,3 @@
-//! Durable collection epoch rotation and eager object-key rewrap.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::Key;
 use chur_format::{
@@ -18,7 +16,6 @@ use crate::{
     store::insert_envelope_row,
 };
 
-/// Verified current state of one collection's epoch rotation.
 pub struct CollectionRotation {
     state: CollectionEpochState,
     complete: bool,
@@ -27,26 +24,22 @@ pub struct CollectionRotation {
 type RotationRow = (i64, Vec<u8>, i64, i64, Vec<u8>, i64);
 
 impl CollectionRotation {
-    /// Smallest active object still wrapped by the previous epoch.
     #[must_use]
     pub fn next_missing_object(&self) -> Option<&Id> {
         self.state.next_missing_object()
     }
 
-    /// Current envelope for one active object.
     #[must_use]
     pub fn envelope(&self, object_id: &Id) -> Option<&ObjectKeyEnvelope> {
         self.state.envelope(object_id)
     }
 
-    /// Whether no rewrap remains for the active or latest rotation.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
 }
 
-/// Loads and authenticates one collection's envelope and rotation projections.
 pub fn load(
     db: &CatalogDb,
     vault_id: Id,
@@ -57,7 +50,6 @@ pub fn load(
     load_connection(db.connection(), vault_id, collection_id, membership, root)
 }
 
-/// Projects a validated `CreateCollectionEpoch` payload inside its operation transaction.
 #[expect(
     clippy::too_many_arguments,
     reason = "the arguments are authenticated operation fields and unlocked key state"
@@ -162,7 +154,6 @@ pub fn project_begin(
     Ok(())
 }
 
-/// Projects one authenticated target-epoch object envelope inside its operation transaction.
 #[expect(
     clippy::too_many_arguments,
     reason = "the arguments are authenticated operation fields and unlocked key state"
@@ -203,10 +194,6 @@ pub fn project_rewrap(
         .envelope(&object_id)
         .ok_or_else(|| Error::new(ChurStatus::InternalFailure, "rewrap has no envelope"))?
         .encode();
-    // The old envelope wraps the object key under an epoch the removed member
-    // holds. It is deleted, not kept as a superseded row, in the transaction
-    // that commits its replacement; `secure_delete` overwrites the cell, and
-    // the caller truncates the WAL when the rotation completes.
     let active: i64 = transaction
         .query_row(
             "SELECT count(*) FROM object_key_envelopes WHERE object_id = ?1 AND status = ?2",
@@ -248,8 +235,6 @@ pub fn project_rewrap(
             CatalogCorrupt,
             "the active rotation row is absent"
         );
-        // A catalog written before superseded envelopes were deleted can still
-        // hold them. None of them is read, so the completed walk removes them.
         transaction
             .execute(
                 "DELETE FROM object_key_envelopes
@@ -267,7 +252,6 @@ pub fn project_rewrap(
     Ok(outcome)
 }
 
-/// Whether the latest rotation of one collection has completed.
 pub fn is_completed(connection: &Connection, collection_id: &Id) -> Result<bool> {
     let completed: Option<i64> = connection
         .query_row(
@@ -280,23 +264,10 @@ pub fn is_completed(connection: &Connection, collection_id: &Id) -> Result<bool>
     Ok(completed == Some(1))
 }
 
-/// The objects whose key a member removed by a completed rotation may hold.
-///
-/// A rewrap advances the envelope generation and keeps the object key, so an
-/// envelope above generation 1 names a key that predates a rotation. A
-/// trashed object is not rewrapped, so its envelope stays under an earlier
-/// epoch. Only the device that owns the rotation re-encrypts, so two devices
-/// never replace the same object. Received shared collections are not listed:
-/// their source vault re-encrypts them. ADR-0069 records the policy.
-///
-/// The smallest objects come first, so a large object that needs a whole
-/// session does not hold back the rest.
 pub fn reencryption_candidates(db: &CatalogDb, root: &Key) -> Result<Vec<Id>> {
     reencryption_query(db, root, &[ObjectState::Active, ObjectState::Trashed])
 }
 
-/// The number of objects still to re-encrypt, and of objects that cannot be
-/// re-encrypted because their original does not authenticate.
 pub fn reencryption_counts(db: &CatalogDb, root: &Key) -> Result<(u64, u64)> {
     let pending = reencryption_candidates(db, root)?.len();
     let corrupt = reencryption_query(db, root, &[ObjectState::Corrupt])?.len();
@@ -708,7 +679,6 @@ mod tests {
                 .query_row(sql, [], |row| row.get(0))
                 .expect("envelope count")
         };
-        // The rewrap deleted the old-epoch envelope instead of keeping it.
         assert_eq!(
             envelopes(
                 &fixture.db,
@@ -717,7 +687,6 @@ mod tests {
             ),
             1
         );
-        // A superseded row left by an earlier version goes when the walk completes.
         fixture
             .db
             .transaction(|transaction| {

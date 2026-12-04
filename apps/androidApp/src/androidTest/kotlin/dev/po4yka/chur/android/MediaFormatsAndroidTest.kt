@@ -25,7 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Native decoders read generated image, container, and interleaved PCM bytes. */
 @RunWith(AndroidJUnit4::class)
 class MediaFormatsAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()

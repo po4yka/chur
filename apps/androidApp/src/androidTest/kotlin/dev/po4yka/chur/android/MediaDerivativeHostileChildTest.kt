@@ -17,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** A child that breaks the result protocol must cost only its own operation. */
 @RunWith(AndroidJUnit4::class)
 class MediaDerivativeHostileChildTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -34,7 +33,6 @@ class MediaDerivativeHostileChildTest {
         assertHostileRegionFailsClosed(HostileDecoderService.SHORT)
     }
 
-    /** API 29 has no memfd; its PDF pages render in the platform child through a proxy descriptor. */
     @Test
     fun theApi29PdfPathRecognizesThroughThePlatformChild() = runBlocking {
         val result = requireNotNull(AndroidDerivativeClient(context, null, true)
@@ -51,7 +49,6 @@ class MediaDerivativeHostileChildTest {
         assertNull(AndroidDerivativeClient(context, hostile).recognize(ByteInput(byteArrayOf(1, 2, 3)), type) { false })
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
         assertTrue("the hostile result must fail at once: $elapsedMs ms", elapsedMs < 20_000)
-        // The parent survived and did not mark decoding failed: the next recognition works.
         val result = requireNotNull(AndroidDerivativeClient(context).recognize(ByteInput(textPng()), "image/png") { false })
         try {
             val text = result.bytes.decodeToString().lowercase()

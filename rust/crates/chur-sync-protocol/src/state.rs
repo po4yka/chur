@@ -1,5 +1,3 @@
-//! Accepted device-membership state.
-
 use std::collections::BTreeMap;
 
 use chur_core::limits::sync as bounds;
@@ -8,21 +6,12 @@ use chur_crypto::Commitment;
 
 use crate::membership::{EnrollmentRecord, RevocationRecord};
 
-/// Whether a known device may still author operations.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DeviceStatus {
-    /// The device may author operations and membership changes.
     Active,
-    /// The device is retained only for historical verification.
-    Revoked {
-        /// Highest accepted sequence on the pinned branch.
-        sequence: u64,
-        /// Digest at that sequence.
-        digest: Commitment,
-    },
+    Revoked { sequence: u64, digest: Commitment },
 }
 
-/// Public identity and acceptance status of one known device.
 #[derive(Clone)]
 pub struct DeviceMembership {
     signing_public_key: [u8; 32],
@@ -32,28 +21,23 @@ pub struct DeviceMembership {
 }
 
 impl DeviceMembership {
-    /// Current signing public key.
     #[must_use]
     pub const fn signing_public_key(&self) -> &[u8; 32] {
         &self.signing_public_key
     }
-    /// Keys accepted for historical device signatures, current key first.
     pub fn signing_public_keys(&self) -> impl Iterator<Item = &[u8; 32]> {
         std::iter::once(&self.signing_public_key).chain(self.historical_signing_keys.iter())
     }
-    /// Current recipient-encryption public key.
     #[must_use]
     pub const fn hpke_public_key(&self) -> &[u8; 32] {
         &self.hpke_public_key
     }
-    /// Current acceptance status.
     #[must_use]
     pub const fn status(&self) -> DeviceStatus {
         self.status
     }
 }
 
-/// Validated membership state for one vault.
 #[derive(Clone)]
 pub struct MembershipState {
     vault_id: Id,
@@ -63,7 +47,6 @@ pub struct MembershipState {
 }
 
 impl MembershipState {
-    /// Starts from a valid self-enrollment.
     pub fn bootstrap(record: &EnrollmentRecord) -> Result<Self> {
         record.verify_signature(record.signing_public_key())?;
         ensure!(
@@ -89,7 +72,6 @@ impl MembershipState {
         })
     }
 
-    /// Accepts one later enrollment carried by the named outer operation.
     pub fn accept_enrollment(
         &mut self,
         record: &EnrollmentRecord,
@@ -149,7 +131,6 @@ impl MembershipState {
         Ok(())
     }
 
-    /// Accepts one revocation carried by the named outer operation.
     pub fn accept_revocation(
         &mut self,
         record: &RevocationRecord,
@@ -190,7 +171,6 @@ impl MembershipState {
         Ok(())
     }
 
-    /// Whether the device may author new operations.
     #[must_use]
     pub fn is_active(&self, device_id: &Id) -> bool {
         self.devices
@@ -198,14 +178,12 @@ impl MembershipState {
             .is_some_and(|device| device.status == DeviceStatus::Active)
     }
 
-    /// Active device identifiers in canonical order.
     pub fn active_device_ids(&self) -> impl Iterator<Item = &Id> {
         self.devices.iter().filter_map(|(device_id, device)| {
             (device.status == DeviceStatus::Active).then_some(device_id)
         })
     }
 
-    /// Revoked chains with signed nonzero cutoffs, in identifier order after the cursor.
     pub fn retired_prefixes_after(
         &self,
         after: Option<Id>,
@@ -221,25 +199,21 @@ impl MembershipState {
             })
     }
 
-    /// Known device identity and status.
     #[must_use]
     pub fn device(&self, device_id: &Id) -> Option<&DeviceMembership> {
         self.devices.get(device_id)
     }
 
-    /// Latest accepted membership generation.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Latest accepted membership-chain head.
     #[must_use]
     pub const fn commitment(&self) -> &Commitment {
         &self.commitment
     }
 
-    /// Vault whose membership this state authenticates.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
@@ -463,13 +437,11 @@ mod tests {
         );
         assert_eq!(state.generation(), 32);
         assert!(!state.is_active(&id(99)));
-        // A key rotation for an existing device does not add a device.
         let rotation = enroll(2, 33, previous);
         state
             .accept_enrollment(&rotation, &id(2), 33)
             .expect("rotation at the limit");
         previous = rotation.commitment();
-        // A revoked device no longer counts, so revocation makes room.
         let revocation = RevocationRecord::new(id(1), id(12), 1, [8; 32], 34, id(2), previous)
             .expect("revocation")
             .sign(&key);

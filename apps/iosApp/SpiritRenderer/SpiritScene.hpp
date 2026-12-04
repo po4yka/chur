@@ -5,8 +5,6 @@
 #include <string>
 
 namespace chur {
-// All methods, including destruction, run on the UIKit main thread.
-// Owns its Engine. The caller owns and retains the CAMetalLayer for this lifetime.
 class SpiritScene final {
 public:
     SpiritScene(void* metalLayer, const uint8_t* glb, size_t byteCount);
@@ -23,4 +21,4 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
-} // namespace chur
+}

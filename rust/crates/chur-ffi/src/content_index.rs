@@ -1,4 +1,3 @@
-//! Bounded control records for the SQLCipher-owned local content index.
 #![expect(
     unsafe_code,
     reason = "the C ABI validates caller pointers for each call"
@@ -101,8 +100,6 @@ unsafe fn control(
             return Err(chur_core::err!(InvalidInput, "the handle is not a session"));
         };
         let mut guard = registry::lock(guarded);
-        // The response bound is reserved first, so a response within it never
-        // regrows and releases a smaller buffer of index text without a wipe.
         let mut out = Zeroizing::new(Vec::with_capacity(CAPACITY));
         body(guard.catalog()?, &mut r, &mut out)?;
         ensure!(
@@ -115,7 +112,6 @@ unsafe fn control(
         unsafe { api::write_out(written, out.len()) }
     })
 }
-/// Lists at most one hundred current original streams by opaque object ID.
 /// # Safety
 /// The request must be readable for `len` bytes. The destination must be
 /// writable for `capacity` bytes and the count pointer must be writable.
@@ -168,7 +164,6 @@ pub unsafe extern "C" fn chur_content_index_candidates(
         )
     }
 }
-/// Commits bounded text only if its current original stream still matches.
 /// # Safety
 /// All pointers follow the same synchronous buffer contract as candidates.
 #[unsafe(no_mangle)]
@@ -208,7 +203,6 @@ pub unsafe extern "C" fn chur_content_index_put(
         )
     }
 }
-/// Removes derived content text without removing metadata search.
 /// # Safety
 /// All pointers follow the same synchronous buffer contract as candidates.
 #[unsafe(no_mangle)]

@@ -23,7 +23,6 @@ import platform.Foundation.*
 import platform.posix.*
 import kotlin.test.*
 
-/** Import, real native video decode, encrypted seeks and byte-exact native export. No decoder skips. */
 class HevcMain10PlayerIosTest {
     @Test fun sdr10_hvc1_survives_import_play_seek_and_export() = checkRoundTrip("sdr10-hvc1.mp4")
     @Test fun sdr10_hev1_keeps_original_export_and_reports_unsupported_video() = checkRoundTrip("sdr10-hev1.mp4", playable = false)
@@ -63,7 +62,6 @@ class HevcMain10PlayerIosTest {
             assertEquals(0, unlink(path), "Playback must use the encrypted object after picker scratch is removed")
             assertContentEquals(original, vault.readRange(imported.objectId, 0, original.size), name)
 
-            // Export through the native export operation, not by writing readRange bytes.
             val exportPath = "$root/export.mp4"
             val output = open(exportPath, O_WRONLY or O_CREAT or O_EXCL, 384)
             assertTrue(output >= 0)
@@ -95,7 +93,6 @@ class HevcMain10PlayerIosTest {
                 waitFor { CMTimeGetSeconds(nativePlayer.currentTime()) >= 0.12 || item.error != null }
                 assertNull(item.error, "$name play")
                 assertTrue(CMTimeGetSeconds(nativePlayer.currentTime()) >= 0.12, "$name playback must advance")
-                // A video frame proves HEVC decoding; an advancing AAC clock alone does not.
                 var decoded: CVPixelBufferRef? = null
                 waitFor {
                     decoded = video.copyPixelBufferForItemTime(nativePlayer.currentTime(), null)
@@ -116,9 +113,6 @@ class HevcMain10PlayerIosTest {
                 assertNull(item.error, "$name resume")
                 assertTrue(CMTimeGetSeconds(nativePlayer.currentTime()) >= 0.12, "$name playback after seek")
             } else {
-                // AVPlayer accepts the AAC track even though the video's native
-                // sample entry is unplayable. The same guard used by the UI must
-                // reject this before it starts misleading audio-only playback.
                 assertFalse(item.asset.playable, name)
                 val problem = assertNotNull(iosVideoPlaybackSupportProblem(item))
                 assertEquals(PlaybackProblem.UNSUPPORTED, problem, name)
@@ -127,8 +121,6 @@ class HevcMain10PlayerIosTest {
             }
             assertFalse(nativePlayer.allowsExternalPlayback)
             assertNull(nativeLoader.problem.value)
-            // Match viewer disposal before lock. A separately held original
-            // reader must also become invalid when the vault closes the session.
             val heldReader = vault.leaseReader(imported.objectId)
             nativePlayer.pause()
             nativePlayer.replaceCurrentItemWithPlayerItem(null)

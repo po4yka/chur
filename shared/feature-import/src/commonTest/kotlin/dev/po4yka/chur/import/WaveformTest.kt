@@ -7,13 +7,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The waveform folding of `docs/interop/MEDIA_PIPELINE.md` §6.1.
- *
- * The platform decoders that feed this cannot run in a host test, and the
- * folding is exactly the part that must not differ between them, which is why
- * it lives in common code and is tested here.
- */
 class WaveformTest {
 
     @Test
@@ -29,8 +22,6 @@ class WaveformTest {
         assertNull(Waveform.peaksOf(ByteArray(4)))
         assertNull(Waveform.peaksOf(ByteArray(16)))
         val record = Waveform.record(1_000, ByteArray(8) { 1 })
-        // A wrong version, a non-zero reserved byte, and a length that
-        // contradicts the count are each refused; Rust refuses the same three.
         assertNull(Waveform.peaksOf(record.copyOf().also { it[0] = 2 }))
         assertNull(Waveform.peaksOf(record.copyOf().also { it[1] = 1 }))
         assertNull(Waveform.peaksOf(record + byteArrayOf(0)))
@@ -50,12 +41,6 @@ class WaveformTest {
         assertTrue(assertNotNull(Waveform.peaksOf(quiet.encode(500))).all { it == 0.toByte() })
     }
 
-    /**
-     * `Short.MIN_VALUE` has no positive counterpart in a `Short`. Negating it in
-     * place wraps it back to itself, which reads as the quietest sample instead
-     * of the loudest, so a recording clipped at the negative rail would draw as
-     * silence.
-     */
     @Test
     fun the_loudest_negative_sample_is_not_read_as_silence() {
         val accumulator = Waveform.Accumulator(expectedFrames = 2, buckets = 2)
@@ -78,28 +63,16 @@ class WaveformTest {
     @Test
     fun little_endian_sample_blocks_fold_the_same_as_single_samples() {
         val block = Waveform.Accumulator(expectedFrames = 4, buckets = 2)
-        // 0x0100 = 256 and 0x7fff = 32767, as little-endian pairs.
         block.addAll(byteArrayOf(0x00, 0x01, 0x00, 0x01, 0xff.toByte(), 0x7f, 0x00, 0x00))
         val singles = Waveform.Accumulator(expectedFrames = 4, buckets = 2)
         listOf<Short>(256, 256, 32_767, 0).forEach(singles::add)
         assertTrue(block.encode(10).contentEquals(singles.encode(10)))
     }
 
-    /**
-     * A container that reports no duration is ordinary: Android returns zero
-     * when `METADATA_KEY_DURATION` is absent and iOS maps a NaN duration to
-     * zero. §6.1 calls the record "a peak envelope over equal slices of a
-     * recording", so an envelope that wrapped and folded a later passage onto
-     * an earlier one would be a superposition of several rather than one.
-     */
     @Test
     fun a_recording_of_unknown_length_produces_one_envelope_and_not_several() {
         val buckets = 8
         val accumulator = Waveform.Accumulator(expectedFrames = 0, buckets = buckets)
-        // Forty times past one pass over the buckets, rising monotonically. An
-        // envelope that wrapped would put a late, loud passage in an early
-        // bucket and the result would not be monotonic; one that widens its
-        // slice stays monotonic and simply uses fewer buckets.
         val total = buckets * 40
         repeat(total) { index -> accumulator.add((index + 1).toShort()) }
         val peaks = assertNotNull(Waveform.peaksOf(accumulator.encode(0)))
@@ -121,11 +94,6 @@ class WaveformTest {
         assertTrue(peaks.drop(used).all { it == 0 }, "a bucket past the recording is not empty")
     }
 
-    /**
-     * §6 lists the waveform beside the data records rather than the pictures,
-     * and §12 gives it no long edge. A generator that asked for one would be
-     * asking the wrong question.
-     */
     @Test
     fun a_waveform_has_no_long_edge_and_audio_attempts_it_before_optional_artwork() {
         assertNull(MediaBounds.longEdge(StreamKind.AUDIO_WAVEFORM))

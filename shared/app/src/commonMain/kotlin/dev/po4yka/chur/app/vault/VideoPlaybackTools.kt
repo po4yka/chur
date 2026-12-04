@@ -37,7 +37,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Explicit, private viewing-copy controls shared by the native players. */
 @Composable
 internal fun VideoPlaybackTools(
     source: PlaybackSource,
@@ -78,8 +77,6 @@ internal fun VideoPlaybackTools(
         if (copy != null) { useCopy = true; message = null } else if (!busy) confirm = true
     }) else null
     Box(modifier.background(ViewerColors.canvas)) {
-        // Dispose the native player while another decoder owns the operation.
-        // Reopening it after cancel or completion uses its usual encrypted reader.
         val activeCopy = remember(copy, source.onVerify, source.onExport) {
             copy?.let { PlaybackSource(it.vault, it.objectId, it.contentType, it.plaintextSize, it.kind,
                 onVerify = source.onVerify, onExport = source.onExport) }

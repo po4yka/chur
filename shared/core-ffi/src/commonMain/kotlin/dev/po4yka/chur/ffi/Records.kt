@@ -2,57 +2,28 @@ package dev.po4yka.chur.ffi
 
 import dev.po4yka.chur.core.model.ChurStatus
 
-/**
- * The canonical boundary records of `docs/interop/FFI_CONTRACT.md` §6.4 and
- * §6.5.
- *
- * Every one is big-endian, which `docs/format/CANONICAL_ENCODING_V1.md` §3
- * fixes for every Chur integer, and every decoder rejects trailing bytes, which
- * the same section requires. These are boundary bytes rather than persisted
- * ones, so a truncated record is [ChurStatus.INVALID_INPUT] rather than a
- * corruption verdict.
- *
- * Nothing here is an encoder for a persisted record. §13 of that document
- * reserves that for Rust, and this file decodes what Rust produced.
- */
-
-/** Length of the identifier of `CANONICAL_ENCODING_V1.md` §8. */
 const val ID_LENGTH: Int = 16
 
-/** Length of the page cursor of `CATALOG_SCHEMA_V1.md` §16.2. */
 const val CURSOR_LENGTH: Int = 42
 
-/** Length of `ObjectProjectionV1` of `CATALOG_SCHEMA_V1.md` §16.1. */
 const val PROJECTION_LENGTH: Int = 79
 
-/** Length of the `ChurPageV1` header of `FFI_CONTRACT.md` §6.4. */
 const val PAGE_HEADER_LENGTH: Int = 63
 
-/** Length of the device secret a slot operation hands back, §6.5. */
 const val SECRET_LENGTH: Int = 32
 
-/** The 96-bit GCM nonce of `KEY_SLOTS.md` §4. */
 const val GCM_NONCE_LENGTH: Int = 12
 
-/** A wrapped 32-byte key and its 16-byte tag. */
 const val WRAPPED_KEY_LENGTH: Int = 48
 
-/** Length of an Ed25519 or X25519 public key. */
 const val PUBLIC_KEY_LENGTH: Int = 32
 
 private const val SHARING_BUNDLE_BYTES_MAX: Long = 16L * 1024 * 1024
 private const val SHARING_RECORDS_MAX: Int = 4_096
 private const val SHARING_ISSUERS_MAX: Int = 257
 
-/**
- * The largest recovery phrase, §6.5.
- *
- * Twenty-four words of the BIP-39 English list, whose longest entry is eight
- * characters, plus the separators.
- */
 const val RECOVERY_PHRASE_MAX: Int = 24 * 9
 
-/** One row of a library page, §16.1. */
 data class ObjectProjection(
     val objectId: ByteArray,
     val primaryStreamId: ByteArray,
@@ -69,7 +40,6 @@ data class ObjectProjection(
     val integritySummary: Int,
     val thumbnailReady: Boolean,
 ) {
-    /** The identifier as lowercase hexadecimal, for a key in a list. */
     val id: String get() = objectId.toHex()
 
     override fun equals(other: Any?): Boolean = other is ObjectProjection && id == other.id
@@ -77,7 +47,6 @@ data class ObjectProjection(
     override fun hashCode(): Int = id.hashCode()
 }
 
-/** One page of results, §16.2. */
 data class ObjectPage(
     val objects: List<ObjectProjection>,
     val totalCount: Long,
@@ -93,7 +62,6 @@ data class ObjectPage(
     override fun hashCode(): Int = objects.hashCode() * 31 + catalogGeneration.hashCode()
 }
 
-/** One album, §6.5. */
 data class AlbumSummary(
     val albumId: ByteArray,
     val memberCount: Long,
@@ -112,7 +80,6 @@ data class AlbumSummary(
             (parentId?.toHex()?.hashCode() ?: 0)) * 31 + position.hashCode()
 }
 
-/** One private tag for the selection picker. */
 data class TagSummary(val tagId: ByteArray, val name: String) {
     val id: String get() = tagId.toHex()
 
@@ -121,11 +88,9 @@ data class TagSummary(val tagId: ByteArray, val name: String) {
     override fun hashCode(): Int = id.hashCode() * 31 + name.hashCode()
 }
 
-/** One key slot, §6.5. */
 data class SlotSummary(val slotId: ByteArray, val slotType: Int, val generation: Long) {
     val id: String get() = slotId.toHex()
 
-    /** The family name `docs/security/KEY_SLOTS.md` §1 uses. */
     val familyName: String
         get() = when (slotType) {
             1 -> "Password"
@@ -136,7 +101,6 @@ data class SlotSummary(val slotId: ByteArray, val slotType: Int, val generation:
             else -> "Unknown"
         }
 
-    /** Whether the family is portable, which §10 of that document fixes. */
     val portable: Boolean get() = slotType == 1 || slotType == 4
 
     override fun equals(other: Any?): Boolean = other is SlotSummary && id == other.id
@@ -144,7 +108,6 @@ data class SlotSummary(val slotId: ByteArray, val slotType: Int, val generation:
     override fun hashCode(): Int = id.hashCode()
 }
 
-/** One object's detail record, §6.5. */
 data class ObjectDetail(
     val captureTimeMs: Long,
     val importTimeMs: Long,
@@ -159,7 +122,6 @@ data class ObjectDetail(
     val tags: List<Pair<ByteArray, String>>,
 )
 
-/** Public material needed to discover and address one sharing device. */
 class SharingIdentity(
     val vaultId: ByteArray,
     val deviceId: ByteArray,
@@ -170,13 +132,11 @@ class SharingIdentity(
     val initialOperation: ByteArray,
 )
 
-/** The current default cryptographic collection and its known recipients. */
 class SharingOverview(
     val collectionId: ByteArray,
     val members: List<SharingMember>,
 )
 
-/** One current or historical recipient device of the default collection. */
 class SharingMember(
     val vaultId: ByteArray,
     val deviceId: ByteArray,
@@ -186,21 +146,18 @@ class SharingMember(
     val verified: Boolean,
 )
 
-/** Identity authenticated from a self-signed initial enrollment. */
 class SharingRecipient(
     val vaultId: ByteArray,
     val deviceId: ByteArray,
     val fingerprint: String,
 )
 
-/** One cumulative collection-sharing permission profile. */
 enum class SharingPermission(val code: Int) {
     READ(0x01),
     CONTRIBUTE(0x03),
     MANAGE_MEMBERS(0x07),
 }
 
-/** Canonical records the sender uploads in dependency order. */
 class PreparedShare(
     val membership: ByteArray,
     val membershipOperation: ByteArray,
@@ -208,13 +165,11 @@ class PreparedShare(
     val grantOperation: ByteArray,
 )
 
-/** One current recipient grant and its authenticated outer operation. */
 class PreparedGrant(
     val grant: ByteArray,
     val operation: ByteArray,
 )
 
-/** One bounded, resumable forward-only recipient revocation batch. */
 class PreparedShareRevocation(
     val membership: ByteArray,
     val membershipOperation: ByteArray,
@@ -223,19 +178,16 @@ class PreparedShareRevocation(
     val rotationComplete: Boolean,
 )
 
-/** Public identity evidence for one issuer of sharing records. */
 class SharingIssuerEvidence(
     val membership: List<ByteArray>,
     val operations: List<ByteArray>,
 )
 
-/** One collection membership record and its authenticated outer operation. */
 class SharingMembershipEvidence(
     val membership: ByteArray,
     val operation: ByteArray,
 )
 
-/** Relay evidence consumed atomically by `chur_sharing_accept`. */
 class ShareAcceptance(
     val issuers: List<SharingIssuerEvidence>,
     val membership: List<SharingMembershipEvidence>,
@@ -243,7 +195,6 @@ class ShareAcceptance(
     val grantOperation: ByteArray,
 )
 
-/** One source object with native-authored collection operations. */
 class SharedSourceObject(
     val collectionId: ByteArray,
     val objectId: ByteArray,
@@ -254,9 +205,6 @@ class SharedSourceObject(
     val commitOperation: ByteArray,
 )
 
-/** One bounded committed ciphertext range from the source vault. */
-
-/** Decodes a native source publication page without inspecting signed payloads. */
 fun decodeSharedSourcePage(
     collectionId: ByteArray,
     bytes: ByteArray,
@@ -283,14 +231,12 @@ fun decodeSharedSourcePage(
     return objects
 }
 
-/** One signed shared object whose ciphertext is still absent locally. */
 class SharedDownload(
     val objectId: ByteArray,
     val storeId: ByteArray,
     val length: ULong,
 )
 
-/** Native-verifier output for one collection-operation page. */
 class SharedReceivePlan(
     val sourceVaultId: ByteArray,
     val collectionId: ByteArray,
@@ -299,7 +245,6 @@ class SharedReceivePlan(
     val downloads: List<SharedDownload>,
 )
 
-/** Frames a bounded page without decoding or trusting its encrypted content. */
 fun encodeSharedOperationPage(operations: List<ByteArray>): ByteArray {
     require(operations.size <= SHARING_RECORDS_MAX) { "too many shared operations" }
     val size = operations.fold(4L) { total, record -> total + 4 + record.size }
@@ -321,7 +266,6 @@ fun encodeSharedOperationPage(operations: List<ByteArray>): ByteArray {
     return bytes
 }
 
-/** Decodes only native-authenticated identifiers and lengths. */
 fun decodeSharedReceivePlan(bytes: ByteArray, length: Int): SharedReceivePlan {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -342,7 +286,6 @@ fun decodeSharedReceivePlan(bytes: ByteArray, length: Int): SharedReceivePlan {
     return SharedReceivePlan(sourceVaultId, collectionId, selector, pending, downloads)
 }
 
-/** Encodes one opaque recipient identity-vault history for §6.13. */
 fun encodeSharingIssuerEvidence(evidence: SharingIssuerEvidence): ByteArray {
     require(evidence.membership.size <= SHARING_RECORDS_MAX) { "too many issuer memberships" }
     require(evidence.operations.size <= SHARING_RECORDS_MAX) { "too many issuer operations" }
@@ -374,7 +317,6 @@ fun encodeSharingIssuerEvidence(evidence: SharingIssuerEvidence): ByteArray {
     return bytes
 }
 
-/** One device position that native signature and sequence checks accepted. */
 data class SyncDeviceHead(val deviceId: ByteArray, val sequence: ULong)
 
 class DevicePairingRequest(val request: ByteArray, val fingerprint: String)
@@ -517,7 +459,6 @@ fun decodeSyncHeads(bytes: ByteArray, length: Int): List<SyncDeviceHead> {
     return heads
 }
 
-/** Decodes the collection-sharing identity record of §6.9. */
 fun decodeSharingIdentity(bytes: ByteArray, length: Int): SharingIdentity {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -536,7 +477,6 @@ fun decodeSharingIdentity(bytes: ByteArray, length: Int): SharingIdentity {
     return identity
 }
 
-/** Decodes the active default-collection members of §6.14. */
 fun decodeSharingOverview(bytes: ByteArray, length: Int): SharingOverview {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -562,7 +502,6 @@ fun decodeSharingOverview(bytes: ByteArray, length: Int): SharingOverview {
     return SharingOverview(collectionId, members)
 }
 
-/** Decodes an authenticated initial enrollment preview of §6.14. */
 fun decodeSharingRecipient(bytes: ByteArray, length: Int): SharingRecipient {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -574,7 +513,6 @@ fun decodeSharingRecipient(bytes: ByteArray, length: Int): SharingRecipient {
     return recipient
 }
 
-/** Decodes the prepared share record of §6.10. */
 fun decodePreparedShare(bytes: ByteArray, length: Int): PreparedShare {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -590,7 +528,6 @@ fun decodePreparedShare(bytes: ByteArray, length: Int): PreparedShare {
     return share
 }
 
-/** Decodes the prepared recipient revocation record of §6.12. */
 fun decodePreparedShareRevocation(bytes: ByteArray, length: Int): PreparedShareRevocation {
     val reader = RecordReader(bytes, length)
     if (reader.short() != 1) {
@@ -619,7 +556,6 @@ fun decodePreparedShareRevocation(bytes: ByteArray, length: Int): PreparedShareR
     return record
 }
 
-/** Encodes the bounded share acceptance bundle of §6.11. */
 fun encodeShareAcceptance(share: ShareAcceptance): ByteArray {
     require(share.issuers.size <= SHARING_ISSUERS_MAX) { "too many sharing issuers" }
     require(share.membership.size <= SHARING_RECORDS_MAX) { "too many membership records" }
@@ -678,7 +614,6 @@ fun encodeShareAcceptance(share: ShareAcceptance): ByteArray {
     return bytes
 }
 
-/** Decodes `ChurPageV1`, §6.4. */
 fun decodeObjectPage(bytes: ByteArray, length: Int): ObjectPage {
     val reader = RecordReader(bytes, length)
     val total = reader.long()
@@ -695,7 +630,6 @@ fun decodeObjectPage(bytes: ByteArray, length: Int): ObjectPage {
     return ObjectPage(objects, total, generation, if (cursorPresent == 1) cursor else null)
 }
 
-/** Decodes one `ObjectProjectionV1`, §16.1. */
 fun decodeProjection(bytes: ByteArray): ObjectProjection {
     val reader = RecordReader(bytes, bytes.size)
     val projection = ObjectProjection(
@@ -718,7 +652,6 @@ fun decodeProjection(bytes: ByteArray): ObjectProjection {
     return projection
 }
 
-/** Decodes `ChurAlbumListV2`, §6.19. */
 fun decodeAlbumList(bytes: ByteArray, length: Int): List<AlbumSummary> {
     val reader = RecordReader(bytes, length)
     val count = reader.int()
@@ -734,7 +667,6 @@ fun decodeAlbumList(bytes: ByteArray, length: Int): List<AlbumSummary> {
     return albums
 }
 
-/** Decodes the bounded private tag list. */
 fun decodeTagList(bytes: ByteArray, length: Int): List<TagSummary> {
     val reader = RecordReader(bytes, length)
     val count = reader.int()
@@ -746,7 +678,6 @@ fun decodeTagList(bytes: ByteArray, length: Int): List<TagSummary> {
     return tags
 }
 
-/** Decodes `ChurSlotListV1`, §6.5. */
 fun decodeSlotList(bytes: ByteArray, length: Int): List<SlotSummary> {
     val reader = RecordReader(bytes, length)
     val count = reader.int()
@@ -758,20 +689,12 @@ fun decodeSlotList(bytes: ByteArray, length: Int): List<SlotSummary> {
     return slots
 }
 
-/**
- * What the Android Keystore needs to wrap the root, §6.6.
- *
- * [rootSecret] is the vault root. `KEY_SLOTS.md` §4 puts the AEAD in the
- * Keystore, so the bytes have to reach it; ADR-0041 records the exception and
- * requires the holder to clear the array as soon as the wrap returns.
- */
 class KeystoreEnrollment(
     val alias: ByteArray,
     val aad: ByteArray,
     val rootSecret: ByteArray,
 )
 
-/** What the Android Keystore needs to unwrap the root, §6.6. Nothing is secret. */
 data class KeystoreMaterial(
     val alias: ByteArray,
     val aad: ByteArray,
@@ -788,7 +711,6 @@ data class KeystoreMaterial(
     override fun hashCode(): Int = alias.contentHashCode()
 }
 
-/** Decodes the enrollment record of §6.6. */
 fun decodeKeystoreEnrollment(bytes: ByteArray, length: Int): KeystoreEnrollment {
     val reader = RecordReader(bytes, length)
     val enrollment = KeystoreEnrollment(
@@ -800,7 +722,6 @@ fun decodeKeystoreEnrollment(bytes: ByteArray, length: Int): KeystoreEnrollment 
     return enrollment
 }
 
-/** Decodes the material record of §6.6. */
 fun decodeKeystoreMaterial(bytes: ByteArray, length: Int): List<KeystoreMaterial> {
     val reader = RecordReader(bytes, length)
     val count = reader.int()
@@ -819,7 +740,6 @@ fun decodeKeystoreMaterial(bytes: ByteArray, length: Int): List<KeystoreMaterial
     return material
 }
 
-/** Decodes `ChurObjectMetadataV1`, §6.5. */
 fun decodeObjectDetail(bytes: ByteArray, length: Int): ObjectDetail {
     val reader = RecordReader(bytes, length)
     val detail = ObjectDetail(
@@ -841,7 +761,6 @@ fun decodeObjectDetail(bytes: ByteArray, length: Int): ObjectDetail {
     return detail
 }
 
-/** Lowercase hexadecimal, which is how every identifier is shown and keyed. */
 fun ByteArray.toHex(): String {
     val digits = "0123456789abcdef"
     val out = StringBuilder(size * 2)
@@ -853,7 +772,6 @@ fun ByteArray.toHex(): String {
     return out.toString()
 }
 
-/** Parses 32 lowercase hexadecimal characters into an identifier. */
 fun String.fromHex(): ByteArray {
     require(length % 2 == 0) { "a hexadecimal string has an even length" }
     return ByteArray(length / 2) { index ->
@@ -870,12 +788,6 @@ private fun digitOf(character: Char): Int = when (character) {
     else -> throw IllegalArgumentException("not a hexadecimal digit")
 }
 
-/**
- * A big-endian reader over a boundary record.
- *
- * It fails with [ChurFailure] rather than an index exception, so a truncated
- * record reaches the caller as the status the boundary would have used.
- */
 private class RecordReader(private val bytes: ByteArray, private val limit: Int) {
     private var at = 0
 
@@ -926,7 +838,6 @@ private class RecordReader(private val bytes: ByteArray, private val limit: Int)
         return take(length).decodeToString()
     }
 
-    /** A `u32` length and the bytes it counts. */
     fun bounded(): ByteArray = take(int())
 
     fun requireExhausted() {
@@ -945,7 +856,6 @@ private class RecordReader(private val bytes: ByteArray, private val limit: Int)
     }
 }
 
-/** One verified durable local collection-operation publication. */
 class CollectionOutbound(val cursor: ULong, val collectionId: ByteArray, val record: ByteArray)
 
 fun decodeCollectionOutbound(bytes: ByteArray, length: Int): List<CollectionOutbound> {

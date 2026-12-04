@@ -36,22 +36,12 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 
-/**
- * The Android codec side of `MEDIA_PIPELINE.md` §1.
- *
- * Every decode opens its own stream from the content URI rather than reusing
- * the descriptor the import is reading. Two readers of one descriptor share a
- * file position, so a probe would leave the import to start from wherever the
- * probe stopped, and the descriptor belongs to the import: closing or seeking
- * it here would be reaching into another operation's resource.
- */
 class AndroidMediaCodec private constructor(
     private val resolver: ContentResolver,
     private val decoderContext: Context?,
     private val sourceDescriptor: ParcelFileDescriptor?,
     private val sourceOffset: Long = 0,
     private val sourceLength: Long? = null,
-    /** In a decoder child: the parent's byte-range reader. No descriptor or URI is used. */
     private val remote: RemoteSource? = null,
 ) : MediaCodec {
     constructor(resolver: ContentResolver) : this(resolver, null, null)
@@ -69,15 +59,6 @@ class AndroidMediaCodec private constructor(
         return AndroidDerivativeClient(context).derive(media, probe, kind, cancelRequested)
     }
 
-    /**
-     * Opens a picked content URI, §3.
-     *
-     * The provider's length and type are hints. `OpenableColumns` is where a
-     * Storage Access Framework provider publishes them, and a provider that
-     * publishes neither is ordinary rather than an error: §3 makes the length
-     * optional and Rust re-derives the authenticated size from the final commit
-     * record.
-     */
     fun open(uri: Uri, asFile: Boolean = false): PickedMedia? {
         val descriptor: ParcelFileDescriptor = try {
             resolver.openFileDescriptor(uri, "r") ?: return null
@@ -94,7 +75,6 @@ class AndroidMediaCodec private constructor(
             var name: String? = null
             var size: Long? = null
             var taken: Long? = null
-            // Metadata is optional. A provider can allow byte reads while refusing a query.
             runCatching { resolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -105,8 +85,6 @@ class AndroidMediaCodec private constructor(
                     if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) {
                         size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
                     }
-                    // The photo picker and the media store publish the time
-                    // an item was taken under one column name.
                     val takenColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
                     if (takenColumn >= 0 && !cursor.isNull(takenColumn)) {
                         taken = cursor.getLong(takenColumn).takeIf { it > 0 }
@@ -137,22 +115,9 @@ class AndroidMediaCodec private constructor(
         }
     }
 
-    /**
-     * The capture time the source itself records, for a provider that
-     * publishes none, §8.1 of the catalog.
-     *
-     * A document provider has no taken-time column, so the time is read
-     * from the file: a photo's EXIF original time, and a video container's
-     * creation date. Each read opens its own stream, as every decode here
-     * does. The value is a hint, `MEDIA_PIPELINE.md` §3, and Rust stores a
-     * substituted time for an absent one.
-     */
     private fun embeddedCaptureTime(uri: Uri, type: String): Long? = when {
         type.startsWith("image/") -> read(uri) { stream ->
             val exif = ExifInterface(stream)
-            // The offset tag is API 30. The name is a constant the compiler
-            // inlines, and an API 29 reader that does not know the tag
-            // returns null, so the time is read in the device's zone.
             exifCaptureTimeMs(
                 exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
                 exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
@@ -171,8 +136,6 @@ class AndroidMediaCodec private constructor(
         }
         val type = normalizeType(media.contentTypeHint)
         val uri = uriOf(media) ?: return ProbedMedia(MediaBounds.CLASS_OPAQUE, 0, 0, 0, type)
-        // Provider MIME and file names can be absent or wrong. A native decoder
-        // or extractor must confirm media from the bytes before classification.
         probeImage(uri, type)?.let { return it }
         withRetriever(uri) { retriever ->
             val nativeType = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
@@ -190,13 +153,6 @@ class AndroidMediaCodec private constructor(
         else ProbedMedia(MediaBounds.CLASS_OPAQUE, 0, 0, 0, type)
     }
 
-    /**
-     * Reads an image's dimensions without decoding its pixels.
-     *
-     * `inJustDecodeBounds` is what makes §12's "rejected before decode" true:
-     * the header is read, the bounds are checked, and a source above them never
-     * reaches the decoder.
-     */
     private fun probeImage(uri: Uri, type: String): ProbedMedia? {
         if (isJpegXl(uri)) return withJpegXl(uri) { decoder ->
             ProbedMedia(MediaBounds.CLASS_IMAGE, decoder.width, decoder.height, 0, "image/jxl")
@@ -214,7 +170,6 @@ class AndroidMediaCodec private constructor(
         )
     }
 
-    /** A RAW preview is optional; the original RAW bytes remain the source. */
     private fun probeRawThumbnail(uri: Uri, type: String): ProbedMedia? {
         if (type !in RAW_TYPES) return null
         return read(uri) { stream ->
@@ -282,9 +237,6 @@ class AndroidMediaCodec private constructor(
                 Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
             }
             if (cancelRequested()) return null
-            // The native retriever maps HDR video to SDR on API 30+. This
-            // separate canvas converts SDR gamut (including Display P3) to
-            // sRGB; it must not retag HDR pixels as if they were already SDR.
             val output = if (probe.mediaClass == MediaBounds.CLASS_VIDEO) {
                 val targetBitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888,
                     false, ColorSpace.get(ColorSpace.Named.SRGB))
@@ -292,7 +244,6 @@ class AndroidMediaCodec private constructor(
                 Canvas(targetBitmap).drawBitmap(scaled, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
                 targetBitmap
             } else if (probe.contentType == "image/jxl" && scaled.hasAlpha()) {
-                // JPEG has no alpha. Composite JXL pixels over white.
                 val targetBitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888,
                     false, ColorSpace.get(ColorSpace.Named.SRGB))
                 srgb = targetBitmap
@@ -304,8 +255,6 @@ class AndroidMediaCodec private constructor(
             } else scaled
             val out = ClearingByteArrayOutputStream()
             try {
-                // The source orientation is now in the pixels. No EXIF
-                // orientation is copied into this baseline JPEG.
                 val encoded = output.compress(Bitmap.CompressFormat.JPEG, MediaBounds.quality(kind), out)
                 if (!encoded || cancelRequested()) return null
                 val bytes = out.toByteArray()
@@ -320,8 +269,6 @@ class AndroidMediaCodec private constructor(
     }
 
     private fun videoFrame(uri: Uri, width: Int, height: Int, cancelRequested: () -> Boolean): Bitmap? {
-        // Android 10's retriever lacks the native HDR capture/tone-map path.
-        // Keep that original playable/exportable, with an unavailable preview.
         if (Build.VERSION.SDK_INT < 30 && videoColorTransfer(uri) in
             listOf(MediaFormat.COLOR_TRANSFER_ST2084, MediaFormat.COLOR_TRANSFER_HLG)) return null
         val frame = withRetriever(uri) {
@@ -352,7 +299,6 @@ class AndroidMediaCodec private constructor(
         } finally { extractor.release() }
     }
 
-    /** Sets the extractor source for the duration of [body]. */
     private fun <T> withExtractorSource(uri: Uri, extractor: MediaExtractor, body: () -> T): T? {
         remote?.let { extractor.setDataSource(it.mediaDataSource()); return body() }
         return openDecodeDescriptor(uri)?.use {
@@ -362,23 +308,14 @@ class AndroidMediaCodec private constructor(
         }
     }
 
-    /** Optional embedded artwork never changes the audio's dimensions or import outcome. */
     private fun deriveArtwork(uri: Uri, kind: StreamKind, cancelRequested: () -> Boolean): Derivative? {
         val bytes = extractArtwork(uri, cancelRequested) ?: return null
         return try { decodeArtwork(bytes, kind, cancelRequested) } finally { bytes.fill(0) }
     }
 
-    /**
-     * The encoded embedded picture of an audio file, at most the §12 cap.
-     *
-     * The platform media process extracts it. The isolated decoder decodes it,
-     * because its encoded image is as untrusted as the audio file.
-     */
     internal fun extractArtwork(uri: Uri, cancelRequested: () -> Boolean): ByteArray? = try {
         withRetriever(uri) { retriever ->
             if (cancelRequested()) return@withRetriever null
-            // Android returns a complete byte array; its native allocation cannot
-            // be bounded through this API. Reject it before any pixel decode.
             val bytes = retriever.embeddedPicture ?: return@withRetriever null
             if (cancelRequested() || bytes.size > MediaBounds.AUDIO_ART_ENCODED_MAX_BYTES) {
                 bytes.fill(0)
@@ -389,11 +326,9 @@ class AndroidMediaCodec private constructor(
     } catch (_: RuntimeException) {
         null
     } catch (_: OutOfMemoryError) {
-        // Artwork is optional, including when the platform cannot allocate it.
         null
     }
 
-    /** Never throws for malformed artwork: artwork is optional. */
     internal fun decodeArtworkSafely(bytes: ByteArray, kind: StreamKind, cancelRequested: () -> Boolean): Derivative? = try {
         decodeArtwork(bytes, kind, cancelRequested)
     } catch (_: RuntimeException) {
@@ -419,8 +354,6 @@ class AndroidMediaCodec private constructor(
         val rawTargetWidth = if (swapped) targetHeight else targetWidth
         val rawTargetHeight = if (swapped) targetWidth else targetHeight
         var sample = 1
-        // Round up the sample so even a source just over a target never
-        // allocates a full source raster. The final resize restores exact size.
         while ((bounds.outWidth + sample - 1) / sample > rawTargetWidth ||
             (bounds.outHeight + sample - 1) / sample > rawTargetHeight
         ) sample *= 2
@@ -456,19 +389,6 @@ class AndroidMediaCodec private constructor(
         }
     }
 
-    /**
-     * Decodes the audio track to PCM and folds it into the §6.1 waveform record.
-     *
-     * `MediaExtractor` plus `MediaCodec` is the only way to reach samples on
-     * Android; there is no framework call that returns an envelope. The decode
-     * runs synchronously and never holds more than one output buffer, so a
-     * four-hour recording costs the same memory as a four-second one, which is
-     * what §12 requires of every import buffer.
-     *
-     * A failure at any stage returns `null`. §13 keeps an unsupported codec a
-     * distinct outcome from a malformed source, and the caller decides whether
-     * to import the object without this derivative.
-     */
     private fun deriveWaveform(
         uri: Uri,
         probe: ProbedMedia,
@@ -489,7 +409,6 @@ class AndroidMediaCodec private constructor(
             val format = extractor.getTrackFormat(track)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             val accumulator = if (mime == "audio/raw") {
-                // PCM WAVE has no compressed frames and needs no MediaCodec.
                 readPcm(extractor, format, probe.durationMs, cancelRequested)
             } else {
                 codec = android.media.MediaCodec.createDecoderByType(mime)
@@ -518,15 +437,6 @@ class AndroidMediaCodec private constructor(
         }
     }
 
-    /**
-     * Runs one synchronous decode loop. Only output EOS confirms completion.
-     *
-     * The loop is bounded twice: it stops at the output end of stream, and it
-     * stops after [DECODE_STALL_LIMIT] consecutive iterations that move no
-     * buffer, so a decoder that stops producing cannot spin here forever. §12
-     * gives a derivative generation 30 seconds, and the caller applies that; the
-     * stall limit is the inner guard that makes the outer one reachable.
-     */
     private fun drain(
         codec: android.media.MediaCodec,
         extractor: MediaExtractor,
@@ -566,8 +476,6 @@ class AndroidMediaCodec private constructor(
             val output = codec.dequeueOutputBuffer(info, BUFFER_TIMEOUT_US)
             if (output == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val next = codec.outputFormat
-                // A channel/rate change after samples would change their time
-                // mapping. Refuse the optional derivative instead of lying.
                 if (into != null && (next.getInteger(MediaFormat.KEY_SAMPLE_RATE) != outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) ||
                         next.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT))) return null
                 outputFormat = next
@@ -619,12 +527,6 @@ class AndroidMediaCodec private constructor(
         return addAndroidPcm(buffer, encoding, into)
     }
 
-    /**
-     * Decodes at the smallest power-of-two sample that still covers the target.
-     *
-     * §12 bounds the decode buffer, and decoding a 48-megapixel photograph at
-     * full size to produce a 320px thumbnail is how that bound is exceeded.
-     */
     private fun decodeScaled(
         uri: Uri,
         targetWidth: Int,
@@ -755,13 +657,10 @@ class AndroidMediaCodec private constructor(
         val source = sourceDescriptor ?: return resolver.openFileDescriptor(uri, "r")
         val copy = ParcelFileDescriptor.dup(source.fileDescriptor)
         return try {
-            // The service owns this source independently of the import reader.
             Os.lseek(copy.fileDescriptor, sourceOffset, OsConstants.SEEK_SET)
             copy
         } catch (_: ErrnoException) {
             copy.close()
-            // A pipe must be reopened for each pass. URI grants are shared by
-            // the application's private processes.
             resolver.openFileDescriptor(uri, "r")
         }
     }
@@ -778,8 +677,6 @@ class AndroidMediaCodec private constructor(
                 body(retriever)
             }
         } catch (_: Exception) {
-            // §13: an unsupported codec is a distinct outcome, and the caller
-            // decides whether to import the object as opaque.
             null
         } finally {
             retriever.release()
@@ -833,10 +730,6 @@ class AndroidMediaCodec private constructor(
             }
         } catch (_: Exception) { null }
 
-    /**
-     * A provider pipe and a decoder child's Binder source have no positional
-     * reads. Only this independently opened stream is consumed.
-     */
     private fun <T> withJpegXlStream(
         source: InputStream,
         cancelRequested: () -> Boolean,
@@ -849,8 +742,6 @@ class AndroidMediaCodec private constructor(
             source.use { input ->
                 while (true) {
                     if (cancelRequested()) return null
-                    // At the cap, read one byte only to distinguish EOF from an
-                    // oversized source. Provider length metadata is not trusted.
                     val count = input.read(chunk, 0, minOf(chunk.size, JPEG_XL_ENCODED_MAX_BYTES - length + 1))
                     if (count < 0) break
                     if (count == 0) continue
@@ -884,26 +775,15 @@ class AndroidMediaCodec private constructor(
 
     private fun uriOf(media: PickedMedia): Uri? = media.platformHandle as? Uri
 
-    /**
-     * A lowercase IANA type with no parameter, `FFI_CONTRACT.md` §6.1.
-     *
-     * A provider may report `image/jpeg; charset=binary`, and the catalog
-     * refuses a type carrying a parameter, so the parameter is dropped here
-     * rather than making the import fail.
-     */
     private fun normalizeType(hint: String): String =
         hint.substringBefore(';').trim().lowercase()
 
     private fun sourceType(uri: Uri, name: String?, hint: String?): String {
-        // The byte signature takes priority even when a provider supplies a
-        // specific but incorrect type. No filename is required.
         if (isJpegXl(uri)) return "image/jxl"
         val normalized = hint?.let(::normalizeType)
         if (normalized != null && normalized !in setOf("application/octet-stream", "binary/octet-stream", "application/ogg")) {
             return normalized
         }
-        // Native probing below confirms these hints. The signature check also
-        // recognises unnamed TIFF/DNG sources whose decoder is unavailable.
         val header = read(uri) { stream ->
             val buffer = ByteArray(64)
             var size = 0
@@ -944,15 +824,12 @@ class AndroidMediaCodec private constructor(
 
     private companion object {
         val RAW_TYPES = setOf("image/x-adobe-dng", "image/dng")
-        /** How long one dequeue waits before the loop tries the other side. */
         const val BUFFER_TIMEOUT_US = 10_000L
 
-        /** How many buffer-less iterations end a decode that has stopped. */
         const val DECODE_STALL_LIMIT = 200
     }
 }
 
-/** Fold native Android PCM without allocating a second decoded buffer. */
 internal fun addAndroidPcm(buffer: ByteBuffer, encoding: Int, into: Waveform.Accumulator): Boolean {
     val bytesPerSample = when (encoding) {
         AudioFormat.ENCODING_PCM_8BIT -> 1
@@ -972,7 +849,6 @@ internal fun addAndroidPcm(buffer: ByteBuffer, encoding: Int, into: Waveform.Acc
                 (value.coerceIn(-1f, 1f) * 32767f).toInt()
             }
             AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
-                // Android PCM output uses native byte order (little endian).
                 buffer.get()
                 (buffer.get().toInt() and 255) or (buffer.get().toInt() shl 8)
             }
@@ -983,16 +859,6 @@ internal fun addAndroidPcm(buffer: ByteBuffer, encoding: Int, into: Waveform.Acc
     return true
 }
 
-/**
- * An EXIF `DateTimeOriginal`, "2019:05:01 12:00:00", in milliseconds since
- * the epoch.
- *
- * EXIF records the time on the camera's clock. `OffsetTimeOriginal`,
- * "+02:00", says which zone that clock was in; a time with no offset is read
- * in [zone], the device's zone at import, `MEDIA_PIPELINE.md` §4. A value
- * that does not parse, as the "0000:00:00 00:00:00" of a camera whose clock
- * was never set, is no capture time.
- */
 internal fun exifCaptureTimeMs(dateTime: String?, offset: String?, zone: ZoneId): Long? {
     val local = try {
         LocalDateTime.parse(dateTime?.trim() ?: return null, EXIF_DATE_TIME)
@@ -1007,13 +873,6 @@ internal fun exifCaptureTimeMs(dateTime: String?, offset: String?, zone: ZoneId)
     return local.atZone(at ?: zone).toInstant().toEpochMilli().takeIf { it >= 0 }
 }
 
-/**
- * A video container's creation date as `MediaMetadataRetriever` reports it,
- * "20190501T120000.000Z", in milliseconds since the epoch.
- *
- * The container stores UTC. A container with no date stores zero seconds
- * since 1904, which comes back as a time before 1970 and is no capture time.
- */
 internal fun containerCaptureTimeMs(date: String?): Long? = try {
     LocalDateTime.parse(date?.trim() ?: return null, CONTAINER_DATE)
         .toInstant(ZoneOffset.UTC).toEpochMilli().takeIf { it >= 0 }

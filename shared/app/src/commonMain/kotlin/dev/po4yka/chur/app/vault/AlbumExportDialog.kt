@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.po4yka.chur.ffi.AlbumSummary
 
-/** A deliberate plaintext-boundary choice, before the host asks for a folder. */
 @Composable
 fun AlbumExportDialog(album: AlbumSummary, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     PrivateAlertDialog(

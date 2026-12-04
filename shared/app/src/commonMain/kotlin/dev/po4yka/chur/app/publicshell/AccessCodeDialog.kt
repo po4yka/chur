@@ -20,7 +20,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import dev.po4yka.chur.app.PrivateTextInput
 
-/** Transition-code entry for public shells. The draft lives only while the dialog is shown. */
 @Composable
 internal fun AccessCodeDialog(onSubmitCode: (String) -> Boolean, onClose: () -> Unit) = PrivateTextInput(enabled = true) {
     var code by remember { mutableStateOf("") }

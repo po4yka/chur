@@ -13,12 +13,6 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * One invalidated slot must not stop device unlock for the others.
- *
- * The walk used to end at the first slot that threw, so an invalidated key
- * ahead of a working one locked the user out of the device unlock.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DeviceUnlockWalkHostTest {
     @Test
@@ -44,11 +38,6 @@ class DeviceUnlockWalkHostTest {
         assertEquals(bad, moreSevere(null, bad))
     }
 
-    /**
-     * Enrolls two device slots, locks, and unlocks through the device with the
-     * first [failFirst] unwraps refused: the first as invalidated, any later
-     * one as a bad tag. Returns the route reached or the form error shown.
-     */
     private suspend fun walk(failFirst: Int): Any? {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val root = File(System.getProperty("java.io.tmpdir"), "chur-device-walk-${System.nanoTime()}")

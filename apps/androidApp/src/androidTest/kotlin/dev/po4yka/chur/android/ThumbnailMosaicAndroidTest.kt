@@ -21,7 +21,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Android decode/canvas checks through the public private-image cache. */
 @RunWith(AndroidJUnit4::class)
 class ThumbnailMosaicAndroidTest {
     @Test
@@ -72,14 +71,10 @@ class ThumbnailMosaicAndroidTest {
             cache.clear()
             val spatial = requireNotNull(cache.load(repository, 1, id, "photo", rendition = ThumbnailRendition.Mosaic))
             val anchors = IntArray(256).also { spatial.readPixels(it) }
-            // Two-pixel stripes become gray after the 8 px reduction. A direct
-            // 32 -> 16 resize preserves alternating white and black instead.
             for (x in listOf(1, 2, 5)) assertRgbNear(anchors[3 * 16 + x], 128, 128, 128)
-            assertRgbNear(anchors[3 * 16 + 13], 64, 64, 192) // half-alpha blue over gray
+            assertRgbNear(anchors[3 * 16 + 13], 64, 64, 192)
             assertRgbNear(anchors[13 * 16 + 2], 0, 255, 0)
             assertRgbNear(anchors[13 * 16 + 13], 128, 128, 128)
-            // At this boundary Low blends 1/4 and 3/4 of the adjacent cells.
-            // Nearest-neighbor enlargement would retain their endpoint colors.
             assertRgbNear(anchors[3 * 16 + 7], 112, 112, 144)
             assertRgbNear(anchors[3 * 16 + 8], 80, 80, 176)
             assertTrue("every spatial sample is opaque", anchors.all { Color.alpha(it) == 255 })

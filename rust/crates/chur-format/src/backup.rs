@@ -1,31 +1,3 @@
-//! The portable backup package, `docs/format/BACKUP_FORMAT_V1.md`.
-//!
-//! The package is a stream of records over one vault identity: a 32-byte public
-//! preamble, a sealed manifest, the portable vault descriptor, the encrypted
-//! catalog, one entry per object container, and a sealed final commit. §1 fixes
-//! what it is for — portable across Android, iOS, and CLI, with no device-bound
-//! slot, authenticating its own inventory and completeness, and preserving
-//! immutable object containers without decrypting them.
-//!
-//! Two properties shape every type here.
-//!
-//! Ciphertext is copied, never opened. A container entry carries the container's
-//! bytes exactly as the object store holds them, so a backup of a 40 GB vault
-//! decrypts nothing and holds no plaintext at any moment.
-//!
-//! Completeness is authenticated, not counted. §7.2 commits to the ordered
-//! inventory, and the final commit seals that commitment together with the
-//! entry counts, so a package with a record removed, added, or reordered fails
-//! the final commit rather than restoring quietly.
-//!
-//! Version 2 of the package, ADR-0068, keeps the framing and changes two
-//! things. The catalog travels as a sequence of sealed catalog export records
-//! that hold the logical `CatalogExportV1` stream of [`crate::catalog_export`],
-//! not as a copy of the SQLCipher file. The final commit also seals a running
-//! commitment over every record that is not a container, so the descriptor,
-//! each catalog export record, and the identity envelope are bound to the
-//! package as tightly as the containers are.
-
 use chur_core::{Error, Id, Result, bail, ensure, limits::backup as bounds, status::ChurStatus};
 use chur_crypto::commit::{Commitment, Committer};
 use chur_crypto::kdf::{self, Context, Label};
@@ -38,65 +10,39 @@ use crate::constants::{
     BACKUP_VERSION_V1, BACKUP_VERSION_V2, ENCODING_PROFILE_V1, MAGIC_BACKUP, SUITE_V1, StreamKind,
 };
 
-/// The `PublicBackupPreamble` length, §2.1.
 pub const PREAMBLE_LEN: usize = 32;
 
-/// The package-record header length, §2.2.
 pub const RECORD_HEADER_LEN: usize = 12;
 
-/// The `record_version` every v1 package record carries, §2.2.
 pub const RECORD_VERSION_V1: u8 = 0x01;
 
-/// One `StreamInventoryEntryV1`, §7.1.
 pub const STREAM_ENTRY_LEN: usize = 16 + 16 + 1 + 4 + 8 + 32 + 32;
 
-/// One `SlotInventoryEntryV1`, §7.1.
 pub const SLOT_ENTRY_LEN: usize = 16 + 1 + 8;
 
-/// The sealed `CanonicalBackupManifest` plaintext length.
 pub const MANIFEST_PLAINTEXT_LEN: usize = 16 + 2 + 16 + 8 + 1 + 16 + 8 + 2 + 4 + 4 + 32 + 8;
 
-/// The sealed final-commit plaintext length of a version 1 package.
 pub const FINAL_COMMIT_PLAINTEXT_LEN: usize = 16 + 8 + 4 + 4 + 32;
 
-/// The sealed final-commit plaintext length of a version 2 package: the version
-/// 1 fields, the catalog export record count, and the record commitment.
 pub const FINAL_COMMIT_PLAINTEXT_LEN_V2: usize = FINAL_COMMIT_PLAINTEXT_LEN + 4 + 32;
 
-/// Whether this build reads packages of `backup_version`.
 fn supported_version(backup_version: u16) -> bool {
     matches!(backup_version, BACKUP_VERSION_V1 | BACKUP_VERSION_V2)
 }
 
-/// A package record's type, §2.2, allocated in `CANONICAL_ENCODING_V1.md` §15.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RecordType {
-    /// The encrypted backup manifest. Always the first record.
     Manifest = 0x01,
-    /// The portable vault descriptor of §3.
     Descriptor = 0x02,
-    /// The encrypted canonical catalog export.
     CatalogExport = 0x03,
-    /// One object container, carried as its own ciphertext.
     Container = 0x04,
-    /// One object-key or collection-key envelope.
     Envelope = 0x05,
-    /// The incremental operation segment of §6, which v1 never writes.
     IncrementalSegment = 0x06,
-    /// The authenticated final backup commit. Always the last record.
     FinalCommit = 0x07,
 }
 
 impl RecordType {
-    /// The type an allocated byte names.
-    ///
-    /// §2.2: an unallocated `record_type` is a parse failure and is never an
-    /// ignorable record, so this returns an error rather than an option.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for an unallocated value.
     pub fn from_byte(value: u8) -> Result<Self> {
         match value {
             0x01 => Ok(Self::Manifest),
@@ -114,11 +60,6 @@ impl RecordType {
     }
 }
 
-/// An identifier read from a package record.
-///
-/// [`Id::new`] reports the reserved all-zero value as `INVALID_INPUT`, the
-/// status of a bad caller argument. Inside a package the value is a malformed
-/// record, so every decoder here reports it as `VAULT_CORRUPT`.
 fn package_id(bytes: [u8; 16]) -> Result<Id> {
     Id::new(bytes).map_err(|_| {
         Error::new(
@@ -128,32 +69,13 @@ fn package_id(bytes: [u8; 16]) -> Result<Id> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// §2.3 Outer framing
-// ---------------------------------------------------------------------------
-
-/// What the first eight bytes of a file say it is, §2.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
-    /// An unwrapped native package, parsed by §2.1.
     Native,
-    /// The start of an `age` v1 binary header line.
     AgeBinary,
-    /// The start of an `age` ASCII-armored header.
     AgeArmored,
 }
 
-/// Classifies a file by its first eight bytes, §2.3.
-///
-/// The wrapper is transport only. This build removes no `age` layer, so a
-/// wrapped package is recognized and named rather than misparsed: telling the
-/// user the file is `age`-wrapped is a different thing from telling them it is
-/// not a Chur backup, and §2.3 makes both outcomes reachable.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::VaultCorrupt`] when the bytes are none of the three,
-/// which §2.3 requires to be rejected before any further parsing.
 pub fn framing_of(head: &[u8]) -> Result<Framing> {
     ensure!(
         head.len() >= 8,
@@ -168,11 +90,6 @@ pub fn framing_of(head: &[u8]) -> Result<Framing> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// §2.1 Public preamble
-// ---------------------------------------------------------------------------
-
-/// The 32-byte `PublicBackupPreamble` at file offset 0, §2.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PublicPreamble {
     backup_version: u16,
@@ -180,16 +97,6 @@ pub struct PublicPreamble {
 }
 
 impl PublicPreamble {
-    /// Names the preamble of a package of `backup_version` holding
-    /// `record_count` records.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::UnsupportedVersion`] for a version this build does
-    /// not write, and [`ChurStatus::ResourceLimitExceeded`] outside the §13
-    /// bound of that version: a package holds at least the manifest and the
-    /// final commit, and a version 2 package admits its catalog export records
-    /// beyond the version 1 bound.
     pub fn new(backup_version: u16, record_count: u64) -> Result<Self> {
         ensure!(
             supported_version(backup_version),
@@ -212,24 +119,16 @@ impl PublicPreamble {
         })
     }
 
-    /// The package version the preamble declares.
     #[must_use]
     pub const fn backup_version(&self) -> u16 {
         self.backup_version
     }
 
-    /// The records the package declares.
-    ///
-    /// §2.1: this is the only variable preamble field. It bounds allocation
-    /// before any credential exists, and the final backup commit authenticates
-    /// it, so a modified value surfaces as a commit authentication failure
-    /// rather than as a successful parse.
     #[must_use]
     pub const fn record_count(&self) -> u64 {
         self.record_count
     }
 
-    /// The canonical 32 bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(PREAMBLE_LEN);
@@ -249,17 +148,6 @@ impl PublicPreamble {
         out
     }
 
-    /// Parses the preamble, §2.1.
-    ///
-    /// Every fixed field must hold its listed v1 value. An unknown version,
-    /// profile, or suite fails as `UNSUPPORTED_*`; a fixed field holding any
-    /// other value fails as `VAULT_CORRUPT` and is never ignored.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`], [`ChurStatus::UnsupportedVersion`],
-    /// [`ChurStatus::UnsupportedSuite`], or
-    /// [`ChurStatus::ResourceLimitExceeded`] as §2.1 and §13 require.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() >= PREAMBLE_LEN,
@@ -315,21 +203,13 @@ impl PublicPreamble {
     }
 }
 
-// ---------------------------------------------------------------------------
-// §2.2 Package records
-// ---------------------------------------------------------------------------
-
-/// One record header, §2.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordHeader {
-    /// The record's type.
     pub record_type: RecordType,
-    /// The payload length that follows the header.
     pub payload_length: u64,
 }
 
 impl RecordHeader {
-    /// The canonical 12 bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(RECORD_HEADER_LEN);
@@ -340,16 +220,6 @@ impl RecordHeader {
         out
     }
 
-    /// Parses a record header.
-    ///
-    /// §2.2: a reader dispatches on `record_type` before it reads any other
-    /// field, and an unallocated type, a `record_version` other than `0x01`, or
-    /// a non-zero `reserved` fails as `VAULT_CORRUPT`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a short header or a fixed field
-    /// holding another value.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() >= RECORD_HEADER_LEN,
@@ -377,31 +247,18 @@ impl RecordHeader {
     }
 }
 
-// ---------------------------------------------------------------------------
-// §7.1 Inventory entries
-// ---------------------------------------------------------------------------
-
-/// One backed-up stream, §7.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamInventoryEntry {
-    /// The object the stream belongs to.
     pub object_id: Id,
-    /// The stream.
     pub stream_id: Id,
-    /// The stream's kind.
     pub stream_kind: StreamKind,
-    /// The stream's revision.
     pub stream_revision: u32,
-    /// The container's ciphertext length.
     pub ciphertext_length: u64,
-    /// The container's manifest commitment.
     pub manifest_commitment: [u8; 32],
-    /// The container's ordered chunk commitment.
     pub ordered_chunk_commitment: [u8; 32],
 }
 
 impl StreamInventoryEntry {
-    /// The canonical bytes, in the field order of §7.1.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(STREAM_ENTRY_LEN);
@@ -416,12 +273,6 @@ impl StreamInventoryEntry {
         out
     }
 
-    /// Parses one entry.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a short entry, an unallocated
-    /// `stream_kind`, or a reserved all-zero identifier.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == STREAM_ENTRY_LEN,
@@ -449,19 +300,14 @@ impl StreamInventoryEntry {
     }
 }
 
-/// One portable key slot, §7.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotInventoryEntry {
-    /// The slot.
     pub slot_id: Id,
-    /// Its family, from `CANONICAL_ENCODING_V1.md` §15.4.
     pub slot_type: u8,
-    /// Its generation.
     pub slot_generation: u64,
 }
 
 impl SlotInventoryEntry {
-    /// The canonical bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(SLOT_ENTRY_LEN);
@@ -473,12 +319,6 @@ impl SlotInventoryEntry {
     }
 }
 
-/// The ordered inventory commitment of §7.2.
-///
-/// Entries are fed in the §7.1 order as their canonical bytes, with no count
-/// prefix and no separator; the counts are authenticated by the final backup
-/// commit instead. For an empty inventory the value is BLAKE3-256 of the domain
-/// tag alone, which this produces without a special case.
 pub struct InventoryCommitter {
     inner: Committer,
     streams: u32,
@@ -492,7 +332,6 @@ impl Default for InventoryCommitter {
 }
 
 impl InventoryCommitter {
-    /// Starts an empty commitment.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -502,15 +341,6 @@ impl InventoryCommitter {
         }
     }
 
-    /// Adds one stream entry.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] above the §13 entry bound,
-    /// and [`ChurStatus::Conflict`] when a slot entry has already been added:
-    /// §7.1 puts every stream entry before every slot entry, and a committer
-    /// that accepted them interleaved would produce a value no conforming
-    /// reader reaches.
     pub fn add_stream(&mut self, entry: &StreamInventoryEntry) -> Result<()> {
         ensure!(
             self.slots == 0,
@@ -527,11 +357,6 @@ impl InventoryCommitter {
         Ok(())
     }
 
-    /// Adds one slot entry.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ResourceLimitExceeded`] above the §13 slot bound.
     pub fn add_slot(&mut self, entry: &SlotInventoryEntry) -> Result<()> {
         ensure!(
             (self.slots as usize) < bounds::SLOT_ENTRIES_MAX,
@@ -543,52 +368,26 @@ impl InventoryCommitter {
         Ok(())
     }
 
-    /// The stream entries added.
     #[must_use]
     pub const fn stream_count(&self) -> u32 {
         self.streams
     }
 
-    /// The slot entries added.
     #[must_use]
     pub const fn slot_count(&self) -> u32 {
         self.slots
     }
 
-    /// The 32-byte commitment.
     #[must_use]
     pub fn finish(&self) -> Commitment {
         self.inner.finish()
     }
 }
 
-// ---------------------------------------------------------------------------
-// §4 Backup manifest
-// ---------------------------------------------------------------------------
-
-/// The `BackupManifestKey` of §4.
-///
-/// `KEY_HIERARCHY.md` §3 registers `chur/v1/root/backup-manifest` with
-/// `vault_id` as its one context element, and ADR-0034 froze that list. The
-/// backup's own identity is bound in the AAD below rather than in the context,
-/// so one vault's backups share a key and no two of them share an AAD.
-///
-/// # Errors
-///
-/// Returns the derivation errors of [`kdf::derive_from`].
 pub fn manifest_key(root: &Key, vault_id: &Id) -> Result<Key> {
     kdf::derive_from(root, Label::RootBackupManifest, &Context::vault(vault_id))
 }
 
-/// The AAD the manifest record is sealed under.
-///
-/// It binds the vault and not the backup. A restore has to open the manifest
-/// before it knows which backup it is reading — the identifier is inside the
-/// sealed plaintext, and §2.1 leaves no room for it in the public preamble — so
-/// binding it here would make the AAD depend on a value only the record itself
-/// carries. The identifier is checked instead: the manifest and the final commit
-/// must name the same backup, and both are sealed under a key only the root
-/// holder can derive.
 fn manifest_aad(backup_version: u16, vault_id: &Id) -> Vec<u8> {
     Tuple::new(tag::BACKUP_MANIFEST_AAD)
         .u16(backup_version)
@@ -597,11 +396,6 @@ fn manifest_aad(backup_version: u16, vault_id: &Id) -> Vec<u8> {
         .finish()
 }
 
-/// The AAD the final backup commit is sealed under.
-///
-/// It shares the manifest's key and differs from it only in its domain tag,
-/// which is exactly what a domain tag is for: two records of one package are
-/// sealed under one key and neither opens as the other.
 fn final_commit_aad(backup_version: u16, vault_id: &Id) -> Vec<u8> {
     Tuple::new(tag::BACKUP_FINAL_COMMIT_AAD)
         .u16(backup_version)
@@ -610,17 +404,6 @@ fn final_commit_aad(backup_version: u16, vault_id: &Id) -> Vec<u8> {
         .finish()
 }
 
-/// Opens one sealed package record.
-///
-/// The AEAD reports a tag failure as `OBJECT_CORRUPT`, whose subject is an
-/// object container. A package record's subject is a vault, so the status
-/// becomes `VAULT_CORRUPT` here. The two causes it covers — a package damaged
-/// in transit and a package sealed for another identity — are deliberately one
-/// status: a MAC failure cannot tell them apart, and a reader that claimed to
-/// would be guessing.
-///
-/// The plaintext stays in the AEAD's wiping buffer; a plain copy would outlive
-/// the decode without a wipe.
 fn open_sealed(
     payload: &[u8],
     key: &Key,
@@ -638,44 +421,22 @@ fn open_sealed(
         .map_err(|_| Error::new(ChurStatus::VaultCorrupt, what))
 }
 
-/// The manifest of §4, before it is sealed.
-///
-/// §4 lists the inventory among the manifest's contents. It is not carried here
-/// as a list: at the §13 bound of 1048576 stream entries a list would be about
-/// 109 MB, which exceeds the §13 manifest payload cap of 16 MiB and would make
-/// a restore allocate the whole inventory before it reads a byte of content.
-/// The manifest carries the ordered inventory *commitment* of §7.2 and the two
-/// counts instead, and each entry travels in the head of the record it
-/// describes. A restore recomputes the commitment as it walks the package, so
-/// completeness is authenticated with one entry in memory at a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupManifest {
-    /// This backup's identity.
     pub backup_id: Id,
-    /// The package version, which repeats the public preamble's field, §4.
     pub backup_version: u16,
-    /// The vault identity the package holds. §11: one package, one identity.
     pub vault_id: Id,
-    /// When the package was created, in Unix milliseconds.
     pub created_time_ms: u64,
-    /// The base an incremental package builds on, §6. `None` for a full backup.
     pub base_backup_id: Option<Id>,
-    /// The catalog generation the snapshot was taken at.
     pub catalog_generation: u64,
-    /// The catalog schema version the export carries.
     pub catalog_format_version: u16,
-    /// Stream inventory entries the package carries.
     pub stream_entry_count: u32,
-    /// Slot inventory entries the package carries.
     pub slot_entry_count: u32,
-    /// The §7.2 ordered inventory commitment.
     pub inventory_commitment: [u8; 32],
-    /// The free space a restore requires, §13.
     pub free_space_required: u64,
 }
 
 impl BackupManifest {
-    /// The canonical plaintext.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(MANIFEST_PLAINTEXT_LEN);
@@ -703,15 +464,6 @@ impl BackupManifest {
         out
     }
 
-    /// Parses the canonical plaintext.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a wrong length, a
-    /// `backup_version` this build does not read, an absent-base
-    /// discriminant that is neither 0 nor 1, a base identifier present under
-    /// a zero discriminant, or a reserved all-zero identifier. Returns
-    /// [`ChurStatus::ResourceLimitExceeded`] above the §13 entry bounds.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == MANIFEST_PLAINTEXT_LEN,
@@ -732,10 +484,6 @@ impl BackupManifest {
         let inventory_commitment = reader.fixed::<32>()?;
         let free_space_required = reader.u64()?;
 
-        // §4: `backup_version` here repeats the public preamble field, and a
-        // restore rejects the package as VAULT_CORRUPT when the two differ.
-        // [`BackupManifest::open`] compares the two; a value no preamble can
-        // carry is refused here already.
         ensure!(
             supported_version(backup_version),
             VaultCorrupt,
@@ -781,11 +529,6 @@ impl BackupManifest {
         })
     }
 
-    /// Seals the manifest into the payload of record `0x01`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the AEAD errors of [`aead::seal`].
     pub fn seal(&self, key: &Key, nonce: &Nonce) -> Result<Vec<u8>> {
         let aad = manifest_aad(self.backup_version, &self.vault_id);
         let sealed = aead::seal(key, nonce, &self.encode(), &aad)?;
@@ -795,20 +538,6 @@ impl BackupManifest {
         Ok(out)
     }
 
-    /// Opens the payload of record `0x01`.
-    ///
-    /// The identity is supplied by the caller rather than read from the record,
-    /// because it is the AAD: a package resealed under another vault's manifest
-    /// key, or renamed to another `backup_id`, fails the AEAD instead of parsing
-    /// under its own claim. It is the same rule
-    /// `OBJECT_CONTAINER_V1.md` §4 applies to a stream identity.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a payload shorter than a nonce,
-    /// for a package the AEAD rejects, for a manifest whose `backup_version`
-    /// differs from the preamble's, and for the parse failures of
-    /// [`BackupManifest::decode`].
     pub fn open(payload: &[u8], key: &Key, vault_id: &Id, backup_version: u16) -> Result<Self> {
         let aad = manifest_aad(backup_version, vault_id);
         let plaintext = open_sealed(
@@ -826,15 +555,6 @@ impl BackupManifest {
         Ok(manifest)
     }
 
-    /// Parses the plaintext of the manifest of a `backup_version` package.
-    ///
-    /// §4: the manifest's `backup_version` repeats the public preamble's, and
-    /// a restore rejects the package when the two differ.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`BackupManifest::decode`], and
-    /// [`ChurStatus::VaultCorrupt`] when the manifest names another version.
     pub fn decode_in_package(bytes: &[u8], backup_version: u16) -> Result<Self> {
         let manifest = Self::decode(bytes)?;
         ensure!(
@@ -846,50 +566,23 @@ impl BackupManifest {
     }
 }
 
-// ---------------------------------------------------------------------------
-// §7 Final backup commit
-// ---------------------------------------------------------------------------
-
-/// The authenticated final backup commit, the last record of every package.
-///
-/// It is what makes the package's completeness a cryptographic fact. It seals
-/// the record count the public preamble declared, the two entry counts, and the
-/// ordered inventory commitment, so a package with a container removed, a
-/// record added, or two records swapped fails here rather than restoring a
-/// vault that is missing something.
-///
-/// A version 2 commit also seals the number of catalog export records and the
-/// [`RecordCommitter`] value over every record that is not a container. The
-/// inventory commitment covers the containers only, so without it the
-/// descriptor, the catalog export, and the identity envelope would be bound to
-/// the package by their own AEAD alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FinalBackupCommit {
-    /// The backup this commit closes.
     pub backup_id: Id,
-    /// The record count the preamble declared.
     pub record_count: u64,
-    /// Stream entries the package carried.
     pub stream_entry_count: u32,
-    /// Slot entries the package carried.
     pub slot_entry_count: u32,
-    /// The §7.2 ordered inventory commitment.
     pub inventory_commitment: [u8; 32],
-    /// The version 2 fields. `None` is a version 1 commit, which has none.
     pub records: Option<RecordSeal>,
 }
 
-/// What a version 2 final commit seals beyond the version 1 fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordSeal {
-    /// Catalog export records the package carried.
     pub catalog_export_record_count: u32,
-    /// The [`RecordCommitter`] value over every non-container record.
     pub record_commitment: [u8; 32],
 }
 
 impl FinalBackupCommit {
-    /// The package version the commit's shape belongs to.
     #[must_use]
     pub const fn backup_version(&self) -> u16 {
         if self.records.is_some() {
@@ -899,7 +592,6 @@ impl FinalBackupCommit {
         }
     }
 
-    /// The canonical plaintext.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(FINAL_COMMIT_PLAINTEXT_LEN_V2);
@@ -915,13 +607,6 @@ impl FinalBackupCommit {
         out
     }
 
-    /// Parses the canonical plaintext of a `backup_version` package.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a wrong length, a reserved
-    /// all-zero `backup_id`, or a version 2 commit that declares no catalog
-    /// export record.
     pub fn decode(bytes: &[u8], backup_version: u16) -> Result<Self> {
         let expected = if backup_version == BACKUP_VERSION_V2 {
             FINAL_COMMIT_PLAINTEXT_LEN_V2
@@ -964,11 +649,6 @@ impl FinalBackupCommit {
         })
     }
 
-    /// Seals the commit into the payload of record `0x07`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the AEAD errors of [`aead::seal`].
     pub fn seal(&self, key: &Key, vault_id: &Id, nonce: &Nonce) -> Result<Vec<u8>> {
         let aad = final_commit_aad(self.backup_version(), vault_id);
         let sealed = aead::seal(key, nonce, &self.encode(), &aad)?;
@@ -978,13 +658,6 @@ impl FinalBackupCommit {
         Ok(out)
     }
 
-    /// Opens the payload of record `0x07` of a `backup_version` package.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultCorrupt`] for a short payload, for a package
-    /// the AEAD rejects, and for the parse failures of
-    /// [`FinalBackupCommit::decode`].
     pub fn open(
         payload: &[u8],
         key: &Key,
@@ -1009,26 +682,6 @@ impl FinalBackupCommit {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ADR-0068 Record commitment
-// ---------------------------------------------------------------------------
-
-/// The running commitment over every non-container record of a version 2
-/// package.
-///
-/// ```text
-/// record_commitment = BLAKE3-256(
-///       "CHUR\x00BACKUP\x00RECORD-COMMITMENT\x00V1"
-///    || for each record that is neither a container nor the final commit,
-///       in package order:
-///          record_index:u64 || record header (12 bytes) || payload
-/// )
-/// ```
-///
-/// `record_index` is the record's zero-based position after the preamble, so a
-/// record moved to another place changes the value even when its bytes do not.
-/// The payload is fed as it stands in the package: for a sealed record that is
-/// the nonce and the ciphertext, which binds the plaintext through the AEAD.
 pub struct RecordCommitter {
     inner: Committer,
 }
@@ -1040,7 +693,6 @@ impl Default for RecordCommitter {
 }
 
 impl RecordCommitter {
-    /// Starts an empty commitment.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -1048,19 +700,15 @@ impl RecordCommitter {
         }
     }
 
-    /// Starts one record: its index and its header. The payload follows
-    /// through [`RecordCommitter::update`].
     pub fn begin(&mut self, record_index: u64, header: &RecordHeader) {
         self.inner.update(&record_index.to_be_bytes());
         self.inner.update(&header.encode());
     }
 
-    /// Adds payload bytes of the record that [`RecordCommitter::begin`] started.
     pub fn update(&mut self, payload: &[u8]) {
         self.inner.update(payload);
     }
 
-    /// Adds one whole record.
     pub fn add(&mut self, record_index: u64, record_type: RecordType, payload: &[u8]) {
         self.begin(
             record_index,
@@ -1072,38 +720,22 @@ impl RecordCommitter {
         self.update(payload);
     }
 
-    /// The 32-byte commitment.
     #[must_use]
     pub fn finish(&self) -> Commitment {
         self.inner.finish()
     }
 }
 
-// ---------------------------------------------------------------------------
-// ADR-0068 Catalog export records
-// ---------------------------------------------------------------------------
-
-/// Where one catalog export record stands, which its AAD binds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogExportPosition {
-    /// The vault the package holds.
     pub vault_id: Id,
-    /// The package.
     pub backup_id: Id,
-    /// The record's zero-based index after the preamble.
     pub record_index: u64,
-    /// The record's zero-based index among the catalog export records.
     pub chunk_index: u32,
-    /// Whether this is the last catalog export record.
     pub is_final: bool,
 }
 
 impl CatalogExportPosition {
-    /// The AAD one catalog export record is sealed under.
-    ///
-    /// The vault and the backup stop a record from another package, the two
-    /// indexes stop a record moved inside this one, and the final flag stops
-    /// an export cut short at a record boundary.
     #[must_use]
     pub fn aad(&self) -> Vec<u8> {
         Tuple::new(tag::BACKUP_CATALOG_EXPORT_AAD)
@@ -1119,17 +751,6 @@ impl CatalogExportPosition {
     }
 }
 
-/// Seals one chunk of the `CatalogExportV1` stream into the payload of a
-/// record `0x03` of a version 2 package.
-///
-/// Every chunk but the last holds exactly
-/// [`bounds::CATALOG_EXPORT_CHUNK_LEN`] bytes and the last holds 1 to that
-/// many, so one stream has one record sequence.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::InvalidInput`] for a chunk length the rule above
-/// forbids, and the AEAD errors of [`aead::seal`].
 pub fn seal_catalog_export(
     key: &Key,
     nonce: &Nonce,
@@ -1148,13 +769,6 @@ pub fn seal_catalog_export(
     Ok(out)
 }
 
-/// Opens the payload of one record `0x03` of a version 2 package.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::VaultCorrupt`] for a payload above its bound, for a
-/// record the AEAD rejects at `position`, and for a chunk whose length its
-/// position forbids.
 pub fn open_catalog_export(
     payload: &[u8],
     key: &Key,
@@ -1358,9 +972,6 @@ mod tests {
         assert_eq!(opened, record);
     }
 
-    /// §4 makes the manifest key per vault. A package sealed for one vault does
-    /// not open under another's manifest key, so a restore into the wrong
-    /// identity fails the AEAD rather than proceeding.
     #[test]
     fn a_manifest_does_not_open_under_another_identity() {
         let (vault_id, backup_id) = ids();
@@ -1382,8 +993,6 @@ mod tests {
         );
     }
 
-    /// The manifest and the final commit share one key and differ only in their
-    /// domain tag, so neither record opens as the other.
     #[test]
     fn a_final_commit_does_not_open_as_a_manifest() {
         let (vault_id, backup_id) = ids();
@@ -1439,9 +1048,6 @@ mod tests {
         );
     }
 
-    /// §7.1 orders every stream entry before every slot entry. A committer that
-    /// accepted them interleaved would produce a value no conforming reader
-    /// reaches, so the order is enforced rather than assumed.
     #[test]
     fn the_inventory_order_is_enforced_and_reordering_changes_the_commitment() {
         let first = StreamInventoryEntry {
@@ -1513,11 +1119,6 @@ mod tests {
         );
     }
 
-    /// The codec reports the reserved all-zero identifier as `INVALID_INPUT`,
-    /// the status of a bad caller argument. Inside a package it is a malformed
-    /// record, and every decoder here documents `VAULT_CORRUPT` for that. The
-    /// all-zero stream entry is the input the `parse_backup_package` fuzz
-    /// target found.
     #[test]
     fn a_reserved_identifier_in_a_package_record_is_vault_corrupt() {
         assert_eq!(
@@ -1566,7 +1167,6 @@ mod tests {
         let (vault_id, backup_id) = ids();
         let bytes = manifest(vault_id, backup_id).encode();
 
-        // A base identifier present under a zero discriminant.
         let mut ghost_base = bytes.clone();
         ghost_base[43] = 0x01;
         assert_eq!(
@@ -1574,7 +1174,6 @@ mod tests {
             ChurStatus::VaultCorrupt
         );
 
-        // A discriminant that is neither zero nor one.
         let mut discriminant = bytes.clone();
         discriminant[42] = 0x02;
         assert_eq!(
@@ -1582,7 +1181,6 @@ mod tests {
             ChurStatus::VaultCorrupt
         );
 
-        // A `backup_version` no preamble can carry, §4.
         let mut version = bytes.clone();
         version[17] = 0x03;
         assert_eq!(
@@ -1645,8 +1243,6 @@ mod tests {
         );
     }
 
-    /// The manifest AAD carries the version, so a version 2 manifest does not
-    /// open as the manifest of a version 1 package and the reverse.
     #[test]
     fn a_manifest_opens_only_under_its_own_version() {
         let (vault_id, backup_id) = ids();
@@ -1743,9 +1339,6 @@ mod tests {
         assert_eq!(forward.finish(), streamed.finish());
     }
 
-    /// A catalog export record opens only at the place it was sealed for: in
-    /// this backup, at this record index, at this chunk index, and with the
-    /// same final flag.
     #[test]
     fn a_catalog_export_record_opens_only_at_its_own_place() {
         let (vault_id, backup_id) = ids();
@@ -1769,7 +1362,6 @@ mod tests {
                 ChurStatus::VaultCorrupt
             );
         }
-        // Only the last chunk may be shorter than the chunk length.
         assert_eq!(
             status(seal_catalog_export(
                 &key,

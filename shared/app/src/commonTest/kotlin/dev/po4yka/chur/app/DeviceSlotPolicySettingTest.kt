@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The setting a host persists and the binding reads, `KEY_SLOTS.md` section 1. */
 class DeviceSlotPolicySettingTest {
     @Test
     fun a_choice_round_trips_through_the_setting() {

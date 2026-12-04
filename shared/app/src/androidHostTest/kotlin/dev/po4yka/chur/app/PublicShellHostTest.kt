@@ -35,7 +35,6 @@ class PublicShellHostTest {
         try {
             controller.start()
             assertTrue(controller.publicDisclosureRequired.value)
-            // Cancelling capture does not acknowledge anything. Restart still asks.
             controller.shutdown()
             controller = controller(root, setting, notes)
             controller.start()
@@ -196,7 +195,7 @@ class PublicShellHostTest {
             controller.disableDiscreetMode()
             controller.beginDiscreetSetup("87654321")
             withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
-            controller.openVaultEntry() // Recovery entry authenticates, but does not complete a trial.
+            controller.openVaultEntry()
             controller.unlock("Public-shell-password")
             withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
             assertFalse(store.discreet.value)

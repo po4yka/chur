@@ -1,25 +1,18 @@
 package dev.po4yka.chur.ffi
 
-/** Portable JPEG XL decoder. Calls on one decoder must be serialized. */
 expect class JpegXlDecoder {
     val width: Int
     val height: Int
     val frameCount: Int
-    /** Zero means infinite animation repeats. */
     val loopCount: Int
-    /** Returns a bounded oriented RGBA8 sRGB raster with straight alpha. Never upscales. */
     fun renderFrame(index: Int, maxEdge: Int): JpegXlFrame
-    /** Releases native state; call when the viewer stops, including on vault lock. */
     fun close()
     companion object {
-        /** Borrows a seekable descriptor; reads from zero without changing its offset. */
         fun open(descriptor: Int): JpegXlDecoder
-        /** Borrows bytes only during this call. No pointer is retained. */
         fun open(original: ChurBuffer, length: Int = original.capacityBytes): JpegXlDecoder
     }
 }
 
-/** A caller-owned raster. Clear and release it after the platform consumes it. */
 class JpegXlFrame(val width: Int, val height: Int, val durationMs: Int, val pixels: ChurBuffer) {
     private var closed = false
     fun close() {

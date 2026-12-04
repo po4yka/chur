@@ -1,23 +1,3 @@
-//! The portable catalog export of a version 2 backup, ADR-0068.
-//!
-//! `chur_format::catalog_export` owns the bytes. This module maps them to and
-//! from the SQLCipher catalog: [`export`] walks every ordinary table of a
-//! catalog, and [`import`] fills a freshly created catalog with the rows.
-//!
-//! The table list is not written down twice. Export takes it from the catalog
-//! it reads, and import takes it from the fresh catalog it has just created,
-//! then requires the stream to name exactly those tables with exactly those
-//! columns in the same order. A stream from another schema therefore fails
-//! before a row is written, and a schema step that adds a table changes both
-//! sides at once.
-//!
-//! The two FTS5 indexes are not exported. Their shadow tables hold SQLite's own
-//! index pages, which are a storage detail in the same way that SQLCipher pages
-//! are, and every term they hold is derived from rows the export carries.
-//! Import rebuilds both indexes from those rows, with the same rule the live
-//! catalog follows: an object is searchable while it is active, and every note
-//! is searchable.
-
 use chur_core::{Result, bail, ensure, err, limits::backup as bounds};
 use chur_format::catalog_export::{
     ChunkSource, ExportHeader, ExportReader, ExportWriter, TableHeader, Value,
@@ -32,10 +12,8 @@ use rusqlite::types::{ToSqlOutput, ValueRef};
 use crate::db::{CatalogDb, map_sqlite};
 use crate::schema;
 
-/// How many rows pass between two cancellation probes.
 const CANCEL_STRIDE: u64 = 256;
 
-/// One exported table: its name, its columns, and the order of its rows.
 struct Table {
     name: String,
     columns: Vec<String>,
@@ -43,17 +21,10 @@ struct Table {
     strict: bool,
 }
 
-/// Quotes one identifier that [`chur_format::catalog_export::name_valid`]
-/// already admits, so the quotes are a formality rather than a defence.
 fn quoted(name: &str) -> String {
     format!("\"{name}\"")
 }
 
-/// The ordinary tables of the catalog in ascending byte order of their names.
-///
-/// `pragma_table_list` reports an FTS5 table as `virtual` and its shadow tables
-/// as `shadow`, so the filter on `table` keeps both out. SQLite's own tables
-/// begin with `sqlite_` and are not catalog state.
 fn tables(connection: &Connection) -> Result<Vec<Table>> {
     let mut statement = connection
         .prepare(
@@ -94,9 +65,6 @@ fn tables(connection: &Connection) -> Result<Vec<Table>> {
             .collect();
         key.sort_unstable();
         let names: Vec<String> = columns.into_iter().map(|(column, _)| column).collect();
-        // A table without a declared primary key is ordered by every column in
-        // declared order. `private_notes` is the one such table, and its first
-        // column is the unique note identifier.
         let order = if key.is_empty() {
             names.clone()
         } else {
@@ -112,17 +80,6 @@ fn tables(connection: &Connection) -> Result<Vec<Table>> {
     Ok(out)
 }
 
-/// Writes the catalog as one `CatalogExportV1` stream.
-///
-/// `sink` receives each chunk and whether it is the last. The caller owns the
-/// consistency of the read: it passes a catalog that nothing else writes, which
-/// for a backup is the private snapshot copy.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::Cancelled`](chur_core::ChurStatus::Cancelled) when
-/// `cancelled` asks it to stop, [`ChurStatus::CatalogCorrupt`](chur_core::ChurStatus::CatalogCorrupt) for a value the
-/// export cannot represent, and the errors of the sink.
 pub fn export(
     db: &CatalogDb,
     sink: impl FnMut(&[u8], bool) -> Result<()>,
@@ -207,35 +164,6 @@ pub fn export(
     Ok(header)
 }
 
-/// Fills an empty catalog from one `CatalogExportV1` stream.
-///
-/// The schema is created first, at the version the stream declares, and the
-/// rows are then inserted into it in one transaction. Foreign keys are checked
-/// once, after the last row, because the tables arrive in name order rather
-/// than in reference order.
-///
-/// Every catalog table is `STRICT`, and import requires it: SQLite then
-/// refuses a value whose type differs from its column's declared type, so a
-/// TEXT in a BLOB column or a blob in an INTEGER column fails as a constraint
-/// rather than entering the catalog. A row is also bounded to
-/// [`bounds::CATALOG_EXPORT_ROW_MAX`] text and blob bytes.
-///
-/// Schema versions map one to one: the stream's `catalog_format_version` names
-/// the schema its rows belong to, and it must equal `expected_version`, the
-/// version the authenticated manifest and descriptor name. The fresh catalog is
-/// built at exactly that version. Version 15 is the first that writes an export, so a stream of
-/// an earlier version cannot exist; a later version than this build knows is
-/// refused as unsupported. A future build that reads an older export builds
-/// the schema of that version and runs the `CATALOG_SCHEMA_V1.md` §18
-/// migration steps after the import, as it would for a live catalog.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::UnsupportedVersion`](chur_core::ChurStatus::UnsupportedVersion)
-/// for a schema version this build does not know, and
-/// [`ChurStatus::VaultCorrupt`](chur_core::ChurStatus::VaultCorrupt) for a
-/// stream whose tables, columns, rows, or references do not fit the schema, or
-/// whose state row contradicts its header.
 pub fn import(
     db: &mut CatalogDb,
     source: impl ChunkSource,
@@ -367,10 +295,6 @@ pub fn import(
     Ok(header)
 }
 
-/// Rebuilds both FTS5 indexes from the imported rows.
-///
-/// The statements are the live catalog's own: `store::reindex_search` for an
-/// active object and `notes::reindex` for a note, applied to every row at once.
 fn rebuild_search(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
     transaction
         .execute(
@@ -400,8 +324,6 @@ fn rebuild_search(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-/// A constraint the imported rows break is a forged or damaged export, not a
-/// conflict with local state: the catalog was empty before the import began.
 fn refused(error: rusqlite::Error, context: &'static str) -> chur_core::Error {
     match &error {
         rusqlite::Error::SqliteFailure(failure, _)
@@ -512,7 +434,6 @@ mod tests {
             ChurStatus::Conflict
         );
 
-        // A newer schema version is unsupported; an older one cannot exist.
         for (version, status) in [
             (
                 CATALOG_FORMAT_VERSION_V19 + 1,
@@ -535,7 +456,6 @@ mod tests {
             );
         }
 
-        // The first table renamed to another valid identifier.
         let mut renamed = bytes.clone();
         renamed[20] = b'z';
         assert_eq!(
@@ -550,7 +470,6 @@ mod tests {
             ChurStatus::VaultCorrupt
         );
 
-        // A generation that contradicts the state row.
         let mut generation = bytes;
         generation[11] ^= 0x01;
         assert_eq!(
@@ -666,8 +585,6 @@ mod tests {
         }
     }
 
-    /// Import relies on SQLite's type checks, which only a `STRICT` table
-    /// applies, so every table the export carries must be one.
     #[test]
     fn every_exported_table_is_strict() {
         let db = source();

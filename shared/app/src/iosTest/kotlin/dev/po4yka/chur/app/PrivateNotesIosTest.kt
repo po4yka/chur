@@ -18,7 +18,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Actual iOS C ABI and SQLCipher; public notes use a different, unchanged file. */
 class PrivateNotesIosTest {
     @Test
     fun native_notes_preserve_UTF8_and_durable_revisions_without_entering_the_public_store(): Unit = runBlocking {

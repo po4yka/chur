@@ -34,7 +34,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Real JNI repository; Main continuations are held after native reads, without timing sleeps. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DiscreetSessionRaceHostTest {
     @Test
@@ -49,7 +48,6 @@ class DiscreetSessionRaceHostTest {
         assertEquals(AppRoute.PublicShell, controller.route.value)
         assertTrue(controller.albums.value.isEmpty())
         assertTrue(controller.slots.value.isEmpty())
-        // Its coroutine has not even started; concealment cannot depend on the native mutex.
         assertIs<VaultState.Unlocked>(controller.vaultState.value)
         finishLock()
     }
@@ -62,8 +60,6 @@ class DiscreetSessionRaceHostTest {
             controller.lock()
             pendingLock().also { main.take(it).run() }
         }
-        // The repository mutex forced a real suspension. Native teardown has now
-        // returned, but its Main continuation is held before projection cleanup.
         val nativeCompletion = main.take(cleanup)
         assertIs<VaultState.Locked>(controller.vaultState.value)
         assertFalse(cleanup.isCompleted)
@@ -143,9 +139,9 @@ class DiscreetSessionRaceHostTest {
         controller.goTo(AppRoute.Unlock)
         val lateRetry = withRepositoryBlocked {
             val unlock = actionJob { controller.unlock(PASSWORD) }
-            main.take(unlock).run() // Queues the one cleanup retry and waits for it.
+            main.take(unlock).run()
             val retry = pendingLock()
-            main.take(retry).run() // Native teardown suspends on the held mutex.
+            main.take(retry).run()
             retry
         }.let { main.take(it) }
         controller.panic()
@@ -237,7 +233,7 @@ class DiscreetSessionRaceHostTest {
         assertEquals(AppRoute.AppUnlock, controller.route.value)
         val authorization = holdNativeResult { controller.unlock(PASSWORD) }
         val lateGateCompletion = withRepositoryBlocked {
-            authorization.run() // Successful credentials queue the tracked whole-app close.
+            authorization.run()
             val close = pendingLock()
             main.take(close).run()
             close
@@ -274,11 +270,11 @@ class DiscreetSessionRaceHostTest {
         val name = CoroutineName("held-idle-check")
         val idleCheck = withRepositoryBlocked {
             CoroutineScope(main + name).launch { controller.checkIdle() }.also {
-                main.take(it).run() // Idle policy suspends on the held repository mutex.
+                main.take(it).run()
             }
         }
-        main.take(name).run() // The real repository's before-close callback conceals on Main.
-        val lateIdleCompletion = main.take(name) // Native lock finished; Main cleanup is held.
+        main.take(name).run()
+        val lateIdleCompletion = main.take(name)
         controller.panic()
         lateIdleCompletion.run()
         main.until { idleCheck.isCompleted }
@@ -308,9 +304,9 @@ class DiscreetSessionRaceHostTest {
         controller.goTo(AppRoute.Unlock)
         val freshUnlock = actionJob { controller.unlock(PASSWORD) }
         assertTrue(controller.unlocking.value)
-        main.take(pendingLock()).run() // Cleanup suspends on the old native ticket.
-        main.take(freshUnlock).run() // Fresh authentication suspends on that cleanup.
-        oldCreationResult.run() // queues stale teardown, then releases the ticket.
+        main.take(pendingLock()).run()
+        main.take(freshUnlock).run()
+        oldCreationResult.run()
         assertTrue(controller.unlocking.value, "old request finally cleared the new busy state")
         main.until { freshUnlock.isCompleted }
         assertEquals(AppRoute.Vault, controller.route.value)
@@ -421,7 +417,7 @@ class DiscreetSessionRaceHostTest {
                 val oldAppleRequest = actionJob { controller.unlockWithAppleDevice() }
                 main.awaitSignal(apple.entered[0])
                 apple.releases[0].countDown()
-                main.awaitSignal(apple.endEntered[0]) // old Apple native open succeeded; platform teardown is held.
+                main.awaitSignal(apple.endEntered[0])
                 val oldGeneration = (controller.vaultState.value as VaultState.Unlocked).generation
                 if (background) controller.background() else controller.panic()
                 assertEquals(AppRoute.PublicShell, controller.route.value)
@@ -554,8 +550,6 @@ class DiscreetSessionRaceHostTest {
             controller.goTo(AppRoute.CreateVault)
             controller.create(PASSWORD, false)
             main.until { controller.route.value == AppRoute.Vault }
-            // Finish the request, including its initial page. A count of dispatcher
-            // hops is not a barrier: fast withContext work need not suspend.
             awaitPhraseRequestCompletion()
         }
         fun actionJob(action: () -> Unit): Job {
@@ -564,12 +558,10 @@ class DiscreetSessionRaceHostTest {
             val parent = checkNotNull(scope.coroutineContext[Job])
             val before = parent.children.toSet()
             action()
-            // The guarded action is attached synchronously, before HeldMain can run it.
             return parent.children.filterNot { it in before }.single()
         }
         suspend fun completeRead(read: () -> Unit) {
             val operation = actionJob(read)
-            // withContext may finish inline; await the action, not an assumed number of hops.
             main.until { operation.isCompleted }
         }
         suspend fun <T> withRepositoryBlocked(body: suspend () -> T): T {
@@ -581,8 +573,6 @@ class DiscreetSessionRaceHostTest {
         suspend fun holdNativeResult(action: () -> Unit): Runnable {
             val operation = withRepositoryBlocked {
                 actionJob(action).also {
-                    // Force withContext to suspend Main before allowing the real native call.
-                    // Otherwise a fast Default call can return inline, leaving no result to hold.
                     main.take(it).run()
                     assertTrue(it.isActive, "the action must wait for its repository call")
                 }
@@ -598,9 +588,6 @@ class DiscreetSessionRaceHostTest {
             main.until { !requested.getBoolean(controller) }
         }
         suspend fun finishLock() {
-            // Native state publication precedes the lock coroutine's Main
-            // cleanup. Observe that Job, including when AppUnlock correctly
-            // keeps its privacy cover enabled after successful cleanup.
             val pending = pendingLock()
             main.until { pending.isCompleted }
             assertTrue(controller.vaultState.value !is VaultState.Unlocked)
@@ -626,7 +613,6 @@ class DiscreetSessionRaceHostTest {
                 next.block.run()
             }
         }
-        // A failed assertion can leave a continuation outside the channel.
         fun releaseHeld() {
             val remaining = held.toList()
             held.clear()

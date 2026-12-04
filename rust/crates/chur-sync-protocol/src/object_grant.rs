@@ -1,10 +1,3 @@
-//! Object-key delivery through single-use recipient keys.
-//!
-//! Collection logs protect metadata without retaining content keys. No durable operation contains an
-//! object-key envelope. A device destroys the private prekey after it accepts
-//! a grant, and deletion also destroys unused prekeys that a server could have
-//! used for a withheld grant.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::{Key, commit::commit, tuple::tag};
 use chur_format::codec::{Reader, Writer};
@@ -17,10 +10,8 @@ use zeroize::Zeroizing;
 
 use crate::operation::{DeviceSigningKey, verify_ed25519};
 
-/// Maximum public requests returned in one transport page.
 pub const PREKEYS_MAX: usize = 64;
 
-/// A device signature binds one disposable public key to a collection.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ObjectPrekey {
     prekey_id: Id,
@@ -36,10 +27,8 @@ pub struct ObjectPrekey {
 }
 
 impl ObjectPrekey {
-    /// Exact encoded record length.
     pub const LEN: usize = 226;
 
-    /// Signs a fresh prekey. Its private bytes must stay outside signed logs.
     #[expect(
         clippy::too_many_arguments,
         reason = "the request binds the recipient and exact committed object"
@@ -82,7 +71,6 @@ impl ObjectPrekey {
         Ok(record)
     }
 
-    /// Authenticates the prekey against its enrolled device signing key.
     pub fn verify(&self, signing_public_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(signing_public_key, &self.signature, &self.signature_input())?;
         ensure!(
@@ -94,49 +82,39 @@ impl ObjectPrekey {
     }
 
     fn has_contributory_public_key(&self) -> bool {
-        // A fixed, clamped scalar is a public validation probe, not key
-        // material. Every low-order X25519 encoding yields the identity here.
         StaticSecret::from([0x5a; 32])
             .diffie_hellman(&PublicKey::from(self.public_key))
             .was_contributory()
     }
 
-    /// Stable prekey identifier.
     #[must_use]
     pub const fn prekey_id(&self) -> &Id {
         &self.prekey_id
     }
-    /// Collection in which the key can be used.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
-    /// Exact requested object.
     #[must_use]
     pub const fn object_id(&self) -> &Id {
         &self.object_id
     }
-    /// Exact signed object generation.
     #[must_use]
     pub const fn object_generation(&self) -> u64 {
         self.object_generation
     }
-    /// Exact signed container commitment.
     #[must_use]
     pub const fn container_commitment(&self) -> &[u8; 32] {
         &self.container_commitment
     }
-    /// Addressed recipient vault.
     #[must_use]
     pub const fn recipient_vault_id(&self) -> &Id {
         &self.recipient_vault_id
     }
-    /// Addressed recipient device.
     #[must_use]
     pub const fn recipient_device_id(&self) -> &Id {
         &self.recipient_device_id
     }
-    /// Monotonic replacement generation for the local pool.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
@@ -162,7 +140,6 @@ impl ObjectPrekey {
         tagged(tag::OBJECT_PREKEY_SIGNATURE, &self.fields())
     }
 
-    /// Writes the canonical signed public record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = self.fields();
@@ -170,7 +147,6 @@ impl ObjectPrekey {
         bytes
     }
 
-    /// Reads one bounded public record.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -214,7 +190,6 @@ impl ObjectPrekey {
     }
 }
 
-/// A signed HPKE object-key grant to one disposable recipient prekey.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ObjectKeyGrant {
     grant_id: Id,
@@ -234,10 +209,8 @@ pub struct ObjectKeyGrant {
 }
 
 impl ObjectKeyGrant {
-    /// Exact encoded length.
     pub const LEN: usize = 346;
 
-    /// Wraps an object key without using a stable device HPKE secret.
     #[expect(
         clippy::too_many_arguments,
         reason = "the grant binds source, object, container and recipient"
@@ -335,7 +308,6 @@ impl ObjectKeyGrant {
         })
     }
 
-    /// Builds reproducible HPKE bytes for the published interoperability vectors.
     #[cfg(feature = "test-vectors")]
     #[doc(hidden)]
     #[expect(
@@ -393,12 +365,10 @@ impl ObjectKeyGrant {
         Ok(grant)
     }
 
-    /// Authenticates the immutable sender and recipient bindings.
     pub fn verify(&self, signing_public_key: &[u8; 32]) -> Result<()> {
         verify_ed25519(signing_public_key, &self.signature, &self.signature_input())
     }
 
-    /// Opens with the disposable prekey only. A stable identity cannot open it.
     pub fn open(
         &self,
         prekey: &ObjectPrekey,
@@ -467,57 +437,46 @@ impl ObjectKeyGrant {
         Ok(key)
     }
 
-    /// Grant identity.
     #[must_use]
     pub const fn grant_id(&self) -> &Id {
         &self.grant_id
     }
-    /// Shared collection.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
-    /// Source object.
     #[must_use]
     pub const fn object_id(&self) -> &Id {
         &self.object_id
     }
-    /// Source vault.
     #[must_use]
     pub const fn source_vault_id(&self) -> &Id {
         &self.source_vault_id
     }
-    /// Source signing device.
     #[must_use]
     pub const fn source_device_id(&self) -> &Id {
         &self.source_device_id
     }
-    /// Recipient vault.
     #[must_use]
     pub const fn recipient_vault_id(&self) -> &Id {
         &self.recipient_vault_id
     }
-    /// Recipient device.
     #[must_use]
     pub const fn recipient_device_id(&self) -> &Id {
         &self.recipient_device_id
     }
-    /// Disposable key identity.
     #[must_use]
     pub const fn prekey_id(&self) -> &Id {
         &self.prekey_id
     }
-    /// Committed source generation.
     #[must_use]
     pub const fn object_generation(&self) -> u64 {
         self.object_generation
     }
-    /// Signed source container commitment.
     #[must_use]
     pub const fn container_commitment(&self) -> &[u8; 32] {
         &self.container_commitment
     }
-    /// Commitment to the delivered object key.
     #[must_use]
     pub const fn object_key_commitment(&self) -> &[u8; 32] {
         &self.object_key_commitment
@@ -549,14 +508,12 @@ impl ObjectKeyGrant {
     fn signature_input(&self) -> Vec<u8> {
         tagged(tag::OBJECT_KEY_GRANT_SIGNATURE, &self.unsigned())
     }
-    /// Canonical signed bytes; no private prekey is included.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = self.unsigned();
         bytes.extend_from_slice(&self.signature);
         bytes
     }
-    /// Parses one bounded grant.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -598,7 +555,6 @@ impl ObjectKeyGrant {
     }
 }
 
-/// Signed key-free commitment carried by object operations.
 #[must_use]
 pub fn object_key_commitment(collection_id: &Id, object_id: &Id, key: &Key) -> [u8; 32] {
     commit(

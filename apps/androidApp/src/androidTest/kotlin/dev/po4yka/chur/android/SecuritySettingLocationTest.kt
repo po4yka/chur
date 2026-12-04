@@ -9,13 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * The security settings are outside every backup, `DISCREET_MODE.md`.
- *
- * Each is written only from an open vault, so a copy in the backed-up
- * `public/` directory showed that a vault was set up. An older copy there
- * moves out the first time the setting is asked for.
- */
 @RunWith(AndroidJUnit4::class)
 class SecuritySettingLocationTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext

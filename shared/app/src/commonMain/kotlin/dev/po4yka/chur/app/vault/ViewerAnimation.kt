@@ -44,7 +44,6 @@ internal fun animationCandidate(projection: ObjectProjection): Boolean =
 internal fun animationContentType(contentType: String?): Boolean =
     contentType?.substringBefore(';')?.trim()?.lowercase() in setOf("image/gif", "image/webp", "image/png", "image/apng", "image/jxl")
 
-/** Only the settled viewer page calls this. The source never enters a heap array or a file. */
 @Composable
 fun rememberViewerAnimation(
     vault: VaultRepository,
@@ -65,7 +64,6 @@ fun rememberViewerAnimation(
                     if (!info.complete || info.plaintextSize !in 1..ANIMATION_BYTES_MAX) return@withContext
                     currentCoroutineContext().ensureActive()
                     val buffer = ChurBuffer(info.plaintextSize.toInt())
-                    // Assign before any cancellable return to retain ownership on cancellation.
                     original = buffer
                     vault.readLeasedInto(reader, buffer)
                 } finally {
@@ -80,10 +78,8 @@ fun rememberViewerAnimation(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // The still remains available for unsupported, incomplete, or corrupt animations.
         } finally {
             owner.close()
-            // No native image, view, or decoder may still refer to these bytes.
             withContext(NonCancellable + Dispatchers.Default) {
                 original?.let { it.clear(); it.release() }
                 original = null
@@ -123,7 +119,6 @@ private fun ViewerAnimationContent(decoder: ViewerAnimationDecoder, modifier: Mo
 
 internal interface ViewerAnimationDecoder {
     @Composable fun Content(modifier: Modifier, playing: Boolean)
-    /** Called on the UI thread before the original buffer is cleared. Idempotent. */
     fun close()
 }
 

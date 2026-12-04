@@ -27,7 +27,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Actual JNI and SQLCipher. All content and credentials are public test fixtures. */
 class SelectiveArchiveHostTest {
     private val roots = mutableListOf<File>()
     private val repositories = mutableListOf<VaultRepository>()
@@ -63,7 +62,6 @@ class SelectiveArchiveHostTest {
         source.setAlbumMembership(child, imageId, true)
         val hiddenAlbum = source.createAlbum("UNSELECTED album")
         source.setAlbumMembership(hiddenAlbum, hiddenId, true)
-        // Membership in an unselected album must not pull its name into the archive.
         source.setAlbumMembership(hiddenAlbum, docId, true)
         val hiddenTag = source.createTag("UNSELECTED tag")
         source.setObjectTag(hiddenTag, hiddenId, true)
@@ -176,10 +174,8 @@ class SelectiveArchiveHostTest {
         val bytes = archive.readBytes()
         val manifest = backupPayload(bytes, 1)
         val container = backupPayload(bytes, 4)
-        // Container payload starts with the 109-byte StreamInventoryEntryV1.
         val objectStart = container.first + 109
         val manifestLength = unsigned(bytes, objectStart + 20, 4).toInt()
-        // ChurObjectV1: 28-byte preamble, manifest, 20-byte chunk header, ciphertext.
         val chunkByte = objectStart + 28 + manifestLength + 20 + 16
         assertTrue(chunkByte in container)
         val corruptManifest = file("corrupt-manifest.chur").apply { writeBytes(flipped(bytes, manifest.first + 24 + 16)) }

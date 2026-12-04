@@ -1,5 +1,3 @@
-//! User-approved own-device pairing through bounded opaque control records.
-
 use chur_catalog::{CatalogDb, device_pairing};
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::Key;
@@ -13,8 +11,6 @@ use crate::registry::{self, Entry, Handle, Kind};
 
 const INPUT_MAX: u32 = chur_sync_protocol::device_pairing::APPROVAL_MAX as u32;
 
-/// Prepares a durable fresh-device request without replacing the current identity.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -53,8 +49,6 @@ pub unsafe extern "C" fn chur_device_pairing_prepare(
     }
 }
 
-/// Authenticates a new device's public request before fingerprint comparison.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -92,8 +86,6 @@ pub unsafe extern "C" fn chur_device_pairing_inspect(
     }
 }
 
-/// Signs an enrollment only after the host obtained explicit fingerprint approval.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -138,8 +130,6 @@ pub unsafe extern "C" fn chur_device_pairing_approve(
     }
 }
 
-/// Opens an authenticated approval and retains it until proof download and installation finish.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -169,8 +159,6 @@ pub unsafe extern "C" fn chur_device_pairing_start(
     }
 }
 
-/// Installs the fresh local identity only after native history and checkpoint validation.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -254,8 +242,6 @@ unsafe fn pairing_call(
     })
 }
 
-/// Lists authenticated enrolled devices without exposing secret keys.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -302,8 +288,6 @@ pub unsafe extern "C" fn chur_device_pairing_overview(
     }
 }
 
-/// Prepares an atomic signed peer revocation with durable retry records.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -342,8 +326,6 @@ pub unsafe extern "C" fn chur_device_pairing_revoke(
     }
 }
 
-/// Creates a signed checkpoint for the current authenticated membership.
-///
 /// # Safety
 /// All pointers cover their declared ranges; `bytes_written` is writable and aligned.
 #[unsafe(no_mangle)]
@@ -375,7 +357,6 @@ pub unsafe extern "C" fn chur_device_pairing_checkpoint(
     }
 }
 
-/// Encodes the one current pairing-evidence record for initial acceptance and resume.
 pub(crate) fn credentials_record(
     vault: Id,
     credentials: &device_pairing::PairCredentials,

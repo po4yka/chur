@@ -1,14 +1,3 @@
-//! The trusted time that trash and private-note retention are judged against.
-//!
-//! The device clock can jump: a manual change, a dead RTC battery, a bad NTP
-//! result. Permanent erasure must not follow such a jump, so every retention
-//! deadline and every expiry check uses this clock instead. It is a high-water
-//! mark in the catalog that moves forward only by time the process can justify:
-//!
-//! The device clock initializes an empty mark. After that, only monotonic
-//! elapsed time measured in an open catalog can advance it. Time between
-//! sessions is unproven, so it cannot trigger irreversible erasure.
-
 use std::time::{Duration, Instant};
 
 use chur_core::Result;
@@ -16,15 +5,10 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::db::{CatalogDb, as_sqlite_integer, map_sqlite};
 
-/// The most one advance moves the mark: one day.
 pub const MAX_ADVANCE_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// A smaller advance is not written, so a page query does not cost a durable commit.
 const WRITE_GRANULARITY_MS: u64 = 60 * 1000;
 
-/// The trusted time for retention now, advancing and storing the mark as the module rules allow.
-///
-/// The returned value never decreases for one catalog and trails real time at most.
 pub fn now(db: &mut CatalogDb, wall_ms: u64) -> Result<u64> {
     advance(db, wall_ms, Instant::now())
 }
@@ -130,7 +114,6 @@ mod tests {
         let mut db = catalog();
         let base = Instant::now();
         advance(&mut db, START, base).unwrap();
-        // The device clock claims a month; the process measured one hour.
         let hour = 60 * 60 * 1000;
         assert_eq!(
             advance(&mut db, START + 30 * DAY, at(base, hour)).unwrap(),
@@ -177,7 +160,6 @@ mod tests {
         db.trusted_anchor = None;
         let base = Instant::now();
         assert_eq!(advance(&mut db, START - 40 * DAY, base).unwrap(), START);
-        // The process still measures real time while the device clock is wrong.
         let hour = 60 * 60 * 1000;
         assert_eq!(
             advance(&mut db, START - 40 * DAY, at(base, hour)).unwrap(),

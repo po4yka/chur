@@ -8,7 +8,6 @@ import platform.CoreFoundation.*
 import platform.CoreMedia.*
 import platform.Foundation.CFBridgingRetain
 
-/** Asset-level rejection alone does not identify the failed media track. */
 internal fun iosAssetUnsupportedDiagnostic(asset: AVAsset, declared: PlaybackContainerFacts? = null): PlaybackDiagnostic? {
     val video = asset.tracksWithMediaType(AVMediaTypeVideo).filterIsInstance<AVAssetTrack>()
     val complete = declared?.takeIf { it.complete }
@@ -17,9 +16,6 @@ internal fun iosAssetUnsupportedDiagnostic(asset: AVAsset, declared: PlaybackCon
             video = iosAssetVideoDetails(asset) ?: complete?.video?.firstOrNull())
     }
     val audio = asset.tracksWithMediaType(AVMediaTypeAudio).filterIsInstance<AVAssetTrack>()
-    // AVFoundation can omit a declared but unsupported MP4 audio track entirely.
-    // Authenticated container declarations establish the missing group; they do
-    // not override a decodable native alternate track in that group.
     if ((audio.isNotEmpty() || !complete?.audio.isNullOrEmpty()) && audio.none { it.decodable }) {
         return PlaybackDiagnostic(PlaybackProblem.UNSUPPORTED_AUDIO,
             audio = iosAssetAudioFormat(asset) ?: complete?.audio?.firstOrNull())
@@ -27,7 +23,6 @@ internal fun iosAssetUnsupportedDiagnostic(asset: AVAsset, declared: PlaybackCon
     return if (!asset.playable) PlaybackDiagnostic(PlaybackProblem.UNSUPPORTED) else null
 }
 
-/** Read only allowlisted, bounded format facts; never return native descriptions or source URLs. */
 internal fun iosAssetVideoDetails(asset: AVAsset): PlaybackVideoDetails? {
     val retained = retainFormatDescription(asset, AVMediaTypeVideo) ?: return null
     try {
@@ -46,7 +41,6 @@ internal fun iosAssetAudioFormat(asset: AVAsset): PlaybackAudioFormat? {
         val subtype = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointed?.mFormatID
             ?: CMFormatDescriptionGetMediaSubType(description)
         return when (subtype) {
-            // mp4a is a sample-entry family and alone is not proof of AAC.
             0x61616320u, 0x61616368u, 0x6161636cu, 0x61616365u, 0x61616366u, 0x61616367u, 0x61616370u, 0x61616373u -> PlaybackAudioFormat.AAC
             0x61632d33u -> PlaybackAudioFormat.AC3
             0x65632d33u -> PlaybackAudioFormat.EAC3

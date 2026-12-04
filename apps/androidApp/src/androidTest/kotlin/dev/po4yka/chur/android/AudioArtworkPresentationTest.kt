@@ -44,7 +44,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public color artwork through shared UI. Native extraction and playback have separate tests. */
 @RunWith(AndroidJUnit4::class)
 class AudioArtworkPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -170,7 +169,6 @@ class AudioArtworkPresentationTest {
         val image = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
             setPixels(IntArray(96 * 96) { i -> if (i % 96 < 48) 0xFF2453A6.toInt() else 0xFFE19E36.toInt() }, 0, 96, 0, 0, 96, 96)
         }.asImageBitmap()
-        // Fictional already-concealed pixels. Cache/mosaic generation is tested separately.
         val mosaic = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF808080.toInt()) }.asImageBitmap()
         val art = mutableStateOf(true)
         val concealed = mutableStateOf(false)
@@ -301,7 +299,6 @@ class AudioArtworkPresentationTest {
             throw AssertionError("public pixels did not reach the requested artwork state within five seconds: $lastPixels")
         }
 
-        /** Count actual compositor pixels, allowing small device color conversion differences. */
         private fun artworkPixels(bitmap: Bitmap): Triple<Int, Int, Int> {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)

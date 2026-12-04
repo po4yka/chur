@@ -6,22 +6,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** The host retains provider access. No source is opened before confirmation. */
 interface IncomingShareSource {
     val count: Int
     suspend fun open(index: Int, prepare: (Long, Long) -> Boolean): PickedMedia?
-    /** Releases every unconsumed source. Called once, after import custody drains. */
     fun close()
 }
 
-/** Public state contains no filenames, provider references, or shared text. */
 data class IncomingShareState(val id: Long, val count: Int, val busy: Boolean = false)
 
-/**
- * One foreground handoff, owned by the process host and called on the UI thread.
- * A second handoff cannot replace a pending or running batch. Nothing here is
- * saved in instance state, public Notes, or a public preferences file.
- */
 class IncomingShareInbox {
     private var source: IncomingShareSource? = null
     private var nextId = 0L
@@ -38,7 +30,6 @@ class IncomingShareInbox {
         return true
     }
 
-    /** A running importer owns its sources until its cancellation has drained. */
     fun discard() {
         if (mutableState.value?.busy == true) return
         val discarded = source

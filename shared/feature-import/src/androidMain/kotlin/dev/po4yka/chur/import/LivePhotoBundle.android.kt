@@ -15,8 +15,6 @@ actual fun readLivePhotoBundle(
     validatePayloads: Boolean,
     cancelRequested: () -> Boolean,
 ): LivePhotoBundle? {
-    // Host/JNI tests compile this source on a desktop JVM without Android APIs.
-    // This branch is selected by the VM, never as a fallback for a denied grant.
     if (System.getProperty("java.vm.name") != "Dalvik") {
         val path = listOf(File("/proc/self/fd/$descriptor"), File("/dev/fd/$descriptor")).firstOrNull { it.isFile }
             ?: return null
@@ -26,9 +24,6 @@ actual fun readLivePhotoBundle(
             }
         }
     }
-    // Duplicate the granted descriptor, not its /proc path: SAF grants allow
-    // descriptor reads but do not grant permission to reopen the provider file.
-    // Positioned reads preserve the import cursor; reject pipes before reading.
     return ParcelFileDescriptor.fromFd(descriptor).use { input ->
         val info = Os.fstat(input.fileDescriptor)
         if (!OsConstants.S_ISREG(info.st_mode)) return@use null

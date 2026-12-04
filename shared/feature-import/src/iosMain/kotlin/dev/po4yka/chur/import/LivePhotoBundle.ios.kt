@@ -8,7 +8,6 @@ import platform.CoreFoundation.*
 import platform.ImageIO.*
 import platform.posix.*
 
-/** Positioned reads never change the descriptor position used by the native importer. */
 internal fun readLivePhotoRange(descriptor: Int, offset: Long, length: Int): ByteArray {
     val bytes = ByteArray(length)
     var at = 0
@@ -56,7 +55,6 @@ actual fun readLivePhotoBundle(descriptor: Int, knownLength: Long?, validatePayl
     return bundle
 }
 
-/** Map only the selected resource. ImageIO reads a bounded slice without copying the bundle. */
 internal fun <T> withLivePhotoImage(media: PickedMedia, block: (CGImageSourceRef) -> T): T? {
     val resource = media.livePhoto?.displayPhoto ?: return null
     if (resource.byteLength <= 0) return null
@@ -80,7 +78,6 @@ internal fun <T> withLivePhotoImage(media: PickedMedia, block: (CGImageSourceRef
     } finally { munmap(mapped, length.toULong()) }
 }
 
-/** Native SHA state has one owner and is erased when finish releases it. */
 actual fun livePhotoDigest(): LivePhotoDigest = object : LivePhotoDigest {
     private var context: CC_SHA256_CTX? = nativeHeap.alloc<CC_SHA256_CTX>().also { CC_SHA256_Init(it.ptr) }
     override fun update(bytes: ByteArray, offset: Int, length: Int) {

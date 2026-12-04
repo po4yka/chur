@@ -17,6 +17,7 @@ import dev.po4yka.chur.app.*
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.spirit.SpiritRenderState
 import dev.po4yka.chur.app.spirit.SpiritSurface
+import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
 
 internal val LocalGuide = staticCompositionLocalOf<GuideCoordinator?> { null }
@@ -91,10 +92,10 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                 }
                             }
                             FlowRow {
-                                if (step == GuideStep.PRIVACY) TextButton(onClick = {
+                                if (step == GuideStep.PRIVACY) Button(onClick = {
                                     guide.event(step, current.token); controller.openVaultEntry()
                                 }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
-                                if (step.informational && step != GuideStep.PRIVACY) TextButton(enabled = step.target == null || target?.actionable == true,
+                                if (step.informational && step != GuideStep.PRIVACY) Button(enabled = step.target == null || target?.actionable == true,
                                     onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
                                 TextButton(onClick = {
                                     if (step == GuideStep.CHOOSE) controller.chooseInitialShell(PublicShell.NOTES)
@@ -104,7 +105,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                     Text(if (step == GuideStep.CHOOSE) utilityText("Skip and use Notes", "Пропустить и открыть заметки")
                                         else utilityText("Skip step", "Пропустить шаг"))
                                 }
-                                TextButton(onClick = { guide.stop() }) { Text(utilityText("Finish tutorial", "Завершить обучение")) }
+                                TextButton(onClick = { guide.stop() }, colors = ButtonDefaults.textButtonColors(contentColor = LocalChurColors.current.inkMuted)) { Text(utilityText("Finish tutorial", "Завершить обучение")) }
                             }
                         }
                     }

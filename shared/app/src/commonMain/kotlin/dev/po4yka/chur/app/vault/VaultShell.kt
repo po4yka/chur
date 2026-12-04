@@ -745,13 +745,11 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
                     AlbumChildren(children, actions.onOpenAlbum, Modifier.fillMaxWidth())
                 }
                 MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
-                    actions.onThumbnailsConcealedChange)
-                if (state.selectedCount == 0) MediaSortFilterControls(
-                    sort = state.sort, kinds = state.kinds,
+                    actions.onThumbnailsConcealedChange,
+                    sort = state.sort.takeIf { state.selectedCount == 0 },
                     album = state.openAlbum != null, trash = state.trashOpen,
-                    recentlyAdded = state.recentlyAdded,
-                    onSort = actions.onSortChange, onKinds = actions.onKindsChange,
-                )
+                    recentlyAdded = state.recentlyAdded, onSort = actions.onSortChange)
+                if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
             }
             if (state.tiles.isEmpty()) {
                 if (state.operation?.name == "import") Spacer(Modifier.weight(1f))
@@ -830,11 +828,9 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
                 )
                 ContentIndexControls(state.contentIndex, actions)
                 MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
-                    actions.onThumbnailsConcealedChange)
-                if (state.selectedCount == 0) MediaSortFilterControls(
-                    sort = state.sort, kinds = state.kinds, album = false, trash = false,
-                    onSort = actions.onSortChange, onKinds = actions.onKindsChange,
-                )
+                    actions.onThumbnailsConcealedChange,
+                    sort = state.sort.takeIf { state.selectedCount == 0 }, onSort = actions.onSortChange)
+                if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
             }
             when {
                 state.searchTerms.isBlank() -> Box(
@@ -903,8 +899,8 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             Text(utilityText("Access", "Доступ"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.guideTarget("unlock-method"))
         }
         items(state.slots, key = { it.id }) { slot ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(ChurSpacing.three)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(horizontal = ChurSpacing.three)) {
                     val family = when (slot.slotType) {
                         1 -> utilityText("Password", "Пароль")
                         4 -> utilityText("Recovery", "Восстановление")
@@ -1352,7 +1348,10 @@ private fun ChangePasswordDialog(
 @Composable
 private fun SettingsAction(label: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     Card(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.padding(ChurSpacing.three))
+        Row(modifier = Modifier.padding(ChurSpacing.three), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f))
+            Text("›", modifier = Modifier.clearAndSetSemantics { })
+        }
     }
 }
 

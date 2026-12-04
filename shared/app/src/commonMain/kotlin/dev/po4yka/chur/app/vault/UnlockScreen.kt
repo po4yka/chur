@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
@@ -62,6 +65,8 @@ fun UnlockScreen(
     }
     val message = error.takeUnless { busy }
     val colors = LocalChurColors.current
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (!deviceUnlockOffered) field.requestFocus() }
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -111,7 +116,7 @@ fun UnlockScreen(
                     keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (canUnlock) submit() }),
                     isError = message != null,
-                    modifier = Modifier.fillMaxWidth().semantics { if (message != null) error(message) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(field).semantics { if (message != null) error(message) },
                 )
                 FormMessage(message)
                 Button(

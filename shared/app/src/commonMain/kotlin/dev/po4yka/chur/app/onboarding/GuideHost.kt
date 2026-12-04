@@ -59,7 +59,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     if (show && current?.step == GuideStep.CHOOSE) {
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Surface(color = LocalChurColors.current.canvas, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
                             Text(utilityText("Meet Chur", "Знакомьтесь: Чур"), style = MaterialTheme.typography.headlineSmall)
                             SpiritSurface(SpiritRenderState(clip = "notice", reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.size(120.dp))
                             Text(utilityText("Choose your public app. You can use it without a vault.", "Выберите публичное приложение. Им можно пользоваться без хранилища."))
@@ -69,7 +69,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                                     Text(if (option == PublicShell.PET) utilityText("Chur the pet", "Питомец Чур") else publicShellLabel(option))
                                 }
                             }
-                        }
+                        } }
                     } else content()
                 }
                 if (dock && current != null) {

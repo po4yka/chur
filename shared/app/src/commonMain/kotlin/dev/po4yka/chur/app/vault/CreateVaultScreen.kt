@@ -263,7 +263,12 @@ fun RecoveryPhraseScreen(
                     LockControl(onLock = onLock, onPanic = onPanic)
                 }
                 Text(
-                    utilityText(
+                    if (step == PhraseStep.CHECK) utilityText(
+                        "Nothing is saved until you confirm the words. If the app locks or " +
+                            "you leave it before then, the words are discarded.",
+                        "Слова сохраняются только после подтверждения. Если до этого приложение заблокируется " +
+                            "или вы из него выйдете, слова будут сброшены.",
+                    ) else utilityText(
                         "These 24 words open your vault without the password. You see them " +
                             "once, on this screen. Nothing is saved until you confirm them. If " +
                             "the app locks or you leave it before then, the words are discarded.",

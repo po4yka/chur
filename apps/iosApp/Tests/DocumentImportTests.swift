@@ -25,8 +25,6 @@ final class DocumentImportTests: XCTestCase {
             var data = [UInt8](repeating: 0, count: 3)
             XCTAssertEqual(Darwin.read(source.descriptor, &data, data.count), 3)
             XCTAssertEqual(data, [1, 2, 3])
-            // This also exercises cancellation cleanup called inline by a
-            // cancelled Kotlin continuation; it cannot wait on this accessor.
             source.close(); source.close()
         }
         wait(for: [stopped], timeout: 5)
@@ -35,7 +33,6 @@ final class DocumentImportTests: XCTestCase {
     }
 
     func testAudioLeaseProvidesReadableURLAndOriginalTypeUntilRelease() throws {
-        // Two PCM16 mono samples in a valid 8 kHz WAV container.
         let bytes = Data([
             82, 73, 70, 70, 40, 0, 0, 0, 87, 65, 86, 69,
             102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0,
@@ -63,7 +60,6 @@ final class DocumentImportTests: XCTestCase {
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let original = try Data(contentsOf: repository.appendingPathComponent("tests/media/jpeg-xl/still-container.jxl"))
-        // The unrestricted media picker can return a format that the OS has not registered.
         let url = root.appendingPathComponent("Provider copy.bin")
         try original.write(to: url)
         let stopped = expectation(description: "media file scope released after codec")

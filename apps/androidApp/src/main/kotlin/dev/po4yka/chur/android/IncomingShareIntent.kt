@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 
-/** Untrusted external payload. It is never put in saved state or public storage. */
 internal class IncomingSharePayload(
     uris: List<Uri>,
     val text: ByteArray?,
@@ -17,7 +16,6 @@ internal class IncomingSharePayload(
     override fun toString(): String = "IncomingSharePayload(items=$count)"
 }
 
-/** Reject the entire batch at a limit, rather than silently lose selected items. */
 internal fun incomingSharePayload(
     context: Context,
     intent: Intent,
@@ -31,8 +29,6 @@ internal fun incomingSharePayload(
         val uris = linkedSetOf<Uri>()
         fun add(uri: Uri) {
             require(uri.scheme == "content" && !uri.authority.isNullOrBlank() && uri.toString().length <= 8192)
-            // A `userId@authority` URI resolves the provider of another user, but the
-            // resolver call below would check only the part after the `@`.
             require('@' !in uri.encodedAuthority.orEmpty())
             require(!ownProvider(uri))
             uris += uri
@@ -60,8 +56,6 @@ internal fun incomingSharePayload(
             require(clip.itemCount <= MAX_INCOMING_ITEMS)
             repeat(clip.itemCount) { index -> clip.getItemAt(index).uri?.let(::add) }
         }
-        // A stream share often includes a caption or a URL. Keep it as a separate
-        // plain text file; never dereference URLs or parse HTML from another app.
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { value ->
             require(value.length <= MAX_INCOMING_TEXT_BYTES)
             value.toString().encodeToByteArray().also { bytes ->

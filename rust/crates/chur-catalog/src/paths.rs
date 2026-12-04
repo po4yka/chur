@@ -1,155 +1,105 @@
-//! The vault storage layout.
-//!
-//! `docs/ARCHITECTURE.md` §14.4 gives the shape and states which parts of it
-//! are normative: the `registry/` directory, its entry naming, its cap of two,
-//! and the order candidates are enumerated in are fixed by
-//! `docs/format/VAULT_DESCRIPTOR_V1.md` §11 and ADR-0030. The rest of the names
-//! describe responsibilities.
-//!
-//! Every name below the registry is the lowercase hexadecimal of an opaque
-//! random identifier, which is `naming_profile_id` `0x0001`: no user filename,
-//! no album, no date, and nothing derived from a key reaches a path.
-
 use std::path::{Path, PathBuf};
 
 use chur_core::{Id, Result, bail, ensure};
 
-/// The suffix of a registry entry, `docs/format/VAULT_DESCRIPTOR_V1.md` §11.
 pub const REGISTRY_SUFFIX: &str = ".vd";
 
-/// The suffix of a descriptor being written but not yet installed.
-///
-/// It is deliberately not `.vd`: §11 enumerates every `.vd` entry as an unlock
-/// candidate, and a half-written descriptor must never be one. A crash leaves
-/// this file behind and [`VaultRoot::sweep_temporary`] removes it.
 pub const REGISTRY_TEMP_SUFFIX: &str = ".vd.tmp";
 
-/// The number of hexadecimal characters in a registry entry name, §11.
 pub const REGISTRY_NAME_LEN: usize = 32;
 
-/// The largest number of registry entries, §11: one real identity and one decoy.
 pub const REGISTRY_MAX: usize = 2;
 
-/// The root of every Chur private directory.
 #[derive(Debug, Clone)]
 pub struct VaultRoot {
     base: PathBuf,
 }
 
 impl VaultRoot {
-    /// Names the root directory. It is created by [`VaultRoot::prepare`].
     #[must_use]
     pub fn new(base: impl Into<PathBuf>) -> Self {
         Self { base: base.into() }
     }
 
-    /// The root directory.
     #[must_use]
     pub fn base(&self) -> &Path {
         &self.base
     }
 
-    /// The registry directory.
     #[must_use]
     pub fn registry(&self) -> PathBuf {
         self.base.join("registry")
     }
 
-    /// The directory that holds the directory of every vault identity.
     #[must_use]
     pub fn vaults(&self) -> PathBuf {
         self.base.join("vaults")
     }
 
-    /// The directory of one vault identity.
     #[must_use]
     pub fn vault(&self, root_path_id: &Id) -> PathBuf {
         self.vaults().join(hex(root_path_id))
     }
 
-    /// The catalog database of one vault identity.
     #[must_use]
     pub fn catalog(&self, root_path_id: &Id, catalog_path_id: &Id) -> PathBuf {
         self.vault(root_path_id)
             .join(format!("{}.db", hex(catalog_path_id)))
     }
 
-    /// The committed container namespace.
     #[must_use]
     pub fn objects(&self, root_path_id: &Id) -> PathBuf {
         self.vault(root_path_id).join("objects")
     }
 
-    /// The temporary container namespace of `OBJECT_CONTAINER_V1.md` §14.
     #[must_use]
     pub fn incoming(&self, root_path_id: &Id) -> PathBuf {
         self.vault(root_path_id).join("incoming")
     }
 
-    /// Where a container that failed a structural check is held.
     #[must_use]
     pub fn quarantine(&self, root_path_id: &Id) -> PathBuf {
         self.vault(root_path_id).join("quarantine")
     }
 
-    /// The plaintext scratch directory of `PLAINTEXT_LIFECYCLE.md` §5.
     #[must_use]
     pub fn scratch(&self, root_path_id: &Id) -> PathBuf {
         self.vault(root_path_id).join("scratch")
     }
 
-    /// Opaque, disposable inbound records fetched while the vault is locked.
     #[must_use]
     pub fn sync_staging(&self, root_path_id: &Id) -> PathBuf {
         self.vault(root_path_id).join("sync-staging")
     }
 
-    /// Locked ciphertext inbox selected only by the public sync vault identifier.
     #[must_use]
     pub fn sync_inbox(&self, vault_id: &Id) -> PathBuf {
         self.base.join("sync-staging").join(hex(vault_id))
     }
 
-    /// One committed container.
-    ///
-    /// The first byte of the identifier is a directory level. A vault holds up
-    /// to 1000000 objects under `docs/format/CATALOG_SCHEMA_V1.md` §21, and one
-    /// directory of a million entries is slow to enumerate on every platform;
-    /// 256 subdirectories of about four thousand is not. The identifier is
-    /// CSPRNG output, so the level discloses nothing and the split is even.
     #[must_use]
     pub fn container(&self, root_path_id: &Id, container_path_id: &Id) -> PathBuf {
         let name = hex(container_path_id);
         self.objects(root_path_id).join(&name[..2]).join(&name[2..])
     }
 
-    /// One temporary container.
     #[must_use]
     pub fn temporary_container(&self, root_path_id: &Id, temp_path_id: &Id) -> PathBuf {
         self.incoming(root_path_id).join(hex(temp_path_id))
     }
 
-    /// One registry entry.
     #[must_use]
     pub fn registry_entry(&self, entry_name: &RegistryName) -> PathBuf {
         self.registry()
             .join(format!("{}{REGISTRY_SUFFIX}", entry_name.0))
     }
 
-    /// The temporary name of one registry entry.
     #[must_use]
     pub fn registry_temporary(&self, entry_name: &RegistryName) -> PathBuf {
         self.registry()
             .join(format!("{}{REGISTRY_TEMP_SUFFIX}", entry_name.0))
     }
 
-    /// Creates the directories a vault identity needs and claims them.
-    ///
-    /// The claim is taken after the vault directory exists and before anything
-    /// is written into it, so a sweep that holds the claim first makes this
-    /// call fail rather than remove what it writes. The caller holds it until
-    /// its descriptor is installed or its work is removed; see
-    /// [`DirectoryClaim`].
     pub fn prepare(&self, root_path_id: &Id) -> Result<DirectoryClaim> {
         let vault = self.vault(root_path_id);
         for directory in [self.registry(), vault.clone()] {
@@ -172,12 +122,6 @@ impl VaultRoot {
         Ok(claim)
     }
 
-    /// The registry entries, in the enumeration order §11 fixes.
-    ///
-    /// The order is ascending filename bytes, which depends on neither creation
-    /// time, nor modification time, nor which candidate is real. A name that is
-    /// not 32 lowercase hexadecimal characters plus `.vd` is not an entry and
-    /// is skipped without counting toward the cap, because it was never one.
     pub fn registry_names(&self) -> Result<Vec<RegistryName>> {
         let directory = self.registry();
         let listing = match std::fs::read_dir(&directory) {
@@ -208,11 +152,6 @@ impl VaultRoot {
         Ok(names)
     }
 
-    /// Removes every descriptor that was being written when a process stopped.
-    ///
-    /// §9 of the descriptor specification requires a crash before `ACTIVE` to
-    /// leave nothing openable. A temporary descriptor is never enumerated, so
-    /// it is already not openable; this makes it also not present.
     pub fn sweep_temporary(&self) -> Result<usize> {
         let directory = self.registry();
         let listing = match std::fs::read_dir(&directory) {
@@ -220,7 +159,6 @@ impl VaultRoot {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
             Err(_) => bail!(IoFailure, "the registry could not be read"),
         };
-        // A live creator or restore owns its temporary descriptors.
         let _registry_claim = match DirectoryClaim::take(&directory) {
             Ok(claim) => claim,
             Err(error) if error.status() == chur_core::ChurStatus::Conflict => return Ok(0),
@@ -244,18 +182,6 @@ impl VaultRoot {
     }
 }
 
-/// Makes the entries of a directory durable: a rename, a creation, or a removal.
-///
-/// A rename is atomic but not durable. Until the directory itself is synced, a
-/// crash can lose the entry even though the file it names is intact. An error
-/// is returned, except the results that mean the platform cannot sync a
-/// directory (`EINVAL`, `ENOTSUP`, `EOPNOTSUPP`). There the rename stays atomic
-/// and the loss window is the platform's own, and no retry can close it.
-///
-/// # Errors
-///
-/// Returns [`chur_core::ChurStatus::IoFailure`] when the directory cannot be
-/// opened or the sync fails for any other reason.
 pub fn sync_directory(path: &Path) -> Result<()> {
     let directory = std::fs::File::open(path)
         .map_err(|_| chur_core::err!(IoFailure, "a directory could not be opened for a sync"))?;
@@ -269,7 +195,6 @@ pub fn sync_directory(path: &Path) -> Result<()> {
     }
 }
 
-/// The `errno` values that mean "this file system cannot sync a directory".
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const SYNC_UNSUPPORTED: &[i32] = &[22, 95];
 #[cfg(target_vendor = "apple")]
@@ -284,27 +209,12 @@ fn sync_is_unsupported(error: &std::io::Error) -> bool {
             .is_some_and(|code| SYNC_UNSUPPORTED.contains(&code))
 }
 
-/// The name of the lock file inside a vault directory, see [`DirectoryClaim`].
 const CLAIM_NAME: &str = "lock";
 
-/// The advisory lock on a vault directory whose descriptor is not installed.
-///
-/// `docs/interop/FFI_CONTRACT.md` §8.1 expects a second process on one root (a
-/// split Android process or a second launch) and keeps it off a vault with an
-/// exclusive advisory lock on the descriptor file. A creation that waits for
-/// its recovery phrase, or a restore that is still writing, has no descriptor
-/// to lock, so it holds the same kind of lock on a file inside its directory,
-/// from [`VaultRoot::prepare`] until its descriptor is installed or its work is
-/// removed. The orphan sweep of `crate::vault` removes only a directory whose
-/// claim it can take. The lock lives on the open file description, so a crash
-/// releases it, and the file is never read.
 #[must_use = "the directory is claimed only while this value lives"]
 pub struct DirectoryClaim(#[expect(dead_code)] std::fs::File);
 
 impl DirectoryClaim {
-    /// Takes the claim on `directory`, creating its lock file if it is absent.
-    ///
-    /// A claim that another open file description holds returns `CONFLICT`.
     pub fn take(directory: &Path) -> Result<Self> {
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -324,16 +234,10 @@ impl DirectoryClaim {
     }
 }
 
-/// The 32 hexadecimal characters of one registry entry, §11.
-///
-/// The bytes come from the CSPRNG when the descriptor is first written and are
-/// unrelated to `vault_id`, to any key, and to creation order, so the name
-/// discloses nothing and two identities cannot be told apart by their filenames.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RegistryName(String);
 
 impl RegistryName {
-    /// Draws a fresh name.
     pub fn random() -> Result<Self> {
         let bytes = chur_crypto::random::array::<16>()?;
         let mut name = String::with_capacity(REGISTRY_NAME_LEN);
@@ -344,7 +248,6 @@ impl RegistryName {
         Ok(Self(name))
     }
 
-    /// Accepts exactly 32 lowercase hexadecimal characters.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         if value.len() != REGISTRY_NAME_LEN {
@@ -359,7 +262,6 @@ impl RegistryName {
         Some(Self(value.to_owned()))
     }
 
-    /// The name without its suffix.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -402,7 +304,6 @@ mod tests {
         assert!(sync_is_unsupported(&std::io::Error::from(
             std::io::ErrorKind::Unsupported
         )));
-        // EIO and ENOSPC are real failures of the device, not of the platform.
         assert!(!sync_is_unsupported(&std::io::Error::from_raw_os_error(5)));
         assert!(!sync_is_unsupported(&std::io::Error::from_raw_os_error(28)));
         std::fs::remove_dir_all(root.base()).expect("cleanup");

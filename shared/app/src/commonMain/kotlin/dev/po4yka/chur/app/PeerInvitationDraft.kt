@@ -9,12 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Safe to include in the vault UI snapshot and its diagnostics. */
 data class PeerInvitationInput(val text: String = "") {
     override fun toString(): String = "PeerInvitationInput(redacted)"
 }
 
-/** An invitation belongs only to this foreground vault visit. Editing and expiry run on Main. */
 internal class PeerInvitationDraft(private val scope: CoroutineScope) {
     private val text = MutableStateFlow(PeerInvitationInput())
     val value = text.asStateFlow()

@@ -7,7 +7,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** The production Kotlin decoder consumes actual C ABI bytes through JNI. */
 class SyncHeadsHostTest {
     @Test
     fun only_an_unlocked_verified_head_advances_and_rejected_staging_does_not() {

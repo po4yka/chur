@@ -83,13 +83,11 @@ actual fun NoteImportAction(
     }) { Text(utilityText("Import .md", "Импорт .md")) }
 }
 
-/** MainActivity owns the document result even when recreation closes the note editor. */
 interface PublicNoteExportHost {
     val publicNoteExport: AndroidPublicNoteExport
 }
 
 class AndroidPublicNoteExport(private val context: Context, restored: Boolean, private val launch: (Intent) -> Unit) {
-    // The single-task host has one pending destination. Only public text enters this cache.
     private val directory = File(context.cacheDir, "public-note-export")
     private val snapshot = File(directory, "pending")
 
@@ -121,7 +119,6 @@ class AndroidPublicNoteExport(private val context: Context, restored: Boolean, p
 
     suspend fun complete(uri: Uri?) {
         if (uri == null) { discard(); return }
-        // Open and unlink before suspending so that a later request can reuse the slot.
         val source = try { snapshot.inputStream() } finally { discard() }
         withContext(NonCancellable + Dispatchers.IO) {
             source.use { input ->

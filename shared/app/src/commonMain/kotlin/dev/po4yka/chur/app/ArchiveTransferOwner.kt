@@ -4,7 +4,6 @@ import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.vault.VaultState
 
-/** A transient credential. Ownership passes to the controller when work starts. */
 class ArchiveCredential(password: String) {
     private var data: ByteArray? = password.encodeToByteArray()
     internal fun copyBytes(): ByteArray = data?.copyOf()
@@ -13,7 +12,6 @@ class ArchiveCredential(password: String) {
     override fun toString(): String = "ArchiveCredential(<redacted>)"
 }
 
-/** UI-thread ownership of a credential before an archive operation starts. */
 class ArchiveCredentialHold internal constructor(
     private val credential: ArchiveCredential,
     private val remove: (ArchiveCredentialHold) -> Unit,
@@ -22,14 +20,12 @@ class ArchiveCredentialHold internal constructor(
         private set
     private var job: kotlinx.coroutines.Job? = null
 
-    /** Bind before starting a lazy job, so cancellation also covers pre-start work. */
     fun attach(job: kotlinx.coroutines.Job) {
         if (!active) { job.cancel(); return }
         this.job = job
         job.invokeOnCompletion { if (active) revoke() }
     }
 
-    /** Transfer ownership after the next controller operation has registered it. */
     fun release() {
         if (!active) return
         active = false
@@ -46,12 +42,10 @@ class ArchiveCredentialHold internal constructor(
     }
 }
 
-/** An open host input; its owner must close it even when a picker answers late. */
 class ArchiveSource(val descriptor: Int, val close: () -> Unit) {
     override fun toString(): String = "ArchiveSource(<redacted>)"
 }
 
-/** Owns credentials and foreground leases while a platform file picker is open. */
 class ArchiveTransferOwner(private val controller: ChurController, private val generation: Long) {
     private var export: Pair<SelectiveExportRequest, ArchiveCredential>? = null
     private var importing: ArchiveCredential? = null
@@ -98,7 +92,6 @@ class ArchiveTransferOwner(private val controller: ChurController, private val g
         }
     }
 
-    /** Android has already created the document when this callback arrives. */
     fun exportedFile(uri: String?) {
         val pending = export
         export = null
@@ -125,7 +118,6 @@ class ArchiveTransferOwner(private val controller: ChurController, private val g
         }
     }
 
-    /** Release the picker lease before cancellable host-side package staging. */
     fun importPickerReturned(staging: kotlinx.coroutines.Job? = null) {
         release()
         if (staging != null) {

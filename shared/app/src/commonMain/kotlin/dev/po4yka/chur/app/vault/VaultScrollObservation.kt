@@ -13,7 +13,6 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
 
-/** Actual content edges, independent of row size, grid columns, or touch direction. */
 internal data class VaultScrollEdges(val atTop: Boolean, val atBottom: Boolean)
 
 internal interface VaultScrollObserver {
@@ -25,10 +24,8 @@ internal interface VaultScrollObservation {
     fun dispose()
 }
 
-/** Platforms without a scroll-reactive native container do not collect scroll state. */
 internal val LocalVaultScrollObserver = compositionLocalOf<VaultScrollObserver?> { null }
 
-/** A cancelled collector cannot publish through a viewport that already left composition. */
 internal class VaultScrollObservationLease {
     private var observation: VaultScrollObservation? = null
     private var disposed = false

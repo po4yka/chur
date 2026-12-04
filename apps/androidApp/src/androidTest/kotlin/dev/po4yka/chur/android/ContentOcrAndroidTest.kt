@@ -47,7 +47,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real bundled Tesseract recognition and real child-process custody, with no network or plaintext file. */
 @RunWith(AndroidJUnit4::class)
 class ContentOcrAndroidTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -95,7 +94,7 @@ class ContentOcrAndroidTest {
         try {
             extractor.extract(cancelling, "image/png", 1, { cancel.get() })
             fail("cancelled recognition must not return text")
-        } catch (_: CancellationException) { /* Expected after the owned child has exited. */ }
+        } catch (_: CancellationException) { }
         finally { bytes.fill(0) }
         assertTrue(ranges.all { it.all { byte -> byte == 0.toByte() } })
         assertNoDecoder()
@@ -103,7 +102,6 @@ class ContentOcrAndroidTest {
             extractor.extract(ContentTextSource(CONTENT_SOURCE_MAX_BYTES + 1, { _, _ -> error("must not read") }, { true }), "image/png", 1, { false })
             fail("oversized parser input must fail before reading")
         } catch (failure: ContentExtractionException) { assertEquals(ContentExtractionFailure.LIMIT, failure.reason) }
-        // Cancellation and parser failure must not poison the shared media decoder owner.
         val healthy = image()
         val result = extractor.extract(source(healthy), "image/png", 1, { false })
         try { assertTrue("alpha" in result.bytes.decodeToString().lowercase()); assertNoDecoder() }
@@ -162,7 +160,6 @@ class ContentOcrAndroidTest {
             vault.clearContentIndex((vault.state.value as VaultState.Unlocked).generation)
             assertTrue(search(vault, "orchidocr").isEmpty())
             assertEquals(setOf(ids[2].toList()), search(vault, "item2"))
-            // Check only newly created test files and model assets, never existing app data.
             context.cacheDir.walkTopDown().filter { it.isFile && it.absolutePath !in before }.forEach {
                 assertNoPersistentCanary(it, TEXT_CANARY)
                 assertNoPersistentCanary(it, "Приватный документ")
@@ -224,12 +221,8 @@ class ContentOcrAndroidTest {
         try {
             withContext(Dispatchers.Main) { controller.start(); controller.create(PASSWORD.decodeToString(), false) }
             withTimeout(30_000) { controller.route.first { it == AppRoute.Vault } }
-            // The two interrupted scans have exactly one image candidate, so
-            // both barriers follow real child-process recognition.
             val ids = mutableListOf(importObject(controller.vault, root, originals[0], "item0.png", "image/png", 1))
 
-            // Hold an actual OCR result, not a substitute, until cancellation has
-            // reached the controller. Its reader and result remain owned meanwhile.
             val stopped = extractor.holdNext()
             withContext(Dispatchers.Main) { controller.indexContent() }
             withTimeout(120_000) { stopped.ready.await() }
@@ -278,16 +271,12 @@ class ContentOcrAndroidTest {
             visibleSearch("item2 orchidocr", setOf(ids[2].toList()))
             visibleSearch("item0 orchidocr", emptySet())
 
-            // A parser failure is a real imported original and remains a retry
-            // candidate; it must not remove the other objects' successful text.
             importObject(controller.vault, root, "not a PDF".encodeToByteArray(), "broken.pdf", "application/pdf", 4)
             repeat(2) {
                 scan()
                 assertEquals(0, controller.contentIndex.value.indexed)
                 assertEquals(1, controller.contentIndex.value.failed)
             }
-            // More than one native candidate batch, followed by several UI
-            // result pages, must preserve every matching ID exactly once.
             val paginated = (0 until 27).map { index ->
                 val bytes = "Paginatedocr private document $index".encodeToByteArray()
                 try { importObject(controller.vault, root, bytes, "page$index.txt", "text/plain", 4) }
@@ -332,7 +321,6 @@ class ContentOcrAndroidTest {
         }
     }
 
-    /** Delays delivery only after the real platform extractor has drained its child. */
     private class HeldRealExtractor(private val real: ContentTextExtractor) : ContentTextExtractor {
         class Hold {
             val ready = CompletableDeferred<Unit>()
@@ -422,7 +410,6 @@ class ContentOcrAndroidTest {
                 if (number == 0) {
                     page.canvas.drawText("Invoice $text 4827", 35f, 135f, paint)
                 } else {
-                    // The second page contains pixels only, like a scanned document.
                     val scan = Bitmap.createBitmap(700, 250, Bitmap.Config.ARGB_8888).also { scans += it }
                     Canvas(scan).apply { drawColor(Color.WHITE); drawText("Invoice $text 4827", 35f, 135f, paint) }
                     page.canvas.drawBitmap(scan, 0f, 0f, null)
@@ -442,7 +429,6 @@ class ContentOcrAndroidTest {
     }
 
     private fun assertNoDecoder() {
-        // The isolated decoder has another UID; only the shell sees it in /proc.
         val names = listOf("media_decoder", "media_platform", "ocr").map { "${context.packageName}:$it" }
         val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("ps -A -o PID,S,NAME")
         val live = ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString() }.lines().drop(1)

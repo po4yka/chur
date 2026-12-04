@@ -2,7 +2,6 @@ package dev.po4yka.chur.app.spirit
 
 import kotlin.math.sqrt
 
-/** Column-major TRS interpolation. The bundled asset uses positive, nonsingular scale. */
 fun blendSpiritPose(from: FloatArray, to: FloatArray, progress: Float): FloatArray {
     require(from.size == 16 && to.size == 16)
     val t = progress.coerceIn(0f, 1f)

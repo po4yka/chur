@@ -22,7 +22,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The actual platform descriptor validator, SHA checks, and Rust encrypted persistence. */
 class LivePhotoImportHostTest {
     private val fixture: File get() = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
         .map { File(it, "tests/media/live-photo-v1") }.first { File(it, "header.bin").isFile }

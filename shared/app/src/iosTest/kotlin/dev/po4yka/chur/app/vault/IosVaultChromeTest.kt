@@ -45,7 +45,6 @@ class IosVaultChromeTest {
         assertEquals(1, panics)
         prepare(chrome, generation = 2L)
         chrome.update(VaultUiState(), callbacks, Color.Blue, false)
-        // UIKit retains an immutable copy; retirement must fence its real block.
         sender.sendAction(escape)
         assertEquals(1, panics)
         assertFalse(chrome.navigationBar.hidden)
@@ -56,7 +55,6 @@ class IosVaultChromeTest {
     @Test
     fun disposed_presenter_is_not_retained_by_native_host_menu_or_accessibility_blocks() {
         val retained = retiredNativeControls()
-        // Drain both sides of the documented Kotlin/Objective-C collection chain.
         GC.collect()
         GC.collect()
         assertNull(retained.owner.get())
@@ -105,7 +103,6 @@ class IosVaultChromeTest {
             assertFalse(chrome.tabBarController(host, shouldSelectViewController = it))
         }
         assertEquals(VaultDestination.entries.toList(), destinations)
-        // A native selection can precede an asynchronously rejected shared request.
         host.selectedIndex = VaultDestination.SETTINGS.ordinal.toULong()
         chrome.update(VaultUiState(), actions().copy(onDestination = { destinations += it }), Color.Blue, true)
         assertEquals(VaultDestination.LIBRARY.ordinal.toULong(), host.selectedIndex)
@@ -149,7 +146,6 @@ class IosVaultChromeTest {
         assertTrue(retiredActions.none { it.title.contains(album.name) })
         assertEquals(listOf("Lock and hide", "Unencrypted folder", "Encrypted archive…"), retiredActions.map { it.title })
         val sender = platform.UIKit.UIButton.buttonWithType(platform.UIKit.UIButtonTypeSystem)
-        // Prove this exact unregistered dispatch path executes both real handlers.
         retiredActions.drop(1).forEach { sender.sendAction(it) }
         assertEquals(1, exports)
         assertEquals(1, encryptedExports)
@@ -159,7 +155,6 @@ class IosVaultChromeTest {
         assertEquals(1, exports)
         assertEquals(1, encryptedExports)
         assertEquals(0, panics)
-        // The backend lock can suspend while the old shared shell recomposes.
         chrome.update(VaultUiState(openAlbum = album), actions(), Color.Blue, false)
         assertTrue(chrome.navigationBar.hidden)
         assertNull(chrome.navigationBar.topItem)

@@ -45,7 +45,6 @@ actual fun rememberVideoTimelineGenerator(): VideoTimelineGenerator {
     return remember(context) { AndroidVideoTimelineGenerator(context) }
 }
 
-/** Twelve SDR frames sampled from authenticated ranges; no plaintext scratch or player side effect. */
 class AndroidVideoTimelineGenerator(@Suppress("UNUSED_PARAMETER") context: Context) : VideoTimelineGenerator {
     override suspend fun generate(source: PlaybackSource, cancelRequested: () -> Boolean): VideoTimelineBytes =
         withContext(Dispatchers.Default) {
@@ -70,9 +69,6 @@ class AndroidVideoTimelineGenerator(@Suppress("UNUSED_PARAMETER") context: Conte
             val retriever = MediaMetadataRetriever()
             val extractor = MediaExtractor()
             var atlas: Bitmap? = null
-            // Native frame seeking makes many small reads from the same
-            // authenticated chunks. Keep one bounded private plaintext window
-            // rather than decrypting that chunk again for every parser read.
             var cachedOffset = -1L
             var cached = ByteArray(0)
             val cacheLock = Any()
@@ -184,7 +180,6 @@ class AndroidVideoTimelineGenerator(@Suppress("UNUSED_PARAMETER") context: Conte
 private fun MediaFormat.isTimelineHdr(): Boolean = containsKey(MediaFormat.KEY_COLOR_TRANSFER) &&
     getInteger(MediaFormat.KEY_COLOR_TRANSFER) in listOf(MediaFormat.COLOR_TRANSFER_HLG, MediaFormat.COLOR_TRANSFER_ST2084)
 
-/** Decode each GOP once. Adjacent presentation timestamps select the closest VFR frame. */
 private fun sequentialTimeline(extractor: MediaExtractor, format: MediaFormat, durationUs: Long,
     canvas: Canvas, checkActive: () -> Unit) {
     val width = format.getInteger(MediaFormat.KEY_WIDTH)
@@ -199,7 +194,6 @@ private fun sequentialTimeline(extractor: MediaExtractor, format: MediaFormat, d
     try {
         val frames = TimelineSurface(width, height, rotation, Handler(worker.looper), checkActive)
         bridge = frames
-        // Apply the source display rotation once, in the bounded render target.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
         format.setInteger(MediaFormat.KEY_ALLOW_FRAME_DROP, 0)
         val codec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
@@ -274,7 +268,6 @@ private fun sequentialTimeline(extractor: MediaExtractor, format: MediaFormat, d
     }
 }
 
-/** The GPU samples native SDR output into one 160×90 sRGB cell with black letterboxes. */
 private class TimelineSurface(private var width: Int, private var height: Int, private val rotation: Int,
     handler: Handler, private val checkActive: () -> Unit) : AutoCloseable {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)

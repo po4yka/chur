@@ -23,7 +23,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Real JNI notes and controller operations; only the host destination is supplied here. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PrivateNoteExportHostTest {
     @Test
@@ -139,8 +138,6 @@ class PrivateNoteExportHostTest {
 
     @Test
     fun another_active_operation_still_discards_a_late_files_picker_document() = scenario {
-        // A real album query reaches directory creation under tracked(). The
-        // host lease waits here, so the competing operation cannot finish by chance.
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         val rootClosed = CompletableDeferred<Unit>()

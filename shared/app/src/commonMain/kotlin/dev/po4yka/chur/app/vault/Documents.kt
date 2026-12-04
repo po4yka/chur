@@ -44,7 +44,6 @@ const val DOCUMENT_PDF_RASTER_EDGE_MAX = 2_048
 
 enum class DocumentPreviewKind { PDF, TEXT, NONE }
 
-/** A preview choice, never a restriction on storing or exporting the original. */
 fun documentPreviewKind(contentType: String): DocumentPreviewKind {
     val type = normalizedFileContentType(contentType)
     return when {
@@ -54,7 +53,6 @@ fun documentPreviewKind(contentType: String): DocumentPreviewKind {
     }
 }
 
-/** Internal read-only previews. Platforms render PDF; text uses the shared bounded reader. */
 @Composable
 expect fun VaultDocument(
     vault: VaultRepository,
@@ -65,7 +63,6 @@ expect fun VaultDocument(
     contentPadding: PaddingValues,
 )
 
-/** Private metadata fetched only for the currently open document. */
 @Composable
 fun DocumentHeader(projection: ObjectProjection, detail: ObjectDetail?, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
@@ -77,7 +74,6 @@ fun DocumentHeader(projection: ObjectProjection, detail: ObjectDetail?, modifier
     }
 }
 
-/** Unsupported preview formats stay inside the vault until an explicit export. */
 @Composable
 fun DocumentFallback(
     projection: ObjectProjection,
@@ -95,12 +91,10 @@ fun DocumentFallback(
     }
 }
 
-/** One bounded authenticated prefix. The caller clears [bytes] as soon as decoding ends. */
 class DocumentPrefix(val bytes: ByteArray, val totalSize: Long) {
     val truncated: Boolean get() = totalSize > bytes.size
 }
 
-/** Session-bound reads never pass a private path to a platform preview. */
 suspend fun readDocumentPrefix(
     vault: VaultRepository,
     generation: Long,
@@ -137,8 +131,6 @@ suspend fun readDocumentPrefix(
             }
         }
     } catch (failure: Exception) {
-        // Cancellation can discard a withContext result at its dispatcher
-        // handoff. Keep ownership until the caller actually receives it.
         result?.bytes?.fill(0)
         throw failure
     }
@@ -146,7 +138,6 @@ suspend fun readDocumentPrefix(
 
 internal data class TextDocumentPreview(val text: String, val truncated: Boolean)
 
-/** Strict UTF-8. Only an incomplete final code point of a truncated prefix may be omitted. */
 internal fun decodeDocumentText(bytes: ByteArray, truncated: Boolean): TextDocumentPreview? {
     if (bytes.any { it == 0.toByte() }) return null
     for (trim in 0..(if (truncated) minOf(3, bytes.size) else 0)) {
@@ -165,13 +156,11 @@ internal fun decodeDocumentText(bytes: ByteArray, truncated: Boolean): TextDocum
             }
             return TextDocumentPreview(text.removePrefix("\uFEFF"), truncated)
         } catch (_: CharacterCodingException) {
-            // A truncated prefix can end part-way through one UTF-8 character.
         }
     }
     return null
 }
 
-/** Layout chunks do not split a UTF-16 surrogate pair. Nothing is interpreted as markup. */
 internal fun documentTextChunks(text: String): List<String> {
     val chunks = mutableListOf<String>()
     var at = 0
@@ -190,7 +179,6 @@ private sealed interface TextPreviewState {
     data class Unavailable(val message: String) : TextPreviewState
 }
 
-/** No editable field, external viewer, clipboard action or persistent plaintext cache. */
 @Composable
 fun ReadOnlyTextDocument(
     vault: VaultRepository,
@@ -233,7 +221,6 @@ fun ReadOnlyTextDocument(
 }
 
 
-/** Pure rendering also lets public synthetic fixtures exercise the real text UI. */
 @Composable
 fun DocumentTextContent(
     projection: ObjectProjection,

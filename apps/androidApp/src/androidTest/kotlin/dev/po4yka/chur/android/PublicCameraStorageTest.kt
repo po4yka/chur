@@ -22,7 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Uses public synthetic photos, the actual scoped provider, and the local public album. */
 @RunWith(AndroidJUnit4::class)
 class PublicCameraStorageTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -69,7 +68,7 @@ class PublicCameraStorageTest {
                 assertEquals(96, it.height)
                 it.recycle()
             }
-            assertEquals(mediaRows, publicRows()) // Local Save must not publish to system Photos.
+            assertEquals(mediaRows, publicRows())
             assertTrue(directory.listFiles().orEmpty().isEmpty())
             assertFalse(storage.save())
             storage.close()
@@ -111,7 +110,7 @@ class PublicCameraStorageTest {
                 created.forEach { it.delete() }
                 created.clear()
                 val before = storage.photos().map { it.id }.toSet()
-                assertTrue(storage.save()) // A retry still owns the reviewed photo.
+                assertTrue(storage.save())
                 (storage.photos().map { it.id }.toSet() - before).forEach { storage.deletePhoto(it) }
                 assertTrue(runCatching { storage.deletePhoto("../sentinel") }.isFailure)
                 assertTrue(runCatching { storage.openPhoto("../sentinel") }.isFailure)

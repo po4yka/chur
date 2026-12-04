@@ -65,7 +65,6 @@ class LauncherActionsTest {
             assertEquals(ComponentName(context, MainActivity::class.java), intent.component)
             assertEquals(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP, intent.flags)
             assertEquals(shortcut.id, LauncherAction.fromExternalAction(intent.action)?.shortcutId)
-            // The one extra is the install's launcher token; nothing private.
             assertEquals(setOf(EXTRA_LAUNCHER_TOKEN), intent.extras?.keySet())
             assertEquals(LauncherToken.get(context), intent.getStringExtra(EXTRA_LAUNCHER_TOKEN))
             assertTrue(LauncherToken.matches(context, intent))
@@ -113,15 +112,12 @@ class LauncherActionsTest {
         for (action in LauncherAction.entries) {
             val published = launcherShortcutIntent(context, action)
             assertEquals(action, externalLauncherAction(context, published))
-            // Another app can name the exported activity and the action, but not the token.
             val forged = Intent(context, MainActivity::class.java).setAction(action.externalAction)
             assertNull(externalLauncherAction(context, forged))
             assertNull(externalLauncherAction(context, Intent(forged).putExtra(EXTRA_LAUNCHER_TOKEN, "0".repeat(32))))
             assertNull(externalLauncherAction(context, Intent(forged).putExtra(EXTRA_LAUNCHER_TOKEN, 7)))
         }
-        // The token survives a new process: it is read back from storage, not made again.
         assertEquals(LauncherToken.get(context), java.io.File(context.noBackupFilesDir, "launcher-token").readText())
-        // A token that cannot be read matches nothing and does not throw.
         val unreadable = object : android.content.ContextWrapper(context) {
             override fun getApplicationContext(): android.content.Context = this
             override fun getNoBackupFilesDir(): java.io.File = java.io.File("/proc/chur-missing-directory")
@@ -183,8 +179,6 @@ class LauncherActionsTest {
             assertTrue(await { has("Photos and videos") && controller.launcherRequest.value == null })
             instrumentation.runOnMainSync { assertFalse(controller.requestLauncherAction(LauncherAction.SEARCH)) }
             assertTrue(has("Photos and videos"))
-            // The sheet owns a Dialog window: deliver system Back to that
-            // window, rather than invoking the underlying Activity's Back.
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             assertTrue(await { !has("Photos and videos") })
             request(controller, LauncherAction.SEARCH)
@@ -304,7 +298,6 @@ class LauncherActionsTest {
         val root = File(activity.noBackupFilesDir, "media-files-picker-${System.nanoTime()}").apply { mkdirs() }
         val controller = ChurController(root.absolutePath, NoPrivacyCover, UnusedExports, clock = { System.currentTimeMillis() })
         val launched = AtomicReference<Intent?>()
-        // Observe the real picker launch. Return null so the system still opens it.
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
                 if (intent.action == Intent.ACTION_OPEN_DOCUMENT) launched.set(Intent(intent))
@@ -345,8 +338,6 @@ class LauncherActionsTest {
             assertEquals("*/*", intent.type)
             assertTrue(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
             assertArrayEquals(arrayOf("*/*"), intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES))
-            // Shell resolution observes the installed system picker without
-            // changing production package visibility or assuming an OEM name.
             val resolved = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
                 "cmd package resolve-activity --brief -a android.intent.action.OPEN_DOCUMENT -t '*/*'",
             )).bufferedReader().use { it.readText() }

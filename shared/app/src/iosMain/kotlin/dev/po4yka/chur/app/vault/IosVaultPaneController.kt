@@ -10,7 +10,6 @@ import platform.UIKit.didMoveToParentViewController
 import platform.UIKit.accessibilityElementsHidden
 import platform.UIKit.separatorColor
 
-/** Two native navigation owners share one route and move its existing scene leases. */
 internal class IosVaultPaneController(
     private val library: UIViewController,
     private val viewer: UIViewController,

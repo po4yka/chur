@@ -6,7 +6,6 @@ import dev.po4yka.chur.ffi.toHex
 
 internal data class AlbumDestination(val album: AlbumSummary, val path: String)
 
-/** Build each valid destination once. A moved album and its descendants cannot be targets. */
 internal fun albumDestinations(
     albums: List<AlbumSummary>,
     excludedSubtreeId: String? = null,
@@ -28,12 +27,10 @@ internal fun albumDestinations(
     }
     val repeatedPaths = result.groupingBy { it.path }.eachCount()
     return result.map { destination ->
-        // Identical names at every level still need distinct accessible choices.
         if (repeatedPaths.getValue(destination.path) > 1)
             destination.copy(path = "${destination.path} (${destination.album.id})")
         else destination
     }
 }
 
-/** Selection applies to fetched rows only, even when the query has more results. */
 fun loadedObjectSelection(page: ObjectPage): Set<String> = page.objects.map { it.id }.toSet()

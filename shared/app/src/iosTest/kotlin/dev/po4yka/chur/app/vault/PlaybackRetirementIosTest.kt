@@ -27,7 +27,6 @@ class PlaybackRetirementIosTest {
         val closes = MutableStateFlow(0)
         dispatch_async(queue) {
             dispatch_semaphore_signal(enteredRead)
-            // Bound the blocker so a regression cannot hang the native suite.
             dispatch_semaphore_wait(unblockRead, dispatch_time(DISPATCH_TIME_NOW, 2_000_000_000))
             readFinished.value = true
         }

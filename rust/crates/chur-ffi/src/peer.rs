@@ -1,4 +1,3 @@
-//! Bounded foreground direct peer transport and signed history export.
 use crate::api::{Status, borrow_bytes_mut, borrow_large, write_out};
 use crate::panic::guard_status_for;
 use crate::registry::{self, Entry, Handle, Kind};
@@ -7,14 +6,6 @@ use chur_crypto::Key;
 use chur_format::codec::{Reader, Writer};
 use chur_media::peer_transport::{FRAME_MAX, Peer};
 
-/// Operates one ephemeral connection owned by an unlocked vault session.
-/// Commands: listen=1, connect=2, poll=3, send=4, receive=5, close=6, flush=7,
-/// signed device history=8, authenticated device=9, pairing evidence=10,
-/// object key for the peer=11, object ciphertext range=12, confirm delivered history=13,
-/// complete frame ready=14, paged historical cursors=15, and stage an enrolled prefix=16.
-/// Frames, history, keys, and ciphertext move only after the peer proved its
-/// enrolled device key, and each such command checks the current membership again.
-/// Nothing is persisted by the transport.
 /// # Safety
 /// Input/output cover their declared non-overlapping ranges; written is writable and aligned.
 #[unsafe(no_mangle)]
@@ -74,10 +65,6 @@ pub unsafe extern "C" fn chur_peer_call(
         unsafe { write_out(written, bytes.len()) }
     })
 }
-/// Runs one command. A transport or authentication failure closes the connection. A
-/// request-level failure after authentication (an absent or deleted object, an
-/// offset past the end, a reused or stale key request, an invalid history range) is
-/// returned and the connection stays open, so the caller can answer with an error.
 fn call(
     session: &mut chur_catalog::vault::Session,
     state: &mut Option<Box<Peer>>,
@@ -98,8 +85,6 @@ fn dispatch(
 ) -> Result<Vec<u8>> {
     let mut reader = Reader::new(input, ChurStatus::InvalidInput);
     let command = reader.u8()?;
-    // poll, receive, flush and frame-ready can all write the queued frame.
-    // Empty polling does not need to reload the membership.
     if matches!(command, 3 | 5 | 7 | 14)
         && state
             .as_ref()
@@ -110,7 +95,6 @@ fn dispatch(
     let mut writer = Writer::new();
     match command {
         1 => {
-            // The literal interface address is required; the listener never binds all interfaces.
             let address = reader.string(128)?.parse().map_err(|_| {
                 Error::new(ChurStatus::InvalidInput, "enter this device's IP address")
             })?;
@@ -145,8 +129,6 @@ fn dispatch(
             let peer = state
                 .as_mut()
                 .ok_or_else(|| Error::new(ChurStatus::NotFound, "no peer connection"))?;
-            // A ready session, a received frame, and flushed output each require that
-            // the authenticated device is still active now.
             match command {
                 3 => {
                     let ready = peer.poll()?;
@@ -322,8 +304,6 @@ fn dispatch(
             }
         }
         9 => {
-            // The device comes from the verified signed transcript, never from the caller.
-            // An earlier caller form names the device; it must equal the verified one.
             let claimed = if input.len() > 1 {
                 Some(reader.id()?)
             } else {
@@ -358,7 +338,6 @@ fn dispatch(
             }
         }
         11 => {
-            // The grant recipient is the authenticated device, never a body device ID.
             let device = authenticated(session, state)?;
             *request_level = true;
             let prekey = chur_sync_protocol::object_grant::ObjectPrekey::decode(&input[1..])?;
@@ -381,7 +360,6 @@ fn dispatch(
             reader.finish()?;
             authenticated(session, state)?;
             *request_level = true;
-            // Own devices sync only local collections, as object key issue (11) requires.
             let collection =
                 chur_catalog::store::object(session.catalog_ref()?, &object)?.collection_id;
             ensure!(
@@ -404,8 +382,6 @@ fn dispatch(
     Ok(writer.finish())
 }
 
-/// Leave a still-unenrolled observation at the source. Its issuer may be authenticated,
-/// but the observation cannot enter this peer's durable pending queue before enrollment.
 fn stage_enrolled_prefix(
     session: &chur_catalog::vault::Session,
     device: chur_core::Id,
@@ -469,7 +445,6 @@ fn credential(
     let vault = session.vault_id();
     chur_catalog::device_pairing::peer_credential(session.catalog()?, &root, vault)
 }
-/// The verified remote device, still active in the membership that is trusted now.
 fn authenticated(
     session: &chur_catalog::vault::Session,
     state: &Option<Box<Peer>>,
@@ -519,7 +494,6 @@ mod tests {
 
     #[test]
     fn a_request_error_keeps_the_peer_and_a_revoked_peer_closes_it() {
-        // S approves a restored device T; T signs with its approved identity.
         let source_root = root();
         let mut source = vault::create(&source_root, PASSWORD, NOW)
             .unwrap()
@@ -566,7 +540,6 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        // An absent object is a request error: the connection stays open and usable.
         let absent = chur_crypto::random::id().unwrap();
         let error = call(&mut source, &mut state, &range_request(&absent)).unwrap_err();
         assert_ne!(error.status(), ChurStatus::AuthenticationFailed);
@@ -584,7 +557,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(&*received, b"after");
-        // A frame queued before revocation must never reach the socket afterward.
         let mut queued = Writer::new();
         queued.u8(4).variable(b"queued before revoke").unwrap();
         call(&mut source, &mut state, &queued.finish()).unwrap();

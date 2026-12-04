@@ -7,7 +7,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** `DESIGN.md` §13.1: what a swipe in the viewer moves through. */
 class ViewerPagerTest {
     private fun item(n: Int) = ObjectProjection(
         objectId = ByteArray(16) { n.toByte() }, primaryStreamId = ByteArray(16), mediaKind = MEDIA_CLASS_IMAGE,
@@ -21,13 +20,11 @@ class ViewerPagerTest {
     @Test
     fun a_swipe_moves_through_the_scope_the_viewer_was_opened_from() {
         assertSame(scope, viewerPages(scope, scope[2]))
-        // A reload gives new rows for the same items.
         assertSame(scope, viewerPages(scope, item(2)))
     }
 
     @Test
     fun an_item_the_page_no_longer_holds_stays_on_screen_alone() {
-        // Removed from Favorites, or a new query that has not answered yet.
         assertEquals(listOf(item(9)), viewerPages(scope, item(9)))
         assertEquals(listOf(scope[1]), viewerPages(emptyList(), scope[1]))
     }

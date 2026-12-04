@@ -1,4 +1,3 @@
-//! Private local notes. All rows and search terms remain in SQLCipher.
 use crate::{
     CatalogDb,
     db::{as_sqlite_integer, map_sqlite},
@@ -8,13 +7,10 @@ use chur_core::{Id, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use zeroize::Zeroize;
 
-/// Persisted interpretation of a note body. Legacy text is never inferred as Markdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum NoteFormat {
-    /// Literal UTF-8 text, including Markdown punctuation.
     PlainText = 0,
-    /// UTF-8 Markdown source.
     Markdown = 1,
 }
 impl TryFrom<u8> for NoteFormat {
@@ -27,27 +23,16 @@ impl TryFrom<u8> for NoteFormat {
         }
     }
 }
-/// A private note. Debug intentionally omits private text.
 pub struct Note {
-    /// Opaque vault-local identity.
     pub id: Id,
-    /// Committed optimistic revision.
     pub revision: u64,
-    /// UTF-8 title, at most 256 bytes.
     pub title: String,
-    /// UTF-8 body, at most 256 KiB; a Summary holds only its preview here.
     pub body: String,
-    /// Explicit body format, committed with its revision.
     pub format: NoteFormat,
-    /// Number of note-owned files, including files retained in Trash.
     pub attachment_count: u32,
-    /// Native creation time in milliseconds.
     pub created_ms: u64,
-    /// Monotonic update time in milliseconds.
     pub updated_ms: u64,
-    /// Whether the note sorts before unpinned notes.
     pub pinned: bool,
-    /// Trash time, absent for an active note.
     pub deleted_ms: Option<u64>,
 }
 impl core::fmt::Debug for Note {
@@ -62,7 +47,6 @@ impl Drop for Note {
     }
 }
 impl Note {
-    /// Exact export size: Markdown source, or legacy title, two LF bytes and body.
     pub fn export_size(&self) -> u64 {
         (self.body.len()
             + if self.format == NoteFormat::PlainText {
@@ -72,18 +56,12 @@ impl Note {
             }) as u64
     }
 }
-/// A list row never contains the whole body.
 pub struct Summary {
-    /// Record fields with a preview of at most 160 Unicode scalar values.
     pub note: Note,
-    /// Exact export size computed from the complete stored body.
     pub export_size: u64,
 }
-/// A bounded keyset page bound to one query and catalog generation.
 pub struct Page {
-    /// At most one hundred summaries.
     pub notes: Vec<Summary>,
-    /// Opaque cursor, absent at the end.
     pub next_cursor: Option<Vec<u8>>,
 }
 const COLUMNS: &str = "note_id,revision,title,body,created_ms,updated_ms,pinned,deleted_ms,format,(SELECT count(*) FROM private_note_attachments a WHERE a.note_id=private_notes.note_id)";
@@ -114,11 +92,9 @@ pub(crate) fn get_conn(conn: &Connection, id: &Id) -> Result<Note> {
     .map_err(|e| map_sqlite(e, "the private note could not be read"))?
     .ok_or_else(|| chur_core::err!(NotFound, "the private note does not exist"))
 }
-/// Reads one note from the current private catalog.
 pub fn get(db: &CatalogDb, id: &Id) -> Result<Note> {
     get_conn(db.connection(), id)
 }
-/// Creates or replaces one active note under optimistic revision control.
 #[expect(
     clippy::too_many_arguments,
     reason = "a CAS save commits all bounded note fields and their explicit format together"
@@ -195,7 +171,6 @@ fn delete(conn: &Connection, id: &Id) -> Result<()> {
     .map_err(|e| map_sqlite(e, "the private note could not be removed"))?;
     Ok(())
 }
-/// PIN=1, UNPIN=2, TRASH=3, RESTORE=4, PURGE=5. All mutations require the displayed revision.
 pub fn change(
     db: &mut CatalogDb,
     id: &Id,
@@ -228,20 +203,9 @@ pub fn change(
     }
     Ok(changed)
 }
-/// Removes the old pages a note removal leaves in the WAL, where it can.
-///
-/// `secure_delete` clears the cells of the current pages, and the FTS5
-/// `secure-delete` option of `private_note_search` clears the deleted tokens
-/// from its segments. The pages as they were before the removal stay in the
-/// WAL until a `TRUNCATE` checkpoint.
-///
-/// The removal is already committed when this runs, so a failed checkpoint
-/// does not make the removal fail. A reader can block it; the next unlock runs
-/// the checkpoint again after its sweeps.
 fn erase_residue(db: &mut CatalogDb) {
     let _ = db.checkpoint();
 }
-/// Purges expired local notes; no media or synchronization rows are changed.
 pub fn purge_expired(db: &mut CatalogDb, now: u64) -> Result<()> {
     let now = as_sqlite_integer(now, "the note time is out of range")?;
     let purged = db.transaction(|tx| {
@@ -268,7 +232,6 @@ pub fn purge_expired(db: &mut CatalogDb, now: u64) -> Result<()> {
     }
     Ok(())
 }
-/// Searches literal token prefixes with stable keyset pagination.
 pub fn page(
     db: &CatalogDb,
     terms: &str,
@@ -278,7 +241,6 @@ pub fn page(
 ) -> Result<Page> {
     page_filtered(db, terms, trashed, limit, cursor, "", "")
 }
-/// Queries exact folder/tag metadata before bounded keyset pagination.
 pub fn page_filtered(
     db: &CatalogDb,
     terms: &str,
@@ -450,7 +412,6 @@ mod tests {
                 .expect("note")
         };
 
-        // A purge from Trash and an expiry each truncate the WAL.
         let manual = note(&mut db, "zebra", 2);
         assert!(wal_len() > 0);
         assert!(
@@ -464,7 +425,6 @@ mod tests {
         purge_expired(&mut db, 4 + crate::trash::RETENTION_MS).expect("expiry");
         assert_eq!(wal_len(), 0);
 
-        // A reader that blocks the checkpoint does not fail a committed purge.
         let blocked = note(&mut db, "lynx", 5);
         let reader = CatalogDb::open(&CatalogLocation::File(&path), &key).expect("reader");
         reader

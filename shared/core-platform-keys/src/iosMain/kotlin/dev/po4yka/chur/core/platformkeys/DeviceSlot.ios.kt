@@ -52,41 +52,12 @@ import platform.Security.kSecUseAuthenticationContext
 import platform.Security.kSecValueData
 import platform.posix.memcpy
 
-/**
- * The Apple Keychain slot prototype, `docs/security/KEY_SLOTS.md` section 5.
- *
- * The Keychain holds a random `DeviceUnlockSecret` as a `ThisDeviceOnly` item.
- * Rust derives `AppleDeviceKEK` from it under `chur/v1/slot/apple-device-kek`
- * and performs the AEAD, which is what keeps the family test-vectorable at the
- * Rust envelope layer rather than inside a platform service.
- *
- * The alternative model that section leaves open, wrapped root bytes held
- * directly as the Keychain secret, would take `keychain_profile_id` 0x0002 and
- * its own ADR. This is 0x0001.
- */
 @OptIn(ExperimentalForeignApi::class)
 public actual class DeviceSlot public actual constructor(
     identifier: ByteArray,
 ) {
     private val account: String = platformAlias(identifier)
 
-    /**
-     * Creates the device-held secret.
-     *
-     * `CONVENIENT` uses `userPresence`, which biometry or the device passcode
-     * satisfies, so the passcode opens this slot. `STRICT` uses
-     * `biometryCurrentSet`, which excludes the passcode and invalidates the
-     * item when the biometric set changes.
-     *
-     * The item is `WhenUnlockedThisDeviceOnly`, so it never enters an encrypted
-     * backup or another device, which is why `KEY_SLOTS.md` section 10 marks
-     * this family not portable.
-     *
-     * The secret is zeroized on every exit, and every Core Foundation object
-     * the call creates is released on every exit: a provision that fails at
-     * the access-control object, at the query, or at `SecItemAdd` leaves no
-     * copy of the secret and no retained object behind.
-     */
     public actual fun provision(policy: DeviceSlotPolicy) {
         val secret = randomBytes(SECRET_BYTES)
         try {
@@ -96,7 +67,6 @@ public actual class DeviceSlot public actual constructor(
         }
     }
 
-    /** Stores the secret Rust used to seal the Apple slot. The caller clears its copy. */
     public fun storeSecret(policy: DeviceSlotPolicy, secret: ByteArray) {
         require(secret.size == SECRET_BYTES)
         if (isProvisioned()) {
@@ -171,17 +141,6 @@ public actual class DeviceSlot public actual constructor(
         }
     }
 
-    /**
-     * Releases the `DeviceUnlockSecret` after the access control is satisfied.
-     *
-     * The caller passes the bytes straight to Rust and clears them; nothing on
-     * the Kotlin side retains them, and no view model, saved state, or log ever
-     * sees them.
-     *
-     * @throws DeviceSlotException with [ChurStatus.PLATFORM_KEY_INVALIDATED]
-     * when the item no longer opens, and [ChurStatus.PLATFORM_KEY_UNAVAILABLE]
-     * when the factor is absent or the user did not authorize.
-     */
     public fun releaseSecret(context: LAContext? = null): ByteArray {
         val retainedContext = context?.let { CFBridgingRetain(it) }
         val bytes = try {
@@ -244,15 +203,6 @@ public actual class DeviceSlot public actual constructor(
         return bytes
     }
 
-    /**
-     * Runs [body] with a Keychain query, releasing everything it holds.
-     *
-     * The dictionary is created with no call-backs, so it owns nothing: the
-     * service and account values this bridges retain a `+1` that stays ours,
-     * and the release order here — values first, dictionary last — is what
-     * leaves neither alive after the call. [configure] runs inside the `try`,
-     * so a throw from any step releases the same set.
-     */
     private inline fun <T> withKeychainQuery(
         configure: (CFMutableDictionaryRef) -> Unit,
         body: (CFMutableDictionaryRef) -> T,
@@ -283,7 +233,6 @@ public actual class DeviceSlot public actual constructor(
     }
 }
 
-/** Opaque IDs are non-secret Keychain account attributes; this query reads no item data. */
 @OptIn(ExperimentalForeignApi::class)
 public fun appleDeviceSlotIds(): List<ByteArray> {
     val query = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, null, null)
@@ -331,7 +280,6 @@ public fun appleDeviceSlotIds(): List<ByteArray> {
     }
 }
 
-/** New opaque identity for one Apple slot. */
 public fun newAppleSlotIdentifier(): ByteArray = randomBytes(16)
 
 @OptIn(ExperimentalForeignApi::class)

@@ -54,7 +54,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                             }
                         })
                 }
-            } catch { /* Unavailable App Group or locked Keychain: try on next activation. */ }
+            } catch { }
             DispatchQueue.main.async {
                 self.checkingIncoming = false
                 defer {
@@ -98,7 +98,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let icon: String? = enabled ? (shell == "calculator" ? "UtilityCalculator" : shell == "camera" ? "UtilityCamera" : shell == "pet" ? "UtilityPet" : "UtilityNotes") : nil
         if app.supportsAlternateIcons && app.alternateIconName != icon {
             app.setAlternateIconName(icon) { error in
-                if error != nil { /* Keep the supported system icon. Retry on the next explicit settings change. */ }
+                if error != nil { }
             }
         }
     }
@@ -127,7 +127,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         shouldAllowExtensionPointIdentifier extensionPointIdentifier: UIApplication.ExtensionPointIdentifier
     ) -> Bool {
-        // Private notes and search use ordinary text fields. Keep their input in the system keyboard.
         extensionPointIdentifier != .keyboard
     }
 
@@ -354,8 +353,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func receiveQuickAction(_ shortcut: UIApplicationShortcutItem, completion: @escaping (Bool) -> Void) {
-        // Even an active scene must finish its inbox scan before navigation.
-        // The dispatcher still executes lock immediately, without this wait.
         quickActions.receive(type: shortcut.type, active: false,
             perform: performQuickAction, completion: completion)
         if let action = LauncherQuickAction(rawValue: shortcut.type), action != .lockAndHide,
@@ -380,16 +377,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard host.storageReady, host.gate is GateResultCompatible else { return false }
         guard let command = LauncherAction.companion.fromExternalAction(value: action.rawValue) else { return false }
         if action == .lockAndHide {
-            // Conceal before the controller revokes the session and routes to
-            // the public shell/app gate. This action never prompts for unlock.
             host.privacy.attach()
             quickActionMaskPending = true
             let handled = host.controller.requestLauncherAction(action: command)
             host.cancelPublicCamera()
             mediaPicker?.cancel()
             cancelPendingExports()
-            // Lock also leaves any native picker. Its detached callback cannot
-            // authorize work in the revoked session.
             window?.rootViewController?.dismiss(animated: false)
             IosLauncherActions.shared.requestMask()
             return handled
@@ -403,8 +396,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneWillResignActive(_ scene: UIScene) {
         foregroundVisit = nil
         IosLauncherActions.shared.setSceneReady(ready: false)
-        // The cover exists only while the scene is inactive, and only over a
-        // screen the switcher must not show; `IosPrivacyCover` says why.
         guard host.storageReady, host.gate is GateResultCompatible else { return }
         if host.controller.privacyCoverNeeded { host.privacy.attach() }
         host.controller.background()
@@ -413,18 +404,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ scene: UIScene) {
         foregroundVisit = nil
         IosLauncherActions.shared.setSceneReady(ready: false)
-        // An action still waiting for the inbox/scene belongs to this visit.
         quickActions.cancel()
         guard host.storageReady, host.gate is GateResultCompatible else { return }
         host.suspendPublicCamera()
-        // Recheck before UIKit takes the switcher picture: native work can
-        // finish between lifecycle callbacks even when its stale UI result
-        // is rejected by the controller. Attaching an existing cover is safe.
         if host.controller.privacyCoverNeeded { host.privacy.attach() }
-        // A system prompt the app asked for (the owner check, a Photos alert,
-        // the local network alert) holds the lock off but only makes the
-        // scene inactive; leaving the app ends every prompt and locks at
-        // once, `IOS.md` §21.2.
         host.controller.enteredBackground()
     }
 
@@ -439,7 +422,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         resumeForegroundIfReady()
     }
 
-    // Storage, scene activation, and application activation can arrive in any order.
     private func resumeForegroundIfReady() {
         guard let visit = foregroundVisit, resumedVisit != visit, host.scene === self,
               installedController, host.gate is GateResultCompatible,
@@ -491,9 +473,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let presenter = window?.rootViewController else { MediaPickerDelegate.answerNothing(answer); return }
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = fullLivePhotos ? .livePhotos : .any(of: [.images, .videos])
-        // Any number of items, in the order picked, `IOS.md` §15.1. `.current`
-        // hands over each item as stored rather than transcoded, so a HEIC
-        // original stays HEIC (§15.3).
         configuration.selectionLimit = 0
         configuration.selection = .ordered
         configuration.preferredAssetRepresentationMode = .current
@@ -540,7 +519,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let selection = DocumentImportSelection(urls: [url])
             self.documentSelections.add(selection)
             request.beginOpening(cancel: selection.close)
-            // A full backup can contain many individually bounded media objects.
             selection.load(index: 0, maxBytes: Int64.max) { source in
                 DispatchQueue.main.async { [weak self] in
                     guard self?.exportGeneration == generation else {
@@ -592,8 +570,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func presentMediaFilesPicker(_ answer: @escaping AudioDocumentAnswer) {
-        // Some image formats are not registered by the OS or available in Photos.
-        // Content signatures in the media codec determine how to import them.
         presentMediaDocumentPicker(answer, types: [.item])
     }
 
@@ -829,8 +805,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 typealias DocumentLoaded = (KotlinInt, String?, String, KotlinLong, @escaping () -> KotlinUnit) -> KotlinUnit
 typealias DocumentLoad = (KotlinInt, @escaping (KotlinLong, KotlinLong) -> KotlinBoolean, @escaping DocumentLoaded) -> KotlinUnit
 typealias DocumentAnswer = (KotlinInt, @escaping DocumentLoad, @escaping () -> KotlinUnit) -> KotlinUnit
-// AVFoundation needs the coordinated URL in addition to the source fd. The
-// source lease keeps both readable until Kotlin releases the imported item.
 typealias AudioDocumentLoaded = (KotlinInt, String?, String, KotlinLong, String?, @escaping () -> KotlinUnit) -> KotlinUnit
 typealias AudioDocumentLoad = (KotlinInt, @escaping (KotlinLong, KotlinLong) -> KotlinBoolean, @escaping AudioDocumentLoaded) -> KotlinUnit
 typealias AudioDocumentAnswer = (KotlinInt, @escaping AudioDocumentLoad, @escaping () -> KotlinUnit) -> KotlinUnit
@@ -886,21 +860,14 @@ private final class ExportPickerDelegate: NSObject, UIDocumentPickerDelegate {
     }
 }
 
-/// Loads one picked item for Kotlin, `IosMediaPicker`: the item's index, a
-/// report of the fetch that answers false once the user cancels, and the
-/// answer with the copy's path and the item's own name.
 typealias MediaLoad = (
     KotlinInt,
     @escaping (KotlinLong, KotlinLong) -> KotlinBoolean,
     @escaping (String?, String?) -> KotlinUnit
 ) -> KotlinUnit
 
-/// Deletes the originals of the picked items at the given indices, and
-/// answers how many it found and how many were deleted.
 typealias MediaReview = ([KotlinInt], @escaping (KotlinInt, KotlinInt) -> KotlinUnit) -> KotlinUnit
 
-/// The answer to a pick: how many items, how to load each one, and how to
-/// delete their originals after the import.
 typealias MediaAnswer = (KotlinInt, @escaping MediaLoad, @escaping MediaReview, @escaping (KotlinInt) -> KotlinBoolean) -> KotlinUnit
 
 private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegate {
@@ -927,7 +894,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         }
     }
 
-    /// Answers a picker that could not be shown as a pick of nothing.
     static func answerNothing(_ answer: MediaAnswer) {
         _ = answer(
             KotlinInt(int: 0),
@@ -950,12 +916,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         done()
     }
 
-    /// Answers with the pick and fetches nothing yet: Kotlin loads one item
-    /// at a time and deletes its copy before it loads the next, so at most
-    /// one plaintext copy exists, `IOS.md` §15.2. The providers stay with the
-    /// load closure, which Kotlin holds until the pick is imported, and the
-    /// Photos identifiers with the review closure, which Kotlin holds until
-    /// the user answers the step after the import, §15.4.
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard let answer else { return }
@@ -972,8 +932,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
                 : concrete && type?.conforms(to: .movie) == true ? .video : .unknown
             var compound = result.itemProvider.canLoadObject(ofClass: PHLivePhoto.self)
                 || result.itemProvider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier)
-            // Use metadata only if Photos already permits it. Import itself
-            // must not ask for photo-library access.
             if canReadMetadata, let id = result.assetIdentifier,
                let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
                 compound = compound || asset.mediaSubtypes.contains(.photoLive)
@@ -1014,14 +972,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         done()
     }
 
-    /// Deletes originals from the photo library, `DESIGN.md` §15.3 and
-    /// `IOS.md` §15.4.
-    ///
-    /// Read-write access is asked for here, when the user chose to review the
-    /// deletion, and not at import, which the picker serves without it. Photos
-    /// shows the items and asks before it deletes them, and a refusal of
-    /// either deletes nothing. An item outside the access the user granted is
-    /// not found. The answer comes on the main thread.
     private static func deleteOriginals(_ candidates: [(index: Int, identifier: String)], safety: MediaOriginalSafety, done: @escaping (Int32, Int32) -> Void) {
         guard !candidates.isEmpty else { done(0, 0); return }
         PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
@@ -1049,14 +999,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         }
     }
 
-    /// Fetches one item into a protected copy, `IOS.md` §15.1-15.2.
-    ///
-    /// An iCloud original may not be on the device yet. A timer on the main
-    /// run loop reports the fetch four times a second, and each report also
-    /// asks whether the user cancelled: a timer rather than a progress
-    /// observer keeps a fetch that stalls on the network cancellable. The
-    /// copy is made before the provider's callback returns, because the
-    /// provider deletes its file then. Kotlin calls this on the main thread.
     private static func fileType(_ provider: NSItemProvider) -> String? {
         provider.registeredTypeIdentifiers.first { identifier in
             guard let type = UTType(identifier), !type.conforms(to: .livePhoto) else { return false }
@@ -1077,8 +1019,6 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         let box = FetchBox()
         let ticker = Timer(timeInterval: 0.25, repeats: true) { ticker in
             guard let fetch = box.progress else { return }
-            // A fetch of unknown size reports no total, and the bar stays
-            // indeterminate.
             let total: Int64 = fetch.isIndeterminate ? 0 : 1_000
             if !prepare(Int64(fetch.fractionCompleted * 1_000), total) {
                 ticker.invalidate()
@@ -1120,14 +1060,10 @@ private final class MediaPickerDelegate: NSObject, PHPickerViewControllerDelegat
         } catch { ticker.invalidate(); loaded(nil, nil) }
     }
 
-    /// Holds the fetch for the timer, which is made before the fetch starts.
-    /// The timer and the assignment both run on the main thread.
     private final class FetchBox {
         var progress: Progress?
     }
 
-    /// Copies a provider's file under a random name, which `IOS.md` §12 asks
-    /// for: a file name must not tell the filename.
     private static func copyToScratch(_ source: URL, identifier: String, prepare: @escaping (Int64, Int64) -> Bool) -> URL? {
         let ext = source.pathExtension.isEmpty ? (UTType(identifier)?.preferredFilenameExtension ?? "bin") : source.pathExtension
         let target = scratch.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
@@ -1218,8 +1154,6 @@ private final class ShareExportSink: NSObject, ExportSink {
         self.present = present
         self.cancel = cancel
         super.init()
-        // A terminated share sheet leaves plaintext behind; only our own
-        // scratch directory is removed on the next process launch.
         ready = resetDirectory()
     }
 
@@ -1292,7 +1226,6 @@ private final class ShareExportSink: NSObject, ExportSink {
     }
 
     func createArchive(displayName: String, contentType: String, target: ExportTarget, uri: String?, capacity: Int64) -> ExportSinkDestination? {
-        // iOS exports already use a protected, seekable app-private file.
         create(displayName: displayName, contentType: contentType, target: target, uri: uri, plaintextSize: capacity)
     }
 

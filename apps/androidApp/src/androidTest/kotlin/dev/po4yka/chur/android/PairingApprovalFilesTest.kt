@@ -9,7 +9,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Exercises the production file reader with actual bounded stream reads. */
 @RunWith(AndroidJUnit4::class)
 class PairingApprovalFilesTest {
     @Test

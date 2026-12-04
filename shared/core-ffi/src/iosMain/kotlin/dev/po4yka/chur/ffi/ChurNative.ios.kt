@@ -132,24 +132,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 
-/**
- * The iOS binding, through cinterop.
- *
- * `docs/interop/FFI_CONTRACT.md` §1 has Kotlin/Native reach the C ABI directly,
- * so there is no adapter library and no second boundary: these functions call
- * the same exports Android reaches through the JNI adapter of ADR-0040.
- *
- * Two conversions repeat and are factored out. A Kotlin `ByteArray` becomes a
- * C pointer by pinning, and an empty array becomes a null pointer rather than
- * the address of nothing, which `addressOf(0)` refuses. A fixed-size C array
- * inside a structure is written element by element, because cinterop exposes it
- * as a pointer rather than as a value that can be assigned.
- */
 internal actual object ChurNative {
-    // -----------------------------------------------------------------------
-    // Handshake
-    // -----------------------------------------------------------------------
-
     actual fun abiVersionMajor(): Int = chur_abi_version_major().toInt()
 
     actual fun abiVersionMinor(): Int = chur_abi_version_minor().toInt()
@@ -167,10 +150,6 @@ internal actual object ChurNative {
     actual fun buildFlavor(): Int = chur_build_flavor().toInt()
 
     actual fun statusIsKnown(value: Int): Boolean = chur_status_is_known(value)
-
-    // -----------------------------------------------------------------------
-    // Runtime, session, and creation
-    // -----------------------------------------------------------------------
 
     actual fun runtimeOpen(
         root: String,
@@ -675,10 +654,6 @@ internal actual object ChurNative {
             }
         }
 
-    // -----------------------------------------------------------------------
-    // Catalog queries
-    // -----------------------------------------------------------------------
-
     actual fun catalogQuery(
         session: Long,
         scope: Int,
@@ -715,10 +690,6 @@ internal actual object ChurNative {
                 }
             }
         }
-
-    // -----------------------------------------------------------------------
-    // Operations
-    // -----------------------------------------------------------------------
 
     actual fun importBegin(
         session: Long,
@@ -876,10 +847,6 @@ internal actual object ChurNative {
 
     actual fun operationClose(operation: Long): Int = chur_operation_close(operation.toULong())
 
-    // -----------------------------------------------------------------------
-    // Object reader
-    // -----------------------------------------------------------------------
-
     actual fun playbackPosition(session: Long, objectId: ByteArray, outPosition: LongArray): Int = memScoped {
         val reference = objectReference(objectId)
         val position = alloc<ULongVar>()
@@ -969,10 +936,6 @@ internal actual object ChurNative {
         }
 
     actual fun objectReaderClose(reader: Long): Int = chur_object_reader_close(reader.toULong())
-
-    // -----------------------------------------------------------------------
-    // The §6.5 product surface
-    // -----------------------------------------------------------------------
 
     actual fun vaultAddRecoverySlot(
         session: Long,
@@ -1075,8 +1038,6 @@ internal actual object ChurNative {
             }
         }
 
-    // The Keystore is Android's. These exist so one `expect` serves both
-    // platforms; an iOS host has no Keystore and calls none of them.
     actual fun vaultKeystoreBegin(
         session: Long,
         destination: ChurBuffer,
@@ -1411,20 +1372,8 @@ internal actual object ChurNative {
             }
         }
 
-    // -----------------------------------------------------------------------
-    // Conversions
-    // -----------------------------------------------------------------------
-
-    /** The C array length of `ChurContentInfoV1.content_type`. */
     private const val CONTENT_TYPE_LENGTH = 64
 
-    /**
-     * Pins a `ByteArray` and gives its address, or null for an empty array.
-     *
-     * `addressOf(0)` refuses an empty array, and a length of zero with a null
-     * pointer is what the boundary already accepts, so null is the honest
-     * translation rather than a workaround.
-     */
     private inline fun <T> ByteArray.pinnedPointer(body: (CPointer<UByteVar>?) -> T): T =
         if (isEmpty()) {
             body(null)
@@ -1432,21 +1381,18 @@ internal actual object ChurNative {
             usePinned { pinned -> body(pinned.addressOf(0).reinterpret()) }
         }
 
-    /** Writes a fixed-size C array inside a structure, element by element. */
     private fun CPointer<UByteVar>.fill(bytes: ByteArray) {
         for (index in bytes.indices) {
             this[index] = bytes[index].toUByte()
         }
     }
 
-    /** Builds a `ChurObjectRefV1` in the enclosing scope. */
     private fun MemScope.objectReference(objectId: ByteArray): ChurObjectRefV1 {
         val reference = alloc<ChurObjectRefV1>()
         reference.object_id.fill(objectId)
         return reference
     }
 
-    /** Runs a call whose result is a handle. */
     private inline fun MemScope.handleCall(
         out: LongArray,
         body: (CPointer<chur_handle_tVar>) -> Int,
@@ -1457,7 +1403,6 @@ internal actual object ChurNative {
         return status
     }
 
-    /** Runs a call whose result is a byte count, set on every call. */
     private inline fun MemScope.writtenCall(
         out: IntArray,
         body: (CPointer<ULongVar>) -> Int,
@@ -1468,7 +1413,6 @@ internal actual object ChurNative {
         return status
     }
 
-    /** Runs a call whose result is a 32-byte secret, and clears the native copy. */
     private inline fun secretCall(
         out: ByteArray,
         body: (CPointer<UByteVar>) -> Int,
@@ -1487,7 +1431,6 @@ internal actual object ChurNative {
             status
         }
 
-    /** Runs a call whose result is a 16-byte identifier. */
     private inline fun identifierCall(
         out: ByteArray,
         body: (CPointer<UByteVar>) -> Int,
@@ -1521,7 +1464,6 @@ internal actual object ChurNative {
         status
     }
 
-    // Local private notes. Requests contain private text and are cleared by the caller.
     actual fun privateNotesQuery(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int = memScoped {
         val written = alloc<ULongVar>()
         val status = request.usePinned { pin -> chur_private_notes_query(session.toULong(), pin.addressOf(0).reinterpret(), request.size.toULong(), destination.pointer, destination.size.toULong(), written.ptr) }

@@ -54,31 +54,6 @@ import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
-/**
- * Vault creation, `docs/security/PROVISIONING.md` §3.
- *
- * The order on screen is §3's order, because §3 is an order and not a list:
- * the explanation comes before the password, the password is checked against
- * the profile before anything is generated, and the recovery offer comes after
- * the slot is verified and before the vault is usable.
- *
- * §8 forbids stating a claim `DISCREET_MODE.md` bars, so the copy says what is
- * true and no more: no server copy exists and no support path can recover it.
- *
- * [onRestore] is null unless the storage root holds no vault. A restore
- * installs an identity, `../format/BACKUP_FORMAT_V1.md` §8, so it is offered
- * where creation is offered and nowhere else: `DECOY_VAULT.md` §8 asks the
- * product to keep a restore away from another identity's descriptors, and §10
- * forbids a surface that differs by whether a second identity exists. With no
- * identity present there is none to overwrite and none to reveal.
- *
- * Next on the keyboard moves from the password to its repeat. The repeat
- * field only closes the keyboard: the §4 offer below it is part of the
- * decision, so the vault is created from the button and never from a key.
- *
- * This form and the two below sit inside the safe area and scroll in the
- * space the keyboard leaves, `DESIGN.md` §25.5.
- */
 @Composable
 fun CreateVaultScreen(
     busy: Boolean,
@@ -124,7 +99,6 @@ fun CreateVaultScreen(
                 onHide?.let { hide ->
                     TextButton(onClick = hide) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
                 }
-                // §3 step 1.
                 Text(utilityText("Create a vault", "Создать хранилище"), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     utilityText(
@@ -138,7 +112,6 @@ fun CreateVaultScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
-                // §3 step 2.
                 TextButton(
                     onClick = {
                         usePin = !usePin
@@ -196,7 +169,6 @@ fun CreateVaultScreen(
                         confirmationFocused = focus.isFocused
                     },
                 )
-                // §4: the offer, and the consequence of declining it.
                 Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -259,32 +231,6 @@ fun CreateVaultScreen(
     }
 }
 
-/**
- * The recovery presentation of `RECOVERY.md` §2.3, in the steps of
- * `DESIGN.md` §17.1.
- *
- * - The words appear only after the user asks for them (§17.1 step 3), so
- *   neither a glance nor a screen reader meets them when the screen opens
- *   (§23.2).
- * - [PhraseGrid] shows them numbered under the version marker of
- *   `RECOVERY.md` §2.1. There is no selection container, so they cannot be
- *   copied (§17.2).
- * - The warning is the "not beside an unlocked device" of §2.3. Screenshots
- *   are blocked only where the platform can block them (§17.1 step 4), so the
- *   copy asks the user not to take one and does not say they cannot.
- * - The user confirms by typing three words at random positions again, which
- *   is the re-entry of §2.3 and `PASSWORD_PROFILE.md` §12. Each word is matched
- *   by its first four letters as in §2.2, by [recoveryWordMatches], and a
- *   mismatch names only the position. Continue is the only way on and stays off until all three
- *   match, because the phrase is shown once: `PROVISIONING.md` §4 commits the
- *   slot only after this confirmation.
- * - [onLock] and [onPanic] are the secure exit of §17.1 step 7. A lock
- *   discards the words and commits nothing, as the copy says.
- *
- * All state is `remember`ed and keyed to the phrase: `PASSWORD_PROFILE.md` §2
- * keeps a secret out of saved state, and a step or an answer given for one
- * phrase says nothing about the next.
- */
 @Composable
 fun RecoveryPhraseScreen(
     phrase: String,
@@ -358,8 +304,6 @@ fun RecoveryPhraseScreen(
                         positions.forEachIndexed { index, position ->
                             val expected = words[position]
                             val answer = answers[index]
-                            // Judged once it is as long as the part §2.2 compares,
-                            // so a word being typed is not called wrong.
                             val wrong = answer.trim().length >= expected.take(MATCHED_LETTERS).length &&
                                 !recoveryWordMatches(expected, answer)
                             OutlinedTextField(
@@ -402,39 +346,13 @@ fun RecoveryPhraseScreen(
 
 private enum class PhraseStep { EXPLAIN, WORDS, CHECK }
 
-/** How many words the user types again, `RECOVERY.md` §2.3. */
 private const val CHECKED_WORDS = 3
 
-/** The letters a word is matched by, `RECOVERY.md` §2.2. */
 private const val MATCHED_LETTERS = 4
 
-/**
- * Whether [typed] is the word [expected] by the rule `RECOVERY.md` §2.2 uses
- * to tell the words apart: trimmed and lowercased, then compared by its first
- * four letters, which are unique across the BIP-39 English list. A correctly
- * remembered word survives a mistyped ending, as it does when the phrase is
- * entered to recover.
- *
- * The NFKD step of §2.2 is not repeated, so a compatibility form that recovery
- * accepts, such as a word in full-width letters, is refused here. That
- * difference is accepted: the check asks whether the paper holds the right
- * word, and the words on the paper were copied from the ASCII list on screen.
- * A refused word names only its position, and the user types it again.
- */
 internal fun recoveryWordMatches(expected: String, typed: String): Boolean =
     typed.trim().lowercase().take(MATCHED_LETTERS) == expected.take(MATCHED_LETTERS)
 
-/**
- * The words under the version marker, `RECOVERY.md` §2.1: numbered and read
- * down two columns, 1–12 and then 13–24.
- *
- * The numbers are monospaced and padded to two digits, so the words line up
- * at any font size. `DESIGN.md` §17.2 never truncates, and a cell that wraps
- * breaks the reading order, so where two columns cannot hold the widest cell
- * on one line (a narrow screen at a large font scale) one column holds all 24.
- * Each column is a traversal group, so a screen reader also reads 1–12 before
- * 13–24 and not across the rows.
- */
 @Composable
 private fun PhraseGrid(words: List<String>) {
     val colors = LocalChurColors.current
@@ -478,23 +396,6 @@ private fun PhraseGrid(words: List<String>) {
     }
 }
 
-/**
- * The restore route, `docs/format/BACKUP_FORMAT_V1.md` §8.
- *
- * The password comes before the file because §8 does: step 2 obtains the
- * credential from the package's own portable descriptor and step 3
- * authenticates the manifest with it, so a package the credential does not open
- * is refused before any record of it is read.
- *
- * The copy names the package and never this device's vaults.
- * `../security/DECOY_VAULT.md` §10 forbids a surface that differs by whether a
- * second identity exists, and the hosts offer this screen only while the
- * storage root holds no identity at all.
- *
- * [cancelled] comes from the restore's own result rather than from [error]'s
- * text, because `docs/ERROR_MODEL.md` "Layer mapping" forbids branching on
- * copy. A cancellation reads as muted text, not as a failure (principle 4).
- */
 @Composable
 fun RestoreBackupScreen(
     busy: Boolean,

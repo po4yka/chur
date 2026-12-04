@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app
 
-/** The Keychain half of an Apple device slot. Rust owns the vault key. */
 interface AppleDeviceUnlock {
     val available: Boolean
 
@@ -9,11 +8,9 @@ interface AppleDeviceUnlock {
     fun storeSecret(itemId: ByteArray, secret: ByteArray, strict: Boolean)
     fun releaseSecret(itemId: ByteArray): ByteArray
 
-    /** Reuse one platform authorization only within this unlock attempt. */
     fun beginUnlock()
     fun endUnlock()
 
-    /** [DeviceUnlock.confirmOwner], through Local Authentication. */
     suspend fun confirmOwner(strict: Boolean): OwnerCheck = OwnerCheck.NOT_SET_UP
 }
 

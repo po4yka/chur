@@ -8,7 +8,6 @@ enum ScratchCopyError: Error, Equatable {
     case sourceIncomplete
 }
 
-/// Copies a provider file with a fixed byte budget and removes incomplete output.
 enum ScratchCopy {
     static let entryLimit: Int64 = 4 * 1024 * 1024 * 1024
     static let totalLimit: Int64 = 8 * 1024 * 1024 * 1024

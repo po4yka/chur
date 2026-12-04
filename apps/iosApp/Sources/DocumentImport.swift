@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
-/// A transient multi-selection. Closing it drops unconsumed provider URLs.
 final class DocumentImportSelection: @unchecked Sendable {
     private let lock = NSLock()
     private var urls: [URL]
@@ -60,8 +59,6 @@ final class DocumentImportSelection: @unchecked Sendable {
                 let leased = DocumentImportSource(descriptor: fd, readablePath: readable.path, name: originalName, contentType: originalType, size: status.st_size)
                 monitor.stop()
                 let delivered = answer.opened(leased)
-                // Rust consumes its duplicate while this accessor and the
-                // security scope remain active. No plaintext copy is made.
                 if delivered { leased.awaitClose() }
             }
             monitor.stop()
@@ -94,8 +91,6 @@ private final class DocumentImportCheck: @unchecked Sendable {
     init(_ shouldContinue: @escaping () -> Bool) { self.shouldContinue = shouldContinue }
 }
 
-/// A provider may download before invoking its accessor. Cancellation must
-/// wake that wait even before a readable descriptor exists.
 private final class DocumentImportCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private let coordinator: NSFileCoordinator
@@ -121,10 +116,8 @@ private final class DocumentImportCancellation: @unchecked Sendable {
     deinit { stop() }
 }
 
-/// The caller closes this only after native import releases its source fd.
 final class DocumentImportSource: @unchecked Sendable {
     let descriptor: Int32
-    /// Valid while the coordinated source lease is open.
     let readablePath: String
     let name: String
     let contentType: String

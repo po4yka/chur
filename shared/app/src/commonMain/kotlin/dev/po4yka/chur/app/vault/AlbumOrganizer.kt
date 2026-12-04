@@ -64,7 +64,6 @@ enum class AlbumOrder(private val englishLabel: String, private val russianLabel
     val label: String get() = utilityText(englishLabel, russianLabel)
 }
 
-/** Keep the catalog hierarchy while ordering siblings for presentation. */
 internal fun albumRows(albums: List<AlbumSummary>, order: AlbumOrder = AlbumOrder.MANUAL,
     filter: String = ""): List<Pair<AlbumSummary, Int>> {
     val result = ArrayList<Pair<AlbumSummary, Int>>(albums.size)
@@ -111,7 +110,6 @@ private fun siblingsOf(album: AlbumSummary, albums: List<AlbumSummary>): List<Al
         else child.parentId?.contentEquals(album.parentId) == true
     }.sortedWith(compareBy<AlbumSummary> { it.position }.thenBy { it.id })
 
-/** Album navigation, editing, nesting, and drag placement for both hosts. */
 @Composable
 fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
     view: ContentView, onViewChange: (ContentView) -> Unit,

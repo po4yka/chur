@@ -1,18 +1,4 @@
-//! The control plane and the data plane driven through the real ABI.
-//!
-//! `docs/interop/FFI_CONTRACT.md` §15 names the tests this file owes: handle
-//! misuse, invalid and null buffers, double close, leaked-handle cleanup, lock
-//! during a read, poll after the terminal result and after close, a descriptor
-//! closed early, cancellation, and no secret in an error.
-//!
-//! Every call goes through the exported symbol rather than through a Rust API,
-//! so what is tested is the boundary and not the implementation behind it.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-// This file calls the exported symbols directly, which is the point: what is
-// tested is the boundary and not the Rust API behind it. Every call satisfies
-// the pointer contract the header states, and each one is visible at its call
-// site rather than hidden behind a wrapper.
 #![expect(
     unsafe_code,
     reason = "the tests drive the C ABI, which is unsafe to call by definition"
@@ -42,7 +28,6 @@ fn scratch() -> std::path::PathBuf {
     path
 }
 
-/// Opens a runtime over a fresh storage root.
 fn open_runtime(root: &std::path::Path) -> u64 {
     let text = root.to_str().unwrap().as_bytes();
     let config = ChurRuntimeConfigV1 {
@@ -56,9 +41,6 @@ fn open_runtime(root: &std::path::Path) -> u64 {
     handle
 }
 
-/// Creates a vault through the Rust API, because §6.2 exposes no creation
-/// export: `PROVISIONING.md` §3 is a product flow the shell drives, and the
-/// boundary exposes only unlock.
 fn create_vault(root: &std::path::Path) {
     let dir = chur_catalog::paths::VaultRoot::new(root.to_path_buf());
     drop(
@@ -95,15 +77,10 @@ fn timeline_query() -> ChurQueryV1 {
     }
 }
 
-/// Imports one object through the ABI and returns its identifier.
 fn import(session: u64, bytes: &[u8]) -> [u8; 16] {
     import_at(session, bytes, 1_700_000_000_000)
 }
 
-/// Imports one object captured at `capture_time_ms` and returns its identifier.
-///
-/// The timeline sorts by capture time, newest first, so an object imported
-/// later with an earlier capture time is the last row and the one returned.
 fn import_at(session: u64, bytes: &[u8], capture_time_ms: u64) -> [u8; 16] {
     let mut file = tempfile();
     file.write_all(bytes).unwrap();
@@ -158,12 +135,6 @@ fn import_at(session: u64, bytes: &[u8], capture_time_ms: u64) -> [u8; 16] {
     *page.objects.last().unwrap().object_id.as_bytes()
 }
 
-/// Polls an operation until it is terminal and returns its ABI status.
-///
-/// The value is the `int32_t` and not a `ChurStatus`: success is `0`, which is
-/// not a member of that enum, so folding it through `from_i32` would turn every
-/// completed operation into `INTERNAL_FAILURE` and make a comparison of two
-/// folded values pass.
 fn drain(operation: u64) -> i32 {
     loop {
         let mut progress = zeroed_progress();
@@ -209,8 +180,6 @@ fn descriptor(file: &std::fs::File) -> c_int {
     file.as_raw_fd()
 }
 
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_null_pointer_is_invalid_input_rather_than_a_crash() {
     let mut handle = 0u64;
@@ -228,7 +197,6 @@ fn a_null_pointer_is_invalid_input_rather_than_a_crash() {
         status(unsafe { chur_runtime_open(&config, core::ptr::null_mut()) }),
         ChurStatus::InvalidInput
     );
-    // A length with a null pointer is refused before anything is read.
     let broken = ChurRuntimeConfigV1 {
         root_path: core::ptr::null(),
         root_path_length: 8,
@@ -255,7 +223,6 @@ fn a_handle_of_another_type_is_refused() {
     let root = scratch();
     let runtime = open_runtime(&root);
     let mut progress = zeroed_progress();
-    // A runtime handle passed where an operation handle belongs.
     assert_eq!(
         status(unsafe { chur_operation_poll(runtime, &mut progress) }),
         ChurStatus::InvalidInput
@@ -273,7 +240,6 @@ fn close_is_idempotent_and_never_reports_not_found() {
     let root = scratch();
     let runtime = open_runtime(&root);
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
-    // §3: every later close of the same value returns success and does nothing.
     for _ in 0..3 {
         assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
     }
@@ -364,7 +330,6 @@ fn an_import_reads_back_through_the_reader() {
     }
     assert_eq!(read, expected);
 
-    // §6.3: offset == size is a success with zero bytes; above it is INVALID_INPUT.
     let mut one = [0u8; 1];
     let mut written = 99usize;
     assert_eq!(
@@ -440,13 +405,11 @@ fn locking_invalidates_every_handle_the_session_owns() {
 
     assert_eq!(unsafe { chur_vault_lock(session, 1) }, OK);
 
-    // §4: no handle revives after lock.
     let mut size = 0u64;
     assert_eq!(
         status(unsafe { chur_object_reader_size(reader, &mut size) }),
         ChurStatus::SessionExpired
     );
-    // The session itself is locked rather than gone, and reports that.
     let query = timeline_query();
     let mut buffer = vec![0u8; 512];
     let mut written = 0usize;
@@ -462,7 +425,6 @@ fn locking_invalidates_every_handle_the_session_owns() {
         }),
         ChurStatus::VaultLocked
     );
-    // Close after lock is still success, §3.
     assert_eq!(unsafe { chur_object_reader_close(reader) }, OK);
     assert_eq!(unsafe { chur_session_close(session) }, OK);
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
@@ -504,7 +466,6 @@ fn polling_after_the_terminal_result_returns_the_same_result() {
     );
     let first = drain(operation);
     assert_eq!(first, OK, "the import failed");
-    // §9: exactly one terminal result is observable, and the snapshot freezes.
     for _ in 0..5 {
         let mut progress = zeroed_progress();
         assert_eq!(unsafe { chur_operation_poll(operation, &mut progress) }, OK);
@@ -513,7 +474,6 @@ fn polling_after_the_terminal_result_returns_the_same_result() {
         assert_eq!(progress.stage, 4);
     }
     assert_eq!(unsafe { chur_operation_close(operation) }, OK);
-    // §3: polling a closed handle is SESSION_EXPIRED, not a partial snapshot.
     let mut progress = zeroed_progress();
     assert_eq!(
         status(unsafe { chur_operation_poll(operation, &mut progress) }),
@@ -548,14 +508,12 @@ fn an_import_from_a_closed_descriptor_fails_without_committing() {
         original_filename_length: 0,
     };
     let mut operation = 0u64;
-    // §13: a descriptor that is not open is refused before any work.
     assert_eq!(
         status(unsafe { chur_import_begin(session, -1, &request, &mut operation) }),
         ChurStatus::InvalidInput
     );
     assert_eq!(operation, 0);
 
-    // An empty source is a refusal that leaves nothing behind.
     let file = tempfile();
     assert_eq!(
         unsafe { chur_import_begin(session, descriptor(&file), &request, &mut operation) },
@@ -647,7 +605,6 @@ fn an_integrity_scan_runs_over_every_object() {
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
 }
 
-/// The one committed container, `vaults/<id>/objects/<xx>/<rest>`.
 fn only_container(root: &std::path::Path) -> std::path::PathBuf {
     let only = |dir: std::path::PathBuf| -> std::path::PathBuf {
         let entries: Vec<_> = std::fs::read_dir(dir)
@@ -660,7 +617,6 @@ fn only_container(root: &std::path::Path) -> std::path::PathBuf {
     only(only(only(root.join("vaults")).join("objects")))
 }
 
-/// Scans every object and returns the terminal status and `processed`.
 fn scan_every_object(session: u64) -> (i32, u64) {
     let request = ChurScanRequestV1 {
         single_object: 0,
@@ -679,7 +635,6 @@ fn scan_every_object(session: u64) -> (i32, u64) {
     (status, progress.processed)
 }
 
-/// The `integrity_summary` of every row the timeline shows.
 fn timeline_summaries(session: u64) -> Vec<u8> {
     let mut buffer = vec![0u8; 63 + 79 * 8];
     let mut written = 0usize;
@@ -703,13 +658,6 @@ fn timeline_summaries(session: u64) -> Vec<u8> {
         .collect()
 }
 
-/// `docs/ERROR_MODEL.md` "Integrity states versus errors": proven corruption
-/// reaches the caller as `OBJECT_CORRUPT`, and the scan still checks every
-/// target before it reports.
-///
-/// The damaged object has the later capture time, so the timeline scans it
-/// first on every run. A scan that stopped at it would leave the healthy object
-/// unverified and `processed` short of two.
 #[test]
 fn a_scan_that_proves_corruption_checks_every_object_and_ends_object_corrupt() {
     let root = scratch();
@@ -719,14 +667,11 @@ fn a_scan_that_proves_corruption_checks_every_object_and_ends_object_corrupt() {
     let damaged: Vec<u8> = (0..70_000u32).map(|value| (value % 199) as u8).collect();
     let damaged_id = import_at(session, &damaged, 1_700_000_000_001);
 
-    // The same flipped ciphertext bit as chur-media's
-    // `a_flipped_ciphertext_bit_is_proven_corruption`.
     let path = only_container(&root);
     let mut bytes = std::fs::read(&path).unwrap();
     let at = bytes.len() / 2;
     bytes[at] ^= 0x01;
     std::fs::write(&path, &bytes).unwrap();
-    // Imported only now, so the container above was the only one.
     let healthy_id = import(session, &[2u8; 4_096]);
 
     let (status, processed) = scan_every_object(session);
@@ -737,8 +682,6 @@ fn a_scan_that_proves_corruption_checks_every_object_and_ends_object_corrupt() {
         (ChurStatus::ObjectCorrupt.as_i32(), 2)
     );
 
-    // `docs/format/CATALOG_SCHEMA_V1.md` §16.2: the corrupt row is in no scope,
-    // and the healthy one was verified rather than left behind.
     assert_eq!(
         timeline_summaries(session),
         [chur_format::constants::IntegritySummary::CompleteVerified.value()]
@@ -781,13 +724,6 @@ fn a_scan_that_proves_corruption_checks_every_object_and_ends_object_corrupt() {
     .expect("backup succeeds after damaged media is explicitly erased");
 }
 
-/// `docs/interop/FFI_CONTRACT.md` §6.2: an outcome other than proven corruption
-/// is an `integrity_summary` the catalog records, so a scan that proves nothing
-/// corrupt checks every target and ends `0`.
-///
-/// The object whose container is gone has the later capture time, so the
-/// timeline scans it first on every run. A scan that stopped at it would leave
-/// the healthy object unverified and `processed` short of two.
 #[test]
 fn a_scan_that_quarantines_an_object_checks_every_object_and_ends_ok() {
     let root = scratch();
@@ -796,15 +732,12 @@ fn a_scan_that_quarantines_an_object_checks_every_object_and_ends_ok() {
     let (_, session) = unlock(runtime, PASSWORD, 1);
     import_at(session, &[1u8; 4_096], 1_700_000_000_001);
     std::fs::remove_file(only_container(&root)).unwrap();
-    // Imported only now, so the container above was the only one.
     import(session, &[2u8; 4_096]);
 
     let (status, processed) = scan_every_object(session);
     assert_eq!(status, OK);
     assert_eq!(processed, 2, "every target was checked");
 
-    // `docs/format/CATALOG_SCHEMA_V1.md` §16.2: the quarantined row appears
-    // only in the quarantine scope, and the healthy one was verified.
     assert_eq!(
         timeline_summaries(session),
         [chur_format::constants::IntegritySummary::CompleteVerified.value()]
@@ -827,8 +760,6 @@ fn closing_the_runtime_releases_every_handle() {
     );
 
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
-    // §15: no handle leaks. Every one now reports it is gone rather than
-    // serving a stale session.
     let mut size = 0u64;
     assert_eq!(
         status(unsafe { chur_object_reader_size(reader, &mut size) }),
@@ -853,10 +784,6 @@ fn closing_the_runtime_releases_every_handle() {
 
 #[test]
 fn no_error_string_carries_a_value_the_caller_supplied() {
-    // ERROR_MODEL.md: an error carries a stable code and a constant context.
-    // The ABI returns only the code, so this asserts the property the code
-    // itself has to hold: an invalid credential and an absent vault are one
-    // external result.
     let empty = scratch();
     let runtime = open_runtime(&empty);
     let absent = unlock(runtime, PASSWORD, 1).0;
@@ -874,11 +801,6 @@ fn no_error_string_carries_a_value_the_caller_supplied() {
 
 #[test]
 fn unlocking_reconciles_the_import_journal() {
-    // `docs/format/OBJECT_CONTAINER_V1.md` §14.4: an import that a process
-    // death interrupted holds a live `ContentKey` envelope and a partial
-    // container until an unlock reconciles it. The CLI runs the reconciliation
-    // at its own unlock, and Android and iOS reach a vault only through this
-    // export, so the export owes the same property.
     let path = scratch();
     let root = chur_catalog::paths::VaultRoot::new(path.clone());
     let mut session = chur_catalog::vault::create(&root, PASSWORD, 1_700_000_000_000)
@@ -905,7 +827,6 @@ fn unlocking_reconciles_the_import_journal() {
         1_700_000_000_000,
     )
     .expect("begin");
-    // The process died mid-import: no commit, no abandon, no lock.
     drop(running);
     let live = chur_catalog::journal::live(session.catalog_ref().unwrap()).unwrap();
     assert_eq!(live.len(), 1, "the interrupted import is live on disk");
@@ -1190,7 +1111,6 @@ fn stalled_provider_read_cancels_without_eof_and_discards_partial_import() {
     let (send, receive) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || send.send(drain(operation)).unwrap());
     let result = receive.recv_timeout(std::time::Duration::from_secs(3));
-    // Release only after the timed result: old code needs EOF and fails the assertion.
     drop(producer);
     worker.join().unwrap();
     assert_eq!(result.unwrap(), ChurStatus::Cancelled as i32);
@@ -1212,7 +1132,6 @@ fn stalled_provider_read_cancels_without_eof_and_discards_partial_import() {
     assert!(decode_page(&output[..length]).unwrap().objects.is_empty());
     assert_eq!(unsafe { chur_vault_lock(session, 1) }, OK);
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
-    // Open directly, without the FFI unlock's orphan sweep, to check rollback.
     let directory = chur_catalog::paths::VaultRoot::new(root.clone());
     let mut reopened = chur_catalog::vault::unlock_with_password(&directory, PASSWORD, 2).unwrap();
     assert!(
@@ -1237,7 +1156,6 @@ fn locking_stalled_provider_write_cancels_all_workers_before_joining() {
     let runtime = open_runtime(&root);
     let (_, session) = unlock(runtime, PASSWORD, 1);
     let object_id = import(session, &vec![7; 4 * 1024 * 1024]);
-    // Reserve the lower operation slot, then put the blocked writer in a higher one.
     let scan_request = ChurScanRequestV1 {
         single_object: 0,
         reserved: [0; 7],
@@ -1276,7 +1194,6 @@ fn locking_stalled_provider_write_cancels_all_workers_before_joining() {
     let worker =
         std::thread::spawn(move || send.send(unsafe { chur_vault_lock(session, 2) }).unwrap());
     let result = receive.recv_timeout(std::time::Duration::from_secs(3));
-    // A failed old implementation is released before the test reports failure.
     drop(reader);
     drop(producer);
     worker.join().unwrap();
@@ -1377,7 +1294,7 @@ fn seekable_backup_apis_reject_provider_pipes_before_starting_workers() {
     let mut request = vec![1];
     request.extend_from_slice(&u32::try_from(PASSWORD.len()).unwrap().to_be_bytes());
     request.extend_from_slice(PASSWORD);
-    request.extend_from_slice(&[0; 12]); // empty object, album and note lists
+    request.extend_from_slice(&[0; 12]);
     request.extend_from_slice(&4096_u64.to_be_bytes());
     for (length, offset) in [(1, 0), (0, 1)] {
         output.set_len(length).unwrap();

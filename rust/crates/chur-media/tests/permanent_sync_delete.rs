@@ -1,4 +1,3 @@
-//! Permanent source deletion destroys content keys on an enrolled sibling.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chur_catalog::{
     deletion, device_pairing, own_sync,
@@ -581,8 +580,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
         own_sync::pending_for_collection(target.catalog().unwrap(), &secret, vault, collection)
             .unwrap();
     assert_eq!(plan.objects.len(), 4);
-    // The untrusted collection receives its own valid pending object and
-    // disposable request before this device asks for the legitimate original.
     let malicious_key = Key::new([88; 32]);
     let malicious_identity = chur_format::container::StreamIdentity {
         object_id: neighbor,
@@ -697,7 +694,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
         .unwrap();
         sync_download::activate_shared(&mut target, &object, NOW + 11).unwrap();
     }
-    // Recognition is local: the receiver indexes its own authenticated source.
     let target_ocr_stream = index_ocr(&mut target, removed, "remotepurgedocrcanary");
     index_ocr(&mut target, neighbor, "remotepreservedocrneighbor");
     let active_before =
@@ -748,7 +744,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
         active_before.state,
         chur_format::constants::ObjectState::Active
     );
-    // The existing global-ID policy rejects a foreign active collision explicitly.
     for _ in 0..2 {
         assert_eq!(
             chur_catalog::sharing_receive::pending_for_collection(
@@ -800,7 +795,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
         collection,
         &[removed, neighbor, pending_removed, pending_sealed],
     );
-    // Rotation must not block on the sibling's missing pending container/key.
     let later = import(&mut source, b"new epoch original");
     let item =
         sharing_publication::candidate(source.catalog_ref().unwrap(), &collection, &later).unwrap();
@@ -823,7 +817,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
         own_sync::pending_for_collection(target.catalog().unwrap(), &secret, vault, collection)
             .unwrap();
     assert_eq!(pending.objects.len(), 3);
-    // The new-epoch original remains pending until it has its own bound grant.
     deletion::begin(source.catalog().unwrap(), &removed).unwrap();
     deletion::begin(source.catalog().unwrap(), &pending_removed).unwrap();
     deletion::begin(source.catalog().unwrap(), &pending_sealed).unwrap();
@@ -831,7 +824,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
     assert_purged_ocr_and_healthy_neighbor(&mut source, removed, neighbor, source_ocr_stream);
     assert!(keys::object_key(&source, &removed).is_err());
     relay(&source, &mut target, &secret, source_enrollment.device_id());
-    // The native acceptance transaction removes keys before it advances the head.
     assert!(keys::object_key(&target, &removed).is_err());
     assert!(
         chur_catalog::object_grants::pending_envelope(
@@ -914,8 +906,6 @@ fn source_purge_relay_erases_sibling_after_restart_and_backup_without_damaging_n
     )
     .unwrap();
     assert_eq!(bytes, b"neighbor remains readable");
-    // Active object IDs stay globally unique. A second collection cannot
-    // rebind this active ID, but its pending private request must survive it.
     assert_eq!(
         chur_catalog::object_grants::request(
             target.catalog().unwrap(),

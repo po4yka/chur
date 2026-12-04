@@ -11,20 +11,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/**
- * The public store, which is one JSON file.
- *
- * `docs/product/DISCREET_MODE.md` requires a shell that is a real application,
- * and a notes application that forgets every note when the process ends is a
- * decoy with extra steps. So the shell persists, and it persists in the plain:
- * `PLAINTEXT_LIFECYCLE.md` §1 forbids private data in a public store, and the
- * converse is what makes this file safe to write unencrypted. Nothing here has
- * ever been inside the vault.
- *
- * One file rather than a database, because the scale is a person's notes. The
- * whole file is rewritten on every change, which is the same reasoning: at this
- * size the simplest durable write is also the fastest one.
- */
 class FileNoteStore internal constructor(
     private val path: String,
     private val readFile: (String) -> String?,
@@ -94,8 +80,6 @@ class FileNoteStore internal constructor(
         val state = load()
         val note = state.current(noteId)
         val version = state.history[noteId].orEmpty().singleOrNull { it.id == revisionId } ?: error("revision not found")
-        // Verify retained payloads before making the snapshot current. A corrupt or missing
-        // payload must fail without changing either current state or history.
         version.note.attachments.forEach { readBlob(it).fill(0) }
         val restored = version.note.copy(updatedMs = nowMs(), trashedAtMs = null,
             revision = nextRevision(note), recoveryEpoch = nextEpoch(note))
@@ -170,8 +154,6 @@ class FileNoteStore internal constructor(
         }
     }
 
-    // Once a durable mutation starts, finish its metadata/cache publication and cleanup even
-    // when the composing screen goes away. Waiting for another writer remains cancellable.
     private suspend fun <T> mutate(block: suspend () -> T): T = mutex.withLock {
         withContext(NonCancellable) { block() }
     }
@@ -188,7 +170,6 @@ class FileNoteStore internal constructor(
     private suspend fun readBlob(attachment: NoteAttachment): ByteArray {
         var owned: ByteArray? = null
         try {
-            // Assign before switching back: prompt cancellation must not drop an unowned array.
             withContext(Dispatchers.Default) {
                 owned = readNoteBlob(blobPath(attachment.storageId), NoteAttachments.MAX_FILE_BYTES)
                     ?: error("attachment content is missing")
@@ -203,8 +184,6 @@ class FileNoteStore internal constructor(
         }
     }
 
-    // A failed cleanup leaves an unreachable public blob, never a broken saved note;
-    // the sweep of the next load removes it.
     private suspend fun deleteBlob(storageId: String) = withContext(Dispatchers.Default) {
         runCatching { deleteNoteBlob(blobPath(storageId)) }
         Unit
@@ -219,10 +198,6 @@ class FileNoteStore internal constructor(
         if (!state.acknowledged) save(state.copy(acknowledged = true))
     }
 
-    /**
-     * An unreadable or unsupported file is an error, never an empty store that
-     * a subsequent write could overwrite. Failed reads do not populate cache.
-     */
     private suspend fun load(): NoteState {
         cache?.let { return it }
         val text = withContext(Dispatchers.Default) { readFile(path) }
@@ -248,15 +223,6 @@ class FileNoteStore internal constructor(
         return state
     }
 
-    /**
-     * Removes what an interrupted write left behind: the temporary copy of
-     * the state file, attachment temporaries, and attachment blobs that no
-     * note or revision names (a blob is written before the commit that
-     * references it). It runs only after the state file parsed, so a state
-     * that cannot be read never costs a blob. It removes only names this
-     * store makes. One store instance owns a path. A failed removal is
-     * retried at the next load.
-     */
     private suspend fun sweep(state: NoteState) = withContext(Dispatchers.Default) {
         runCatching {
             val name = path.substringAfterLast('/')
@@ -274,10 +240,7 @@ class FileNoteStore internal constructor(
         Unit
     }
 
-    /** Publish the new in-memory state only after its atomic write succeeds. */
     private suspend fun save(state: NoteState) {
-        // Reject oversized text before allocating the full document. The serializer below
-        // accounts for the exact metadata and punctuation in files near the limit.
         val versions = state.notes.values.toList() + state.history.values.flatten().map { it.note }
         val contentBytes = versions.sumOf { note ->
             jsonStringBytes(note.title) + jsonStringBytes(note.body) + jsonStringBytes(note.id) +
@@ -317,7 +280,6 @@ class FileNoteStore internal constructor(
     }
 }
 
-/** Version 1 omitted note formats; the note serializer preserves those as plain text. */
 @Serializable
 private data class NoteFile(
     val version: Int = 1,
@@ -326,21 +288,12 @@ private data class NoteFile(
     val history: Map<String, List<NoteRevision>> = emptyMap(),
 )
 
-/** The file's text, or `null` when no file is there yet. */
 internal expect fun readNoteFile(path: String): String?
 
-/**
- * Replaces the file's text.
- *
- * The replacement must be atomic: a half-written note file is a lost note
- * file, and the write happens while a person is typing.
- */
 internal expect fun writeNoteFile(path: String, text: String)
 
-/** Binary content is bounded before allocation and atomically replaced in the app-owned directory. */
 internal expect fun readNoteBlob(path: String, maxBytes: Int): ByteArray?
 internal expect fun writeNoteBlob(path: String, bytes: ByteArray)
 internal expect fun deleteNoteBlob(path: String)
 
-/** The entry names in a directory, or none when it does not exist. */
 internal expect fun listNoteDirectory(path: String): List<String>

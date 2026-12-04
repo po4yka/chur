@@ -12,7 +12,6 @@ import dev.po4yka.chur.app.ChurController
 
 private class PendingNetworkRequest(val prompt: Long, val action: () -> Unit)
 
-/** Request local peer access only when the user starts a direct foreground connection. */
 @Composable
 internal fun rememberLocalNetworkAccess(controller: ChurController): (then: () -> Unit) -> Unit {
     val context = LocalContext.current

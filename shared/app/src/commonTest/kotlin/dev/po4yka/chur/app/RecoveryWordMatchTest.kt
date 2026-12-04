@@ -5,15 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The check that the recovery phrase was written down, `RECOVERY.md` §2.3.
- *
- * A word typed back is matched by the rule §2.2 uses to tell the words apart
- * when the phrase is entered to recover: trimmed, lowercased, and compared by
- * its first four letters. A stricter rule would refuse a copy that recovers
- * the vault, and a looser one would accept a copy that does not. Only the
- * NFKD step of §2.2 is left out, as [recoveryWordMatches] explains.
- */
 class RecoveryWordMatchTest {
 
     @Test

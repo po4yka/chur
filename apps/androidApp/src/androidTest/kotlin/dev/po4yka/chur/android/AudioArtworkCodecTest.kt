@@ -24,7 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Platform extractors and decoders read original synthetic audio containers. */
 @RunWith(AndroidJUnit4::class)
 class AudioArtworkCodecTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -125,8 +124,6 @@ class AudioArtworkCodecTest {
                 assertTrue(checks >= cancelAt)
             }
             assertArrayEquals(before, file.readBytes())
-            // A cancelled extraction releases its retriever and does not close
-            // the picked source: a later normal derivation still succeeds.
             val retry = requireNotNull(codec.derive(picked, probe, StreamKind.THUMBNAIL))
             retry.bytes.fill(0)
             assertTrue(picked.descriptor >= 0)

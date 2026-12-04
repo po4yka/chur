@@ -1,16 +1,3 @@
-//! The two key envelopes of the v1 wrapping chain.
-//!
-//! `docs/format/COLLECTION_KEY_ENVELOPE_V1.md` and
-//! `docs/format/OBJECT_KEY_ENVELOPE_V1.md` freeze a 126-byte and a 142-byte
-//! record. Together they are the chain root to `CollectionEnvelopeKey` to
-//! `SecurityCollectionKey` to `ObjectEnvelopeKey` to `ObjectKey`, so every
-//! object key in a vault is reachable only through one of these records.
-//!
-//! Both readers compare `format_version`, `encoding_profile`, and `suite_id`
-//! against the supported values before the AEAD runs, so a modified identifier
-//! fails as `UNSUPPORTED_VERSION` or `UNSUPPORTED_SUITE` and can never select a
-//! different construction.
-
 use chur_core::limits::{NONCE_LEN, WRAPPED_KEY_LEN, envelope as bounds};
 use chur_core::status::ChurStatus;
 use chur_core::{Error, Id, Result, ensure};
@@ -22,11 +9,6 @@ use chur_crypto::tuple::{Tuple, tag};
 use crate::codec::{Reader, Writer};
 use crate::constants::{ENCODING_PROFILE_V1, ENVELOPE_FORMAT_VERSION_V1, SUITE_V1};
 
-/// Rejects a counter that is zero or has no successor.
-///
-/// Both specifications start `collection_epoch` and `envelope_generation` at 1
-/// and require `0xFFFFFFFFFFFFFFFF` to be rejected so an increment always
-/// exists.
 fn check_counter(value: u64, context: &'static str) -> Result<()> {
     if value == 0 || value == u64::MAX {
         return Err(Error::new(ChurStatus::InvalidInput, context));
@@ -53,11 +35,6 @@ fn check_identifiers(format_version: u16, encoding_profile: u16, suite_id: u16) 
     Ok(())
 }
 
-/// `CollectionKeyEnvelopeV1`: one `SecurityCollectionKey[epoch]` wrapped under a
-/// root-derived envelope key.
-///
-/// The record is a private catalog row rather than a file, so it carries no
-/// magic; the catalog table selects it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionKeyEnvelope {
     vault_id: Id,
@@ -69,14 +46,8 @@ pub struct CollectionKeyEnvelope {
 }
 
 impl CollectionKeyEnvelope {
-    /// Exact encoded length.
     pub const LEN: usize = bounds::COLLECTION_KEY_ENVELOPE_LEN;
 
-    /// Derives `CollectionEnvelopeKey` for one vault, collection, and epoch.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error only if the derivation itself fails.
     pub fn wrapping_key(
         root: &Key,
         vault_id: &Id,
@@ -90,15 +61,6 @@ impl CollectionKeyEnvelope {
         )
     }
 
-    /// Seals a collection key.
-    ///
-    /// The nonce is a parameter rather than a draw so a vector is reproducible.
-    /// Production callers pass a fresh 24-byte value from the CSPRNG.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for a counter of zero or
-    /// `u64::MAX`, and an AEAD failure otherwise.
     pub fn seal(
         root: &Key,
         vault_id: Id,
@@ -138,13 +100,6 @@ impl CollectionKeyEnvelope {
         })
     }
 
-    /// Opens the envelope and returns the collection key.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the tag does not verify. The
-    /// caller redacts it so a damaged record is not distinguishable from a
-    /// wrong credential.
     pub fn open(&self, root: &Key) -> Result<Key> {
         let aad = self.aad();
         let wrapping = Self::wrapping_key(
@@ -163,7 +118,6 @@ impl CollectionKeyEnvelope {
         Ok(Key::new(bytes))
     }
 
-    /// The §3 AAD of this envelope.
     #[must_use]
     pub fn aad(&self) -> Vec<u8> {
         collection_aad(
@@ -174,7 +128,6 @@ impl CollectionKeyEnvelope {
         )
     }
 
-    /// Encodes the 126-byte record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -192,15 +145,6 @@ impl CollectionKeyEnvelope {
         writer.finish()
     }
 
-    /// Decodes a 126-byte record.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::UnsupportedVersion`] or
-    /// [`ChurStatus::UnsupportedSuite`] for an unsupported identifier,
-    /// [`ChurStatus::NonCanonicalEncoding`] for a wrong length or trailing
-    /// bytes, and [`ChurStatus::InvalidInput`] for a reserved identifier or an
-    /// out-of-range counter.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -234,25 +178,21 @@ impl CollectionKeyEnvelope {
         })
     }
 
-    /// The vault this envelope belongs to.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
 
-    /// The collection this envelope belongs to.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// The epoch of the wrapped key.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// The generation of this envelope.
     #[must_use]
     pub const fn envelope_generation(&self) -> u64 {
         self.envelope_generation
@@ -274,11 +214,6 @@ fn collection_aad(
         .finish()
 }
 
-/// `ObjectKeyEnvelopeV1`: one random `ObjectKey` wrapped under a Security
-/// Collection key.
-///
-/// It is mutable and stored separately from the immutable media container, so a
-/// collection change or a share rewraps the key without re-encrypting media.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectKeyEnvelope {
     vault_id: Id,
@@ -291,14 +226,8 @@ pub struct ObjectKeyEnvelope {
 }
 
 impl ObjectKeyEnvelope {
-    /// Exact encoded length.
     pub const LEN: usize = bounds::OBJECT_KEY_ENVELOPE_LEN;
 
-    /// Derives `ObjectEnvelopeKey` for one collection, epoch, and object.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error only if the derivation itself fails.
     pub fn wrapping_key(
         collection_key: &Key,
         collection_id: &Id,
@@ -312,11 +241,6 @@ impl ObjectKeyEnvelope {
         )
     }
 
-    /// Seals an object key.
-    ///
-    /// # Errors
-    ///
-    /// As [`CollectionKeyEnvelope::seal`].
     #[allow(clippy::too_many_arguments)]
     pub fn seal(
         collection_key: &Key,
@@ -361,11 +285,6 @@ impl ObjectKeyEnvelope {
         })
     }
 
-    /// Opens the envelope and returns the object key.
-    ///
-    /// # Errors
-    ///
-    /// As [`CollectionKeyEnvelope::open`].
     pub fn open(&self, collection_key: &Key) -> Result<Key> {
         let aad = self.aad();
         let wrapping = Self::wrapping_key(
@@ -380,14 +299,11 @@ impl ObjectKeyEnvelope {
             ObjectCorrupt,
             "unwrapped object key is not 32 bytes"
         );
-        // The bytes go straight into a key that wipes on drop. A bare array
-        // between the AEAD buffer and the key would stay on the stack.
         let mut key = Key::zeroed();
         key.expose_mut().copy_from_slice(&plaintext);
         Ok(key)
     }
 
-    /// The §3 AAD of this envelope.
     #[must_use]
     pub fn aad(&self) -> Vec<u8> {
         object_aad(
@@ -399,7 +315,6 @@ impl ObjectKeyEnvelope {
         )
     }
 
-    /// Encodes the 142-byte record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -418,11 +333,6 @@ impl ObjectKeyEnvelope {
         writer.finish()
     }
 
-    /// Decodes a 142-byte record.
-    ///
-    /// # Errors
-    ///
-    /// As [`CollectionKeyEnvelope::decode`].
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -458,45 +368,31 @@ impl ObjectKeyEnvelope {
         })
     }
 
-    /// The vault this envelope belongs to.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
 
-    /// The collection this envelope belongs to.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// The epoch of the wrapping collection key.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// The object whose key this envelope wraps.
     #[must_use]
     pub const fn object_id(&self) -> &Id {
         &self.object_id
     }
 
-    /// The generation of this envelope.
     #[must_use]
     pub const fn envelope_generation(&self) -> u64 {
         self.envelope_generation
     }
 
-    /// Rewraps the same object key under a new generation.
-    ///
-    /// §5 makes a replacement an `envelope_generation` increase; a new object
-    /// key is a new object, not a new generation.
-    ///
-    /// # Errors
-    ///
-    /// As [`ObjectKeyEnvelope::seal`], plus an opening failure of the current
-    /// envelope.
     pub fn rewrap(
         &self,
         current_collection_key: &Key,
@@ -682,8 +578,6 @@ mod tests {
         ];
         for variant in variants {
             let variant = variant.unwrap();
-            // Splice the other envelope's wrapped bytes into the base record and
-            // assert the substitution does not authenticate.
             let mut spliced = base.clone();
             spliced.wrapped_object_key = variant.wrapped_object_key;
             assert!(spliced.open(&Key::new([0x44; 32])).is_err());

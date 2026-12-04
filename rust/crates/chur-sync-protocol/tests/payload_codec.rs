@@ -1,5 +1,3 @@
-//! Cross-kind checks for the canonical encrypted operation payload.
-
 #![allow(clippy::expect_used, clippy::panic)]
 
 use chur_core::{ChurStatus, Id};

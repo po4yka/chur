@@ -26,7 +26,6 @@ public data class IosCameraStatus(val ready: Boolean = false, val recording: Boo
     val lenses: List<PublicCameraLens> = emptyList(), val selectedLens: String = "",
     val busy: Boolean = false, val message: String? = null)
 
-/** File references and public camera controls only. No private session crosses this bridge. */
 public object IosPublicCamera {
     public var previewView: (() -> UIView)? = null
     public var start: (() -> Unit)? = null

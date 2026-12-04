@@ -12,10 +12,6 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.launch
 
-/**
- * The store keeps notes across instances, which is the whole point of it: a
- * shell that forgets is the decoy `DISCREET_MODE.md` forbids.
- */
 class FileNoteStoreTest {
     private val directory: File = File.createTempFile("chur-notes", "").let { file ->
         file.delete()
@@ -106,11 +102,6 @@ class FileNoteStoreTest {
         assertEquals(setOf(original, next), FileNoteStore(notesPath).all().toSet())
     }
 
-    /**
-     * An unreadable file must not be replaced by the next write. Reporting the
-     * failure keeps whatever is in the file; answering "empty" would delete it
-     * on the next keystroke.
-     */
     @Test
     fun an_unreadable_file_is_reported_rather_than_replaced() = runTest {
         File(path).writeText("{ this is not the note file")
@@ -501,12 +492,10 @@ class FileNoteStoreTest {
         val attachments = File("$path.attachments")
         val liveBlob = File(attachments, store.all().single().attachments.single().storageId)
         assertTrue(liveBlob.isFile)
-        // What a kill leaves: a blob written before its commit, temporaries, and the state temporary.
         val orphan = File(attachments, "0123456789abcdef0123456789abcdef").apply { writeBytes(byteArrayOf(9)) }
         val blobTemporary = File(attachments, "fedcba9876543210fedcba9876543210.tmp").apply { writeBytes(byteArrayOf(8)) }
         val liveTemporary = File(attachments, "${liveBlob.name}.tmp").apply { writeBytes(byteArrayOf(7)) }
         val stateTemporary = File("$path.tmp").apply { writeText("{") }
-        // Names that this store never makes stay where they are.
         val foreign = File(attachments, "keep-me.tmp").apply { writeBytes(byteArrayOf(6)) }
         val neighbour = File(directory, "other.tmp").apply { writeText("other") }
 
@@ -534,7 +523,6 @@ class FileNoteStoreTest {
 
         FileNoteStore(path).all()
 
-        // A retained revision keeps its payload for restoration; only an unnamed blob goes.
         assertEquals(named, blob.exists())
     }
 
@@ -578,7 +566,6 @@ class FileNoteStoreTest {
         assertTrue(syncNoteDirectory(directory))
         assertFalse(syncNoteDirectory(directory) { throw IOException("sync failed") })
         assertFalse(syncNoteDirectory(File(directory, "missing")))
-        // The store's own writes keep their state and blobs whatever the sync reports.
         val store = FileNoteStore(path)
         val note = store.put(Note(id = "a", title = "with file", body = "", updatedMs = 1))
         val attachment = store.addAttachment(note.id, "example.bin", byteArrayOf(1, 2))

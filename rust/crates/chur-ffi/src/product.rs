@@ -1,15 +1,3 @@
-//! The Phase-1 product surface of `docs/interop/FFI_CONTRACT.md` §6.5.
-//!
-//! §6.2 is the boundary a host needs to open a vault and read from it. It is
-//! not the boundary a host needs to deliver Phase 1: with §6.2 alone no vault
-//! is ever created, so none is ever unlocked, and three of the four
-//! destinations of `DESIGN.md` §10 have nothing to show. These exports close
-//! that gap and raise the minor ABI version, which §6.2 prescribes for an
-//! addition.
-//!
-//! Every rule of [`crate::api`] applies here unchanged: the panic guard, the
-//! pointer validation, the length bounds, and the retention rule.
-
 use chur_catalog::model::{Album, Tag};
 use chur_catalog::vault::{self, Session};
 use chur_catalog::{deletion, store, trash};
@@ -26,28 +14,10 @@ use crate::records::{
 };
 use crate::registry::{self, Entry, Handle, Kind};
 
-/// The length of a device secret this surface hands back, §12.
 pub const SECRET_LEN: usize = 32;
 
-/// The largest recovery phrase, §6.5.
-///
-/// Twenty-four words of the BIP-39 English list, whose longest entry is eight
-/// characters, plus the separators. The bound is stated rather than derived at
-/// run time so a caller can size a buffer before it calls.
 pub const RECOVERY_PHRASE_MAX: usize = 24 * 9;
 
-// ---------------------------------------------------------------------------
-// Provisioning
-// ---------------------------------------------------------------------------
-
-/// Whether the runtime's storage root holds a vault, `PROVISIONING.md` §2.
-///
-/// First launch opens the public shell and creates nothing, so the shell needs
-/// to know whether to offer creation or unlock. The answer is on-device routing
-/// and is not a disclosure: an attacker with the sandbox already sees the
-/// registry, and `DISCREET_MODE.md` bars a count, a name, or a thumbnail rather
-/// than the fact that the directory exists.
-///
 /// # Safety
 ///
 /// `out_present` points to a writable `uint8_t`.
@@ -71,8 +41,6 @@ pub unsafe extern "C" fn chur_vault_present(runtime: Handle, out_present: *mut u
     })
 }
 
-/// Begins vault creation, `PROVISIONING.md` §3 steps 3 and 4.
-///
 /// # Safety
 ///
 /// `request` points to a valid `ChurCreateRequestV1` and `out_creation` to a
@@ -100,9 +68,6 @@ pub unsafe extern "C" fn chur_vault_create_begin(
             let guard = registry::lock(guarded);
             guard.root().clone()
         };
-        // A zero means the frozen v1 value, so a host that has run no
-        // calibration cannot accidentally ask for a weaker profile than
-        // PASSWORD_PROFILE.md §4 allows.
         let default = Argon2Params::v1_default();
         let params = Argon2Params::validated(
             if request.memory_kib == 0 {
@@ -130,18 +95,6 @@ pub unsafe extern "C" fn chur_vault_create_begin(
     })
 }
 
-/// Offers the recovery slot of `PROVISIONING.md` §4, step 5 of §3.
-///
-/// It writes the recovery phrase rather than the 32 canonical bytes. The phrase
-/// is a presentation encoding, `docs/security/RECOVERY.md` §2, and
-/// `docs/format/CANONICAL_ENCODING_V1.md` §13 reserves every encoding for Rust:
-/// a host that received the bytes would have to implement BIP-39 twice, once
-/// per platform, to show the user anything.
-///
-/// The bytes are UTF-8 and are not NUL-terminated. §12 permits them as a
-/// bounded buffer, and the host clears it as soon as the user has seen the
-/// phrase.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points to
@@ -160,9 +113,6 @@ pub unsafe extern "C" fn chur_vault_creation_add_recovery_slot(
     guard_status_for(creation, || {
         // SAFETY: the caller guarantees `bytes_written` is writable.
         let _ = unsafe { crate::api::write_out(bytes_written, 0usize) };
-        // The destination is validated before the slot is staged: a refusal
-        // here must leave the creation as it was, because a caller that
-        // cannot receive the phrase has no way to learn it afterwards.
         ensure!(
             capacity >= RECOVERY_PHRASE_MAX,
             ResourceLimitExceeded,
@@ -189,8 +139,6 @@ pub unsafe extern "C" fn chur_vault_creation_add_recovery_slot(
     })
 }
 
-/// Reaches `ACTIVE` and opens the session, step 6 of §3.
-///
 /// # Safety
 ///
 /// `out_session` points to a writable handle.
@@ -235,8 +183,6 @@ pub unsafe extern "C" fn chur_vault_creation_activate(
     })
 }
 
-/// Abandons a creation and closes its handle, §9 of the descriptor format.
-///
 /// # Safety
 ///
 /// The handle is a value this process issued, or zero.
@@ -257,15 +203,6 @@ pub unsafe extern "C" fn chur_vault_creation_abandon(creation: Handle) -> Status
     })
 }
 
-// ---------------------------------------------------------------------------
-// Key slots
-// ---------------------------------------------------------------------------
-
-/// Adds a recovery slot to an active vault, `RECOVERY.md` §8.
-///
-/// It writes the phrase, for the reason
-/// [`chur_vault_creation_add_recovery_slot`] gives.
-///
 /// # Safety
 ///
 /// As [`chur_vault_slots`].
@@ -283,9 +220,6 @@ pub unsafe extern "C" fn chur_vault_add_recovery_slot(
     guard_status_for(session, || {
         // SAFETY: the caller guarantees `bytes_written` is writable.
         let _ = unsafe { crate::api::write_out(bytes_written, 0usize) };
-        // The destination is validated before the slot is committed: a
-        // refusal here must leave the descriptor as it was, because a caller
-        // that cannot receive the phrase has no way to learn it afterwards.
         ensure!(
             capacity >= RECOVERY_PHRASE_MAX,
             ResourceLimitExceeded,
@@ -300,12 +234,6 @@ pub unsafe extern "C" fn chur_vault_add_recovery_slot(
     })
 }
 
-/// Stages a recovery slot until its phrase is confirmed, §6.23.
-///
-/// It writes the phrase as [`chur_vault_add_recovery_slot`] does, but holds
-/// the sealed slot in the session: `RECOVERY.md` §8 commits it only after the
-/// user confirmed the phrase, which [`chur_vault_recovery_commit`] is.
-///
 /// # Safety
 ///
 /// As [`chur_vault_slots`].
@@ -323,8 +251,6 @@ pub unsafe extern "C" fn chur_vault_recovery_begin(
     guard_status_for(session, || {
         // SAFETY: the caller guarantees `bytes_written` is writable.
         let _ = unsafe { crate::api::write_out(bytes_written, 0usize) };
-        // The destination is validated before the slot is staged: a caller
-        // that cannot receive the phrase could never confirm it.
         ensure!(
             capacity >= RECOVERY_PHRASE_MAX,
             ResourceLimitExceeded,
@@ -339,10 +265,6 @@ pub unsafe extern "C" fn chur_vault_recovery_begin(
     })
 }
 
-/// Commits the recovery slot [`chur_vault_recovery_begin`] staged, §6.23.
-///
-/// The same descriptor generation removes every earlier recovery slot, so the
-/// phrase it replaces stops opening the vault (`RECOVERY.md` §8).
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -355,8 +277,6 @@ pub extern "C" fn chur_vault_recovery_commit(session: Handle) -> Status {
     })
 }
 
-/// Adds the Apple Keychain slot of `KEY_SLOTS.md` §5, step 7 of provisioning.
-///
 /// # Safety
 ///
 /// `item_id` points to 16 bytes and `out_secret` to 32 writable bytes.
@@ -381,19 +301,6 @@ pub unsafe extern "C" fn chur_vault_add_device_slot(
     })
 }
 
-/// Begins the Android Keystore enrollment of `KEY_SLOTS.md` §4, §6.6.
-///
-/// The enrollment is two calls because the AEAD is the Keystore's. This one
-/// writes what the wrap needs, including the root secret; the caller performs
-/// the wrap and passes the result to [`chur_vault_keystore_commit`]. Nothing
-/// reaches the descriptor until that second call, so an enrollment the platform
-/// abandons leaves the vault exactly as it was.
-///
-/// The record is the canonical bytes of §6.6: a length-prefixed alias, a
-/// length-prefixed AAD, and 32 bytes of root secret. The caller must overwrite
-/// the buffer as soon as the wrap returns; ADR-0041 records why this family is
-/// the one that hands the root out at all.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points to
@@ -424,8 +331,6 @@ pub unsafe extern "C" fn chur_vault_keystore_begin(
     })
 }
 
-/// Stores what the Keystore wrap returned, completing the slot, §6.6.
-///
 /// # Safety
 ///
 /// `gcm_nonce` points to 12 readable bytes and `wrapped_root_secret` to 48.
@@ -456,16 +361,6 @@ pub unsafe extern "C" fn chur_vault_keystore_commit(
     })
 }
 
-/// What every enrolled Keystore slot needs for its unwrap, §6.6.
-///
-/// It runs on a locked runtime, because the material is what a caller needs
-/// before it can unlock. None of it is secret: every field is stored in the
-/// clear in the descriptor.
-///
-/// The record is a `u32` count followed by that many entries, each a
-/// length-prefixed alias, a length-prefixed AAD, the 12-byte nonce, and the
-/// 48-byte wrapped root.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points to
@@ -509,16 +404,12 @@ pub unsafe extern "C" fn chur_vault_keystore_material(
     })
 }
 
-/// Appends a big-endian `u32` length and the bytes it counts.
 fn push_bounded(destination: &mut Vec<u8>, source: &[u8]) {
-    // Every caller passes a value the parser bounds already limit to a `u32`.
     let length = u32::try_from(source.len()).unwrap_or(u32::MAX);
     destination.extend_from_slice(&length.to_be_bytes());
     destination.extend_from_slice(source);
 }
 
-/// Removes one slot, `KEY_SLOTS.md` §9.
-///
 /// # Safety
 ///
 /// `slot_id` points to 16 readable bytes.
@@ -537,8 +428,6 @@ pub unsafe extern "C" fn chur_vault_remove_slot(session: Handle, slot_id: *const
     })
 }
 
-/// Replaces the password slot, `KEY_SLOTS.md` §3 and §9.
-///
 /// # Safety
 ///
 /// `request` points to a valid `ChurUnlockRequestV1` whose `secret` covers
@@ -569,8 +458,6 @@ pub unsafe extern "C" fn chur_vault_change_password(
     })
 }
 
-/// Writes the slot list of §6.5.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` points to
@@ -606,9 +493,6 @@ pub unsafe extern "C" fn chur_vault_slots(
     })
 }
 
-/// Writes the public Keychain item ID or Keystore alias of one device slot.
-/// Only an unlocked session for the descriptor containing the slot can read it.
-///
 /// # Safety
 ///
 /// `slot_id` covers 16 bytes, `destination` covers `capacity` writable bytes,
@@ -639,12 +523,6 @@ pub unsafe extern "C" fn chur_vault_platform_slot_identifier(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Library
-// ---------------------------------------------------------------------------
-
-/// Sets or clears the favourite flag, `DESIGN.md` §11.
-///
 /// # Safety
 ///
 /// `object` points to a valid `ChurObjectRefV1`.
@@ -670,12 +548,6 @@ pub unsafe extern "C" fn chur_object_set_favorite(
     })
 }
 
-/// Deletes an object, `CATALOG_SCHEMA_V1.md` §14.1.
-///
-/// The whole transaction runs here, including the unlinks: steps 1 and 2 are
-/// the atomic boundary, and a host that had to drive steps 3 to 6 itself could
-/// stop between them and leave a container the catalog no longer names.
-///
 /// # Safety
 ///
 /// `object` points to a valid `ChurObjectRefV1`.
@@ -703,7 +575,6 @@ pub unsafe extern "C" fn chur_object_delete(
     })
 }
 
-/// Moves a packed selection to trash, or restores it, as one catalog transaction.
 /// # Safety
 /// `object_ids` points to `object_count * 16` readable bytes.
 #[unsafe(no_mangle)]
@@ -730,7 +601,6 @@ pub unsafe extern "C" fn chur_trash_set(
     })
 }
 
-/// Permanently deletes every object currently in trash.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -755,7 +625,6 @@ pub extern "C" fn chur_trash_empty(session: Handle) -> Status {
     })
 }
 
-/// Permanently erases damaged objects after the host confirms the cleanup action.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the C ABI requires an exported symbol")]
 pub extern "C" fn chur_corrupt_empty(session: Handle) -> Status {
@@ -776,7 +645,6 @@ pub extern "C" fn chur_corrupt_empty(session: Handle) -> Status {
     })
 }
 
-/// Restores all unexpired objects in trash as one catalog transaction.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -801,8 +669,6 @@ pub extern "C" fn chur_trash_restore_all(session: Handle) -> Status {
     })
 }
 
-/// Writes one object's metadata record, §6.5.
-///
 /// # Safety
 ///
 /// As [`chur_vault_slots`], with a valid `ChurObjectRefV1`.
@@ -849,8 +715,6 @@ pub unsafe extern "C" fn chur_object_metadata(
     })
 }
 
-/// Creates an album, `DESIGN.md` §12.
-///
 /// # Safety
 ///
 /// `name` covers `name_length` bytes, a non-null `requested_album_id` covers
@@ -905,8 +769,6 @@ pub unsafe extern "C" fn chur_album_create(
     })
 }
 
-/// Renames a logical album without changing its contents.
-///
 /// # Safety
 /// `album_id` points to 16 readable bytes and `name` covers `name_length` bytes.
 #[unsafe(no_mangle)]
@@ -931,8 +793,6 @@ pub unsafe extern "C" fn chur_album_rename(
     })
 }
 
-/// Deletes an album and its descendants while retaining their media.
-///
 /// # Safety
 /// `album_id` points to 16 readable bytes.
 #[unsafe(no_mangle)]
@@ -945,9 +805,6 @@ pub unsafe extern "C" fn chur_album_delete(session: Handle, album_id: *const u8)
     })
 }
 
-/// Moves an album under another album and before a sibling. All-zero parent
-/// means root; all-zero before means append.
-///
 /// # Safety
 /// Every identifier points to 16 readable bytes.
 #[unsafe(no_mangle)]
@@ -969,8 +826,6 @@ pub unsafe extern "C" fn chur_album_move(
     })
 }
 
-/// Places an existing member before another member, or appends it.
-///
 /// # Safety
 /// Every identifier points to 16 readable bytes.
 #[unsafe(no_mangle)]
@@ -992,8 +847,6 @@ pub unsafe extern "C" fn chur_album_move_member(
     })
 }
 
-/// Adds or removes one album membership.
-///
 /// # Safety
 ///
 /// `album_id` points to 16 readable bytes and `object` to a valid reference.
@@ -1023,11 +876,6 @@ pub unsafe extern "C" fn chur_album_set_membership(
     })
 }
 
-/// Places a selection in an existing or newly created album atomically.
-/// A zero target creates an album named by `name` under `parent_id`; otherwise
-/// `name_length` must be zero. A zero source means add, and a nonzero source
-/// with `move_members = 1` moves membership from that album.
-///
 /// # Safety
 /// Identifiers point to 16 readable bytes, `object_ids` to `object_count * 16`
 /// readable bytes, `name` to `name_length` bytes, and `out_album_id` to 16
@@ -1134,7 +982,6 @@ pub unsafe extern "C" fn chur_album_place_objects(
     })
 }
 
-/// Removes a packed selection from an album as one durable catalog edit.
 /// # Safety
 /// `album_id` covers 16 bytes and `object_ids` covers `object_count * 16` bytes.
 #[unsafe(no_mangle)]
@@ -1175,8 +1022,6 @@ pub unsafe extern "C" fn chur_album_remove_objects(
     })
 }
 
-/// Writes the album list of §6.5.
-///
 /// # Safety
 ///
 /// As [`chur_vault_slots`].
@@ -1220,8 +1065,6 @@ pub unsafe extern "C" fn chur_album_list(
     })
 }
 
-/// Creates a tag.
-///
 /// # Safety
 ///
 /// As [`chur_album_create`].
@@ -1254,8 +1097,6 @@ pub unsafe extern "C" fn chur_tag_create(
     })
 }
 
-/// Writes the private tag list.
-///
 /// # Safety
 ///
 /// `destination` points to `capacity` writable bytes and `bytes_written`
@@ -1299,8 +1140,6 @@ pub unsafe extern "C" fn chur_tag_list(
     })
 }
 
-/// Applies or removes one tag on one object.
-///
 /// # Safety
 ///
 /// As [`chur_album_set_membership`].
@@ -1327,7 +1166,6 @@ pub unsafe extern "C" fn chur_object_set_tag(
     })
 }
 
-/// Sets or clears favourite status for a packed selection in one transaction.
 /// # Safety
 /// `object_ids` points to `object_count * 16` readable bytes.
 #[unsafe(no_mangle)]
@@ -1349,8 +1187,6 @@ pub unsafe extern "C" fn chur_favorites_set(
     })
 }
 
-/// Applies or removes a tag on a packed selection, optionally creating it.
-/// Zero `tag_id` creates `name`; a nonzero id requires an empty name.
 /// # Safety
 /// Identifiers, name, selection, and output point to their declared lengths.
 #[unsafe(no_mangle)]
@@ -1399,7 +1235,6 @@ pub unsafe extern "C" fn chur_tag_apply_selection(
     })
 }
 
-/// Renames one tag and its search projections.
 /// # Safety
 /// `tag_id` points to 16 bytes and `name` to `name_length` bytes.
 #[unsafe(no_mangle)]
@@ -1420,7 +1255,6 @@ pub unsafe extern "C" fn chur_tag_rename(
     })
 }
 
-/// Deletes one tag and its memberships, retaining all media objects.
 /// # Safety
 /// `tag_id` points to 16 readable bytes.
 #[unsafe(no_mangle)]
@@ -1433,7 +1267,6 @@ pub unsafe extern "C" fn chur_tag_delete(session: Handle, tag_id: *const u8) -> 
     })
 }
 
-/// Reads the bounded packed object-id selection without trusting multiplication or pointers.
 #[expect(unsafe_code, reason = "the C ABI supplies a raw selection pointer")]
 unsafe fn selection_ids(pointer: *const u8, count: u32) -> Result<Vec<Id>> {
     ensure!(
@@ -1463,16 +1296,6 @@ unsafe fn selection_ids(pointer: *const u8, count: u32) -> Result<Vec<Id>> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Derived assets
-// ---------------------------------------------------------------------------
-
-/// Encrypts and records one derived asset, `MEDIA_PIPELINE.md` §6.
-///
-/// The bytes are the platform's decode-and-resize output, which §1 puts on the
-/// platform. They are copied once into a zeroizing buffer and the caller's
-/// pointer is not retained.
-///
 /// # Safety
 ///
 /// `object` points to a valid reference and `bytes` covers `length` bytes.
@@ -1509,8 +1332,6 @@ pub unsafe extern "C" fn chur_derived_put(
     })
 }
 
-/// Reads one derived asset into a caller buffer.
-///
 /// # Safety
 ///
 /// As [`chur_vault_slots`], with a valid `ChurObjectRefV1`.
@@ -1550,15 +1371,10 @@ pub unsafe extern "C" fn chur_derived_read(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
 fn wrong_type() -> Error {
     Error::new(ChurStatus::InvalidInput, "the handle is of another type")
 }
 
-/// Rejects a boolean argument that is neither 0 nor 1.
 #[expect(unsafe_code, reason = "the C ABI passes a borrowed identifier")]
 unsafe fn optional_album_id(pointer: *const u8) -> Result<Option<Id>> {
     let bytes = unsafe { crate::api::borrow_bytes(pointer, 16)? };
@@ -1643,8 +1459,6 @@ fn with_catalog_mut<T>(
     with_session_mut(entry, |session| body(session.catalog()?))
 }
 
-/// Copies a record into a caller buffer, refusing a buffer that is too small.
-///
 /// # Safety
 ///
 /// `bytes_written` points to a writable `size_t`.
@@ -1663,18 +1477,11 @@ fn write_record(record: &[u8], buffer: &mut [u8], bytes_written: *mut usize) -> 
     }
 }
 
-/// The deletion of §14.1, driven whole.
 pub(crate) fn run_deletion(session: &mut Session, object_id: &Id, now_ms: u64) -> Result<()> {
     deletion::begin(session.catalog()?, object_id)?;
     finish_pending_deletions(session, now_ms)
 }
 
-/// Rolls forward interrupted permanent deletions, then purges trash and notes that
-/// the trusted time has expired, and returns that time.
-///
-/// Expiry is judged against `chur_catalog::trusted_time`, not the device clock, so
-/// a forward clock jump cannot erase anything at once. `now_ms` is the device
-/// clock; it timestamps the erasure and feeds the trusted time.
 pub(crate) fn sweep_expired_trash(session: &mut Session, now_ms: u64) -> Result<u64> {
     let trusted = chur_catalog::trusted_time::now(session.catalog()?, now_ms)?;
     finish_pending_deletions(session, now_ms)?;
@@ -1683,11 +1490,6 @@ pub(crate) fn sweep_expired_trash(session: &mut Session, now_ms: u64) -> Result<
     for id in ids {
         run_deletion(session, &id, now_ms)?;
     }
-    // A note purge truncates the WAL after it commits, but only where no
-    // reader blocks the checkpoint, and a failed attempt does not fail the
-    // purge. This runs at every unlock, after the sweeps, so an earlier
-    // blocked attempt does not leave the old pages in the WAL for good. It is
-    // best effort for the same reason: the sweeps above are committed.
     if let Ok(catalog) = session.catalog() {
         let _ = catalog.checkpoint();
     }
@@ -1722,21 +1524,6 @@ pub(crate) fn finish_pending_deletions(session: &mut Session, now_ms: u64) -> Re
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// §6.7 The portable backup surface, ABI 1.3
-// ---------------------------------------------------------------------------
-
-/// Writes a full backup package to a descriptor, `BACKUP_FORMAT_V1.md` §7.
-///
-/// The descriptor must be writable and seekable, because §7 writes the public
-/// preamble before the records and the record count is known only after the
-/// inventory pass. A pipe is therefore not a destination: an application that
-/// must upload a package writes it to a file and uploads that.
-///
-/// The call returns immediately with an operation handle. §9 makes the work
-/// cancellable and §10 makes progress polled rather than pushed, exactly as an
-/// import or an export is.
-///
 /// # Safety
 ///
 /// `destination_fd` is open, writable, and seekable for the duration of the
@@ -1773,11 +1560,6 @@ pub unsafe extern "C" fn chur_backup_create(
                 let mut progress =
                     crate::operation::SharedProgress::new(shared, crate::operation::Stage::Running);
                 chur_media::backup::create(&mut guard, &mut destination, now, &mut progress)?;
-                // §7's "fsync destination". `create` writes through a `Write`
-                // sink, which has no durability operation, so the owner of the
-                // file performs the step — here, and in `chur-cli` for its own
-                // path. A package that is not durable is a package a power loss
-                // turns into a file that parses and is missing its tail.
                 destination
                     .sync_all()
                     .map_err(|_| {
@@ -1795,16 +1577,6 @@ pub unsafe extern "C" fn chur_backup_create(
     })
 }
 
-/// Restores a package into the runtime's storage root, §8.
-///
-/// It takes the runtime rather than a session, and deliberately: a restore
-/// installs an identity, so at the moment it runs there may be no session and
-/// no vault at all. §8 step 2 obtains the credential from the package's own
-/// portable descriptor. The credential may be a password or recovery phrase.
-///
-/// The operation belongs to the runtime, so closing the runtime tears it down
-/// and locking an unrelated session does not.
-///
 /// # Safety
 ///
 /// `source_fd` is open, readable, and seekable for the duration of the call,
@@ -1880,7 +1652,6 @@ mod tests {
         }
     }
 
-    /// A device clock that jumps a month ahead erases neither fresh trash nor a fresh trashed note.
     #[test]
     fn a_forward_clock_jump_erases_nothing_trashed_just_before_it() {
         let directory = Directory(std::env::temp_dir().join(format!(
@@ -1936,7 +1707,6 @@ mod tests {
         )
         .unwrap();
 
-        // The device clock now reads a month later, and the next sweep must not act on it.
         let after = sweep_expired_trash(&mut session, NOW + MONTH + 1).unwrap();
         assert_eq!(after, NOW);
         assert_eq!(

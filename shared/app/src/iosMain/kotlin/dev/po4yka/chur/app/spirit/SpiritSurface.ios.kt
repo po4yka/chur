@@ -19,23 +19,18 @@ import platform.UIKit.isAccessibilityElement
 import platform.UIKit.accessibilityElementsHidden
 import platform.UIKit.secondaryLabelColor
 
-/** Host-owned Metal renderer. Only public mascot state crosses this boundary. */
 public interface IosSpiritRenderer {
     public val view: UIView
     public fun update(clip: String, clipSerial: Int, motionSerial: Int, reducedMotion: Boolean, dragX: Float, dragY: Float, lookX: Float, lookY: Float)
     public fun dispose()
 }
 
-/** Install once on the main thread, before creating the Compose controller. */
 public object IosSpiritRendererHost {
     public var factory: (() -> IosSpiritRenderer?)? = null
 }
 
 @Composable
 internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) {
-    // Allocate only when UIKit actually creates a view, never in remember's
-    // calculation (an abandoned composition must not leak a Metal engine).
-    // Per-view ownership also makes delayed onRelease safe across recreation.
     val renderers = remember { mutableMapOf<UIView, IosSpiritRenderer>() }
     UIKitView(
         modifier = modifier,
@@ -52,8 +47,6 @@ internal actual fun SpiritSurface(state: SpiritRenderState, modifier: Modifier) 
             renderers[view]?.update(state.clip, state.clipSerial, state.motionSerial, state.reducedMotion, state.dragX, state.dragY, state.lookX, state.lookY)
         },
         onRelease = { view -> renderers.remove(view)?.dispose() },
-        // Place the transparent Metal view over the canvas; the default interop
-        // hole exposes the host window color instead of the scene background.
         properties = UIKitInteropProperties(interactionMode = null, isNativeAccessibilityEnabled = false,
             placedAsOverlay = true),
     )

@@ -26,7 +26,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual private dialogs, native viewing-copy playback and the preserved host export callback. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class VideoPlaybackToolsAndroidTest {
@@ -109,8 +108,6 @@ class VideoPlaybackToolsAndroidTest {
         catch (failure: ChurFailure) { assertEquals(ChurStatus.NOT_FOUND, failure.status) }
     }
     private fun player(session: VideoAcceptanceSession): ExoPlayer? = findVideoPlayer(session.activity.window.decorView)
-    // WindowInspector is limited to this instrumented process. This test
-    // owns its only activity and the private dialogs that activity creates.
     private fun nodes(session: VideoAcceptanceSession) = (listOf(session.activity.window.decorView) +
         WindowInspector.getGlobalWindowViews()).distinct().flatMap(::views).distinct()
         .filterIsInstance<ViewRootForTest>()

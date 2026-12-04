@@ -21,7 +21,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.hypot
 
-/** Render the packaged resources through Android, independently of source PNG previews. */
 @RunWith(AndroidJUnit4::class)
 class LauncherIconPresentationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -83,7 +82,6 @@ class LauncherIconPresentationTest {
                     addRoundRect(RectF(0f, 0f, edge, edge), floatArrayOf(r, r, r, r, 0f, 0f, r, r), Path.Direction.CW)
                 },
             )
-            // Sample palettes deliberately test both polarities; launcher tint selection is system-owned.
             val palettes = listOf(
                 Triple("color", Color.rgb(10, 10, 10), null),
                 Triple("purple-light", Color.rgb(233, 221, 255), Color.rgb(33, 26, 51)),
@@ -97,7 +95,6 @@ class LauncherIconPresentationTest {
                     layer.setTintList(tint?.let { ColorStateList.valueOf(it) })
                     val image = renderLayer(layer, size)
                     val region = Region().apply { setPath(mask, Region(0, 0, size, size)) }
-                    // Check the large render before clipping, so a cropped horn or tail fails.
                     if (size == 192) {
                         for (y in 0 until size) for (x in 0 until size) {
                             if (Color.alpha(image.getPixel(x, y)) > 8) {
@@ -147,7 +144,6 @@ class LauncherIconPresentationTest {
 
     private fun renderLayer(drawable: Drawable, size: Int): Bitmap {
         val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        // AdaptiveIconDrawable expands a 108dp layer around its 72dp viewport.
         val inset = size / 4
         drawable.setBounds(-inset, -inset, size + inset, size + inset)
         drawable.draw(Canvas(image))

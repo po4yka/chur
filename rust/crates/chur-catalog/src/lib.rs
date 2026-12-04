@@ -1,22 +1,3 @@
-//! Chur private catalog.
-//!
-//! The catalog stores queryable private metadata, object and collection
-//! relationships, key envelopes, journals, integrity state, and durable sync
-//! state inside a Rust-owned encrypted database. Room and DataStore never
-//! open or mirror it.
-//!
-//! Normative sources:
-//!
-//! - `docs/format/CATALOG_SCHEMA_V1.md` (logical entities, transactions)
-//! - `docs/format/CATALOG_SCHEMA_V2.md` (encrypted synchronization state)
-//! - `docs/format/CATALOG_SCHEMA_V3.md` (collection-sharing state)
-//! - `docs/format/CATALOG_SCHEMA_V4.md` (collection operation streams)
-//! - ADR-0004 (SQLCipher accessed directly from Rust)
-//!
-//! Two representations exist and no third: the physical SQLCipher schema of
-//! [`schema`], and the canonical serialization of
-//! `docs/format/CANONICAL_ENCODING_V1.md` when a portable backup exports it.
-
 pub mod catalog_export;
 pub mod content_index;
 pub mod db;

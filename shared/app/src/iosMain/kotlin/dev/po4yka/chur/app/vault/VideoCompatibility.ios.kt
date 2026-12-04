@@ -33,7 +33,6 @@ import kotlin.time.TimeSource
 @Composable
 actual fun rememberVideoCompatibilityEncoder(): VideoCompatibilityEncoder = remember { IosVideoCompatibilityEncoder() }
 
-/** Reads authenticated ranges and emits fragmented MP4 directly into bounded memory. */
 class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
     override suspend fun encode(source: PlaybackSource, cancelRequested: () -> Boolean, onProgress: (Double) -> Unit): CompatibleVideoBytes =
         withContext(Dispatchers.Default) {
@@ -53,8 +52,6 @@ class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
             }
             active()
             val loader = ChurResourceLoader(source)
-            // Reuse the player's private asset setup, including forbidden media
-            // references and its serial authenticated resource-loader queue.
             val item = privatePlayerItem(loader)
             val asset = item.asset
             var reader: AVAssetReader? = null
@@ -62,8 +59,6 @@ class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
             val segments = CompatibleVideoSegments()
             try {
                 active()
-                // Native demuxing can omit an unsupported declared audio track.
-                // Reject that input instead of silently producing a silent copy.
                 val declared = inspectPlaybackContainer(source, generation)
                 active()
                 if (iosAssetUnsupportedDiagnostic(asset, declared) != null) compatibilityFailure("unsupported native track")
@@ -136,8 +131,6 @@ class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
                         val sample = videoOutput.copyNextSampleBuffer()
                         if (sample == null) { videoInput.markAsFinished(); videoDone = true } else try {
                             val seconds = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
-                            // Keep source timestamps and gaps; only discard frames
-                            // that would exceed the compatible copy's 30 fps cap.
                             if (seconds - lastVideoSeconds >= 1.0 / 30.0 - 0.000_01) {
                                 if (!videoInput.appendSampleBuffer(sample)) compatibilityFailure("video encode")
                                 lastVideoSeconds = seconds
@@ -181,9 +174,6 @@ class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
                 try { active(); onProgress(1.0); active() } catch (failure: Throwable) { bytes.fill(0); throw failure }
                 CompatibleVideoBytes(bytes, width, height, (duration * 1_000).toLong())
             } finally {
-                // The delegate is weak. Its setter is illegal after writing
-                // starts, including after completion; the closed segment sink
-                // rejects late callbacks without changing writer properties.
                 segments.wipe()
                 if (reader?.status == AVAssetReaderStatusReading) reader?.cancelReading()
                 if (writer?.status == AVAssetWriterStatusWriting) writer?.cancelWriting()
@@ -193,7 +183,6 @@ class IosVideoCompatibilityEncoder : VideoCompatibilityEncoder {
         }
 }
 
-/** The built-in compositor converts HDR into 8-bit SDR; encoder tags alone cannot do that. */
 internal fun iosSdrVideoComposition(asset: AVAsset, video: AVAssetTrack, width: Int, height: Int, scale: Double): AVMutableVideoComposition =
     AVMutableVideoComposition().apply {
         setRenderSize(CGSizeMake(width.toDouble(), height.toDouble()))
@@ -210,7 +199,6 @@ internal fun iosSdrVideoComposition(asset: AVAsset, video: AVAssetTrack, width: 
         setInstructions(listOf(instruction))
     }
 
-/** Segment callbacks can run off-thread; closing forbids any late plaintext append. */
 private class CompatibleVideoSegments : NSObject(), AVAssetWriterDelegateProtocol {
     private val lock = NSLock()
     private val chunks = mutableListOf<ByteArray>()

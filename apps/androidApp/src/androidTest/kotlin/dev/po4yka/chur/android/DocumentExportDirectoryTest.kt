@@ -28,7 +28,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real DocumentsContract calls and file descriptors, in storage owned only by this test. */
 @RunWith(AndroidJUnit4::class)
 class DocumentExportDirectoryTest {
     @Test
@@ -271,7 +270,6 @@ class DocumentExportDirectoryTest {
         val root = DocumentExportDirectory.open(resolver, provider.tree)
         val destination = root.createFile("locked.bin", "application/octet-stream", 1)
         root.invalidate()
-        // This is the same duplication boundary used by the native export entry point.
         write(destination.descriptor, byteArrayOf(1))
         failure { destination.publish() }
         assertFalse(File(provider.root, "locked.bin").exists())

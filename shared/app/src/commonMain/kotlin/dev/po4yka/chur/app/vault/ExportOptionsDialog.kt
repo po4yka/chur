@@ -10,11 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.po4yka.chur.app.ExportTarget
 
-/** The only media classes Photos accepts from the vault catalog. */
 fun canSaveToPhotos(mediaKind: Int): Boolean =
     mediaKind == MEDIA_CLASS_IMAGE || mediaKind == MEDIA_CLASS_VIDEO
 
-/** The original leaves the vault only after the user chooses a destination. */
 @Composable
 fun ExportOptionsDialog(
     media: Boolean,

@@ -36,7 +36,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public fixtures check viewer failures and controls without a private vault. */
 @RunWith(AndroidJUnit4::class)
 class ViewerPhotoPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -67,7 +66,6 @@ class ViewerPhotoPresentationTest {
     @Test
     fun info_scrolls_to_the_last_tag_without_covering_viewer_actions_in_a_short_viewport_at_double_font_scale() =
         present(info = true) { f ->
-            // The viewer pager also exposes ScrollBy, but only Info has a vertical range.
             fun infoScroll() = f.nodes().singleOrNull {
                 SemanticsActions.ScrollBy in it.config && SemanticsProperties.VerticalScrollAxisRange in it.config
             }
@@ -160,7 +158,6 @@ class ViewerPhotoPresentationTest {
                     }
                 }
                 activity.setContentView(FrameLayout(activity).apply {
-                    // This is a short viewport in the actual window, not a simulated landscape display.
                     val height = if (info) minOf((320 * density).toInt(), activity.windowManager.currentWindowMetrics.bounds.height())
                         else FrameLayout.LayoutParams.MATCH_PARENT
                     addView(f.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))

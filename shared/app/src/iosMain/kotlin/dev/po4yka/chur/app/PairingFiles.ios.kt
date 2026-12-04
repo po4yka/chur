@@ -33,7 +33,6 @@ import platform.posix.write
 
 private const val APPROVAL_LIMIT = 16 * 1024 * 1024
 
-/** The host presents system file pickers for encrypted device approvals. */
 public object IosPairingFiles {
     public var presentOpen: ((answer: (String?) -> Unit) -> Unit)? = null
     public var presentSave: ((path: String, answer: (String?) -> Unit) -> Unit)? = null

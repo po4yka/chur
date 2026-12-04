@@ -83,16 +83,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 
-/**
- * The public Notes shell, `DESIGN.md` §19.
- *
- * It is a real application, because a shell nobody would use announces what it
- * hides. It reaches nothing private: this file imports `:shared:feature-notes`
- * and no vault type at all, which the module graph also enforces.
- *
- * The route to the vault is the visible settings entry `PROVISIONING.md` §2
- * requires and that v1 cannot remove. It is a plain row, not a secret.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreen(
@@ -299,15 +289,6 @@ fun NotesScreen(
     }
 }
 
-/**
- * The statement `DISCREET_MODE.md` requires on the first public-shell write.
- *
- * It is shown once and dismissed by acknowledgement rather than by time, so a
- * user who writes a note and closes the application has still been told. The
- * copy names the vault as the protected alternative and claims nothing for the
- * shell, which that section forbids: a disclosure presented as a feature is not
- * a disclosure.
- */
 @Composable
 private fun FirstWriteDisclosure(onAcknowledge: () -> Unit) {
     val colors = LocalChurColors.current
@@ -404,12 +385,6 @@ private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
     }
 }
 
-/**
- * The empty state.
- *
- * §21 of `DESIGN.md` keeps an empty state neutral, and §6.3 keeps it out of the
- * semantic colours: nothing has gone wrong.
- */
 @Composable
 private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
     val colors = LocalChurColors.current
@@ -427,9 +402,6 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
                 text = if (hasQuery) {
                     utilityText("Try a different word.", "Попробуйте другое слово.")
                 } else {
-                    // "Notes stay on this device" read as a privacy
-                    // assurance for content `DISCREET_MODE.md` requires be
-                    // disclosed as unprotected and platform-backed-up.
                     utilityText(Disclosure.EMPTY_STATE, "Запишите что-нибудь.")
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -440,38 +412,6 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
     }
 }
 
-/**
- * The note editor, §10.2's "folders/list/editor".
- *
- * It saves as the user writes rather than on the way out. `DISCREET_MODE.md`
- * requires a public shell that is "functional rather than a static decoy
- * screen" and "usable after process restart without opening a vault", and a
- * notes editor that drops what was typed is neither. A save on the arrow and on
- * system Back alone missed every other way out: the whole-app gate taking the
- * route on a background, an activity recreated for a font or locale change,
- * and a process the platform reclaimed each dropped what had been typed. The
- * draft is now written after a pause in typing and again when the editor
- * leaves composition, whatever took it away, and the text is saved state, so a
- * recreation brings the editor back as it was; [rememberOpenNote] says how the
- * two are restored together. [rememberNoteDraft] holds the text and makes the
- * writes.
- *
- * Which of those writes is a change is the controller's to decide against the
- * store, not this screen's against the note it opened with: text typed and then
- * typed back to what it was has still been saved once in between. The one
- * exception is a note that "Create note" made, [OpenNote.isNew], and that is
- * blank when the editor leaves. The controller cannot tell it from a stored
- * note the user emptied, which stays, so this screen removes it through
- * [onRemove]: "Create note", a word, and the word erased leave no empty
- * "Untitled" row. Only leaving removes it, never the autosave, and never a
- * note the store held when the editor opened, so opening a note the user
- * emptied earlier leaves it where it is.
- *
- * Trash asks first and persists the latest text before moving the saved note.
- * Permanent deletion is available separately from the public Trash list. The question is saved state, so a
- * rotation keeps it open. Confirming clears the draft, so the save on leaving
- * has nothing to write back into the note it has just removed.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) -> Unit, onBack: () -> Unit,
@@ -760,7 +700,6 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
 
 private enum class NoteEditorPanel { MORE, ATTACHMENTS }
 
-/** A close request is completed only by the store's acknowledgement of every edited field. */
 internal class PublicNoteExitGuard {
     var requested: Boolean by mutableStateOf(false)
         private set
@@ -789,22 +728,6 @@ internal class PublicNoteExitGuard {
 internal fun samePublicNoteContent(current: Note, saved: Note?): Boolean =
     saved != null && current.copy(updatedMs = saved.updatedMs) == saved
 
-/**
- * [NoteEditorScreen]'s text and the writes it makes, apart from its layout, so
- * a test can compose them without a window.
- *
- * The text is the note's title and body. It is null, and the editor closes
- * without a write, when there is no text to show: the draft was too long to
- * keep as saved state, [DRAFT_STATE_LIMIT]; saved state brought [open] back
- * without the draft, whose text [OpenNoteSaver] does not keep; or Delete has
- * removed the note. In each case the store has what was last written, and the
- * list opens the note again from there.
- *
- * The autosave writes the text [AUTOSAVE_DELAY_MS] after it last changed. When
- * this leaves composition it writes the text again, or, for a new note that is
- * blank, removes it. The removal waits for that moment: a pause while the
- * fields are empty is not the user leaving the note.
- */
 @Composable
 internal fun rememberNoteDraft(
     open: OpenNote,
@@ -814,8 +737,6 @@ internal fun rememberNoteDraft(
 ): MutableState<Pair<String, String>?> {
     val note = open.note
     val draft = rememberSaveable(note.id, saver = DraftSaver) {
-        // A restore that reaches this has lost the draft, and the restored
-        // note's blank text is a placeholder, not the note's.
         mutableStateOf<Pair<String, String>?>(if (open.restored) null else note.title to note.body)
     }
     val save by rememberUpdatedState(onSave)
@@ -829,7 +750,6 @@ internal fun rememberNoteDraft(
     }
     DisposableEffect(note.id) {
         onDispose {
-            // Read now, so what is on screen as the editor leaves is written.
             val (title, body) = draft.value ?: return@onDispose
             if (open.isNew && title.isBlank() && body.isBlank() && !attachmentsPresent()) {
                 remove(note.id)
@@ -841,35 +761,17 @@ internal fun rememberNoteDraft(
     return draft
 }
 
-/**
- * How long the editor waits after the last keystroke before it writes.
- *
- * Long enough that a word is one write rather than one per letter, because
- * `FileNoteStore` rewrites its whole file on every change; short enough that a
- * process the platform reclaims soon after the user stops typing has already
- * written.
- */
 private const val AUTOSAVE_DELAY_MS = 500L
 
-/**
- * The most text, title and body together, the editor keeps as saved state.
- *
- * ponytail: a longer draft is not saved state, because the Android saved-state
- * Bundle has a size ceiling that a note does not: past the binder's 1 MB
- * transaction limit, onStop throws TransactionTooLargeException, and Android's
- * guidance for saved state is under 50 KB, which 20,000 UTF-16 characters keep
- * to. Above it a recreation or a process restart closes the editor, and the
- * note opens again from the list, that is from the store, which has what the
- * autosave and the save on leaving last wrote. Keep drafts in the store by id
- * if long notes must reopen in the editor.
- */
+// shortcut: a longer draft is not saved state, because the Android saved-state
+// Bundle has a size ceiling that a note does not: past the binder's 1 MB
+// transaction limit, onStop throws TransactionTooLargeException, and Android's
+// guidance for saved state is under 50 KB, which 20,000 UTF-16 characters keep
+// to. Above it a recreation or a process restart closes the editor, and the
+// note opens again from the list, that is from the store. Keep drafts in the
+// store by id if long notes must reopen in the editor.
 internal const val DRAFT_STATE_LIMIT = 20_000
 
-/**
- * [NoteEditorScreen]'s text as saved state: the title and body, or, over
- * [DRAFT_STATE_LIMIT], only that the draft was too long, which restores as
- * null.
- */
 internal val DraftSaver: Saver<MutableState<Pair<String, String>?>, Any> = Saver(
     save = { draft ->
         draft.value?.takeIf { (title, body) -> title.length + body.length <= DRAFT_STATE_LIMIT }?.toList() ?: false
@@ -877,36 +779,8 @@ internal val DraftSaver: Saver<MutableState<Pair<String, String>?>, Any> = Saver
     restore = { saved -> mutableStateOf((saved as? List<*>)?.let { it[0] as String to it[1] as String }) },
 )
 
-/**
- * A note open in [NoteEditorScreen].
- *
- * [isNew] marks a note that "Create note" made, which the store did not hold
- * when the editor opened. It stays set for the editor's whole session, also
- * after the autosave has stored the note, because such a note is the only one
- * the editor removes when it leaves it blank.
- *
- * [restored] marks a note that saved state brought back, [rememberOpenNote].
- * [OpenNoteSaver] keeps no text, so its title and body are blank placeholders
- * that the editor never reads: it takes its own saved draft, or closes.
- */
 data class OpenNote(val note: Note, val isNew: Boolean, val restored: Boolean = false)
 
-/**
- * The note the editor has open, kept across an activity recreation and a
- * process restart.
- *
- * `ANDROID.md` §6.3 and `IOS.md` §6.3 allow the public-shell route and public
- * notes state to be restored, and this is both: one public note, nothing from
- * the vault. Only the note's identity and [OpenNote.isNew] are saved, not its
- * text: [NoteEditorScreen] saves the draft, which is the text worth restoring,
- * and a second copy would double what the Bundle carries for nothing. The
- * restored note carries no text; the editor restores its own draft in its
- * place, or closes when that is missing or was too long to keep.
- *
- * On iOS the composition's registry is in memory and the host does not persist
- * it, so there it lasts as long as the view controller and a relaunch opens the
- * list.
- */
 @Composable
 fun rememberOpenNote(): MutableState<OpenNote?> =
     rememberSaveable(stateSaver = OpenNoteSaver) { mutableStateOf(null) }

@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app.vault
 
-/** UI states remain distinct while AVPlayer waits for authenticated bytes or a decoder. */
 internal enum class IosPlaybackPhase { INITIAL, BUFFERING, PLAYING, PAUSED, ENDED }
 
 internal fun iosPlaybackPhase(
@@ -17,7 +16,6 @@ internal fun iosPlaybackPhase(
     else -> IosPlaybackPhase.PAUSED
 }
 
-/** An interaction holds the controls until it ends; the idle timeout starts after it. */
 internal fun iosPlaybackControlsHeld(
     pinned: Boolean,
     voiceOver: Boolean,
@@ -26,7 +24,6 @@ internal fun iosPlaybackControlsHeld(
     scrubbing: Boolean,
 ): Boolean = pinned || voiceOver || keyboard || focused || scrubbing
 
-/** Opening an untouched paused page preserves the viewer's hidden chrome. */
 internal fun iosPlaybackShouldReveal(
     started: Boolean,
     phase: IosPlaybackPhase,

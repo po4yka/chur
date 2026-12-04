@@ -14,10 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The viewer's still, `MEDIA_PIPELINE.md` §8: a photograph with no screen
- * preview shows its original, not the 320 px thumbnail scaled up.
- */
 class ViewerStillTest {
     private val photo = ObjectProjection(
         objectId = ByteArray(16), primaryStreamId = ByteArray(16), mediaKind = 1,
@@ -56,7 +52,6 @@ class ViewerStillTest {
     @Test
     fun a_photograph_inside_the_preview_edge_shows_its_original() {
         assertEquals(listOf(SCREEN_PREVIEW, ORIGINAL, GRID_PREVIEW, THUMBNAIL), stillSources(photo))
-        // 2048 px is the last edge with no screen preview of its own.
         assertEquals(ORIGINAL, stillSources(photo.copy(width = 2_048, height = 1_536))[1])
     }
 
@@ -82,9 +77,7 @@ class ViewerStillTest {
 
     @Test
     fun a_quarantined_photograph_never_reads_its_original() {
-        // CATALOG_SCHEMA_V1.md §5.1: a quarantined container is not presented or retried.
         assertEquals(listOf(SCREEN_PREVIEW, GRID_PREVIEW, THUMBNAIL), stillSources(photo.copy(integritySummary = 6)))
-        // A trashed row (state 6) is not ORDINARY, but the trash viewer still shows the original.
         assertEquals(ORIGINAL, stillSources(photo.copy(state = 6))[1])
     }
 
@@ -92,7 +85,6 @@ class ViewerStillTest {
     fun a_video_starts_from_its_poster_and_audio_uses_only_its_optional_artwork_derivatives() {
         assertEquals(listOf(VIDEO_POSTER, THUMBNAIL), stillSources(photo.copy(mediaKind = 2)))
         assertEquals(listOf(SCREEN_PREVIEW, GRID_PREVIEW, THUMBNAIL), stillSources(photo.copy(mediaKind = 3, width = 0, height = 0)))
-        // Even misleading image dimensions must not send an audio original to an image decoder.
         assertEquals(listOf(SCREEN_PREVIEW, GRID_PREVIEW, THUMBNAIL), stillSources(photo.copy(mediaKind = 3)))
     }
 }

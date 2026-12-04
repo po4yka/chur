@@ -12,8 +12,6 @@ class UserCopyTest {
 
     @Test
     fun every_status_reads_as_a_sentence_and_never_as_its_code() {
-        // `ERROR_MODEL.md` "Layer mapping": the user reads the feature layer's
-        // copy, never the stable code a message used to carry.
         for (status in ChurStatus.entries) {
             val copy = userCopy(status)
             assertTrue(copy.isNotBlank(), "$status has no copy")
@@ -30,8 +28,6 @@ class UserCopyTest {
 
     @Test
     fun every_credential_failure_reads_the_same() {
-        // "Authentication errors" and `DECOY_VAULT.md` §11: the copy must not
-        // say which slot or identity failed.
         val credential = listOf(
             ChurStatus.AUTHENTICATION_FAILED,
             ChurStatus.PLATFORM_KEY_UNAVAILABLE,
@@ -46,8 +42,6 @@ class UserCopyTest {
 
     @Test
     fun a_refused_recovery_phrase_says_whether_its_words_are_wrong() {
-        // `RECOVERY.md` §2.2: a wrong word or checksum is no oracle, and a
-        // phrase that opens no slot reads as every credential failure does.
         val words = recoveryCopy(ChurStatus.INVALID_INPUT)
         val opened = recoveryCopy(ChurStatus.AUTHENTICATION_FAILED)
         assertNotEquals(words, opened)

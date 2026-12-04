@@ -3,7 +3,6 @@ import Darwin
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The public camera owns only random JPEG pairs in this directory.
 struct PublicCameraFiles {
     let root: URL
     static let photoLimit = 16 * 1024 * 1024
@@ -26,7 +25,6 @@ struct PublicCameraFiles {
 
 enum PublicCameraAlbumError: Error, Equatable { case unavailable, invalidPhoto, full }
 
-/// An unencrypted local album. Legacy JPEGs and new captures share the same directory.
 struct PublicCameraAlbum {
     struct Entry { let id: String; let date: Date; let bytes: Int64 }
     let root: URL
@@ -49,14 +47,10 @@ struct PublicCameraAlbum {
         #endif
     }
 
-    // Foundation can change /private/var and /var aliases after creation.
-    // Use one POSIX path, including when the album does not exist yet.
     private static func canonicalRoot(_ requested: URL) -> URL {
         let requested = requested.standardizedFileURL
         let publicParent = requested.deletingLastPathComponent()
         var ancestor = publicParent.deletingLastPathComponent()
-        // Canonicalize the trusted Documents anchor, while keeping both
-        // public/camera unresolved so neither can redirect album access.
         var missing = [requested.lastPathComponent, publicParent.lastPathComponent]
         while true {
             if let resolved = realpath(ancestor.path, nil) {
@@ -247,7 +241,6 @@ private final class PublicCameraPreview: UIView {
     }
 }
 
-/// AVFoundation owns capture on one serial queue. UI callbacks carry no vault data.
 final class PublicCamera: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
     private let album = PublicCameraAlbum(root: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("public/camera", isDirectory: true))
     private let queue = DispatchQueue(label: "public-camera-capture")
@@ -300,7 +293,6 @@ final class PublicCamera: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureFile
         request(.video) { [weak self] permitted in
             guard let self, self.active else { return }
             if permitted { self.queue.async {
-                // Recover finished files after process death, and retain incomplete files for retry.
                 if let files = try? FileManager.default.contentsOfDirectory(at: self.album.root, includingPropertiesForKeys: nil) {
                     for file in files where file.lastPathComponent.hasPrefix(".pending-") {
                         do { try self.album.commitMedia(file) } catch { self.failedSave = file }

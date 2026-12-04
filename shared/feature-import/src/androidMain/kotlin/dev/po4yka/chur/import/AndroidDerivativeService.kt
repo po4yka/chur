@@ -26,22 +26,12 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
 
-/**
- * The Binder endpoint of a disposable decoder child.
- *
- * A child receives no vault handle, key, storage path, or descriptor for app
- * data. It reads source bytes through the parent's byte-range reader and
- * returns one bounded result in anonymous shared memory. The parent unbinds
- * the child after one operation, and the child then ends.
- */
 abstract class DerivativeChildService : Service() {
     internal abstract val operations: Set<Int>
 
     private val endpoint = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code == INTERFACE_TRANSACTION) return super.onTransact(code, data, reply, flags)
-            // Only the app's own UID can bind this unexported service. An isolated
-            // child has another UID, so this compares with the application UID.
             if (getCallingUid() != applicationInfo.uid) return false
             data.enforceInterface(DERIVATIVE_INTERFACE)
             if (code == DERIVATIVE_IDENTITY) {
@@ -51,17 +41,11 @@ abstract class DerivativeChildService : Service() {
             if (code !in operations) return false
             val sink = data.readStrongBinder() ?: return false
             val sent = try { serve(code, data, sink) } catch (_: Exception) { false } catch (_: OutOfMemoryError) { false }
-            // EOF of a result carries an unavailable derivative. The parent ends
-            // this process before it returns any result.
             if (!sent) runCatching { sendUnavailable(sink) }
             return true
         }
     }
 
-    /**
-     * The parent learns this process's UID and PID from Binder through [callback].
-     * It refuses to send a source to an isolated child that can open [name] in filesDir.
-     */
     private fun identity(name: String, callback: IBinder, reply: Parcel) {
         val call = Parcel.obtain()
         try {
@@ -120,12 +104,10 @@ abstract class DerivativeChildService : Service() {
         } finally { bytes.fill(0) }
     }
 
-    // One child serves one recognition, so the open document and engine end with it.
     private var document: PdfRenderer? = null
     private var engine: AndroidOfflineOcr? = null
     private var proxyThread: HandlerThread? = null
 
-    /** Rasterizes one image or PDF page for recognition, inside the bounds the parent checks again. */
     private fun render(source: RemoteSource, data: Parcel, sink: IBinder): Boolean {
         val contentType = data.readString() ?: return false
         val page = data.readInt()
@@ -163,13 +145,6 @@ abstract class DerivativeChildService : Service() {
         }
     }
 
-    /**
-     * `PdfRenderer` needs a seekable descriptor with a size. The isolated
-     * decoder copies the source into a `memfd` (API 30 and later). An app-UID
-     * child on API 29 has no `memfd`; it serves the Binder reader through a
-     * proxy descriptor of its own. Neither opens a file. The cap is
-     * [OCR_PDF_MAX_BYTES].
-     */
     private fun openPdf(source: RemoteSource): PdfRenderer? {
         val size = source.size ?: return null
         if (size !in 1..OCR_PDF_MAX_BYTES.toLong()) return null
@@ -212,7 +187,6 @@ abstract class DerivativeChildService : Service() {
         return try { PdfRenderer(descriptor) } catch (failure: Throwable) { descriptor.close(); throw failure }
     }
 
-    /** Sends ARGB_8888 pixels in shared memory and clears and recycles [bitmap]. */
     private fun sendPixels(bitmap: Bitmap, pages: Int, sink: IBinder): Boolean {
         try {
             if (bitmap.config != Bitmap.Config.ARGB_8888 || bitmap.width !in 1..OCR_RASTER_EDGE_MAX ||
@@ -231,7 +205,6 @@ abstract class DerivativeChildService : Service() {
         }
     }
 
-    /** Receives only decoded pixels. No source bytes, descriptor, or vault path reach this child. */
     private fun recognize(data: Parcel, sink: IBinder): Boolean {
         val region = data.readTypedObject(ParcelFileDescriptor.CREATOR) ?: return false
         val bitmap = try {
@@ -239,7 +212,6 @@ abstract class DerivativeChildService : Service() {
             val height = data.readInt()
             if (width !in 1..OCR_RASTER_EDGE_MAX || height !in 1..OCR_RASTER_EDGE_MAX ||
                 width.toLong() * height > OCR_RASTER_AREA_MAX) return false
-            // The decoder made this region. It is read, never mapped, so a short region fails here.
             val pixels = readRegion(region, width * height * 4, (OCR_RASTER_AREA_MAX * 4).toInt()) ?: return false
             try {
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) }
@@ -273,34 +245,14 @@ abstract class DerivativeChildService : Service() {
     }
 }
 
-/**
- * The isolated decoder. It runs as its own UID with no app storage, network
- * permission, or system media services. In-process image codecs, the JPEG XL
- * decoder, PDF rasterization, and embedded artwork decoding run here.
- */
 class AndroidDerivativeService : DerivativeChildService() {
     override val operations: Set<Int> = setOf(DERIVATIVE_DECODE, DERIVATIVE_RENDER, DERIVATIVE_DECODE_ARTWORK)
 }
 
-/**
- * Video frames, audio waveforms, embedded artwork extraction, and HEIF/AVIF
- * stills. Their platform decoders call the system media services, which an
- * isolated process cannot reach. The services parse and decode in their own
- * sandboxed system processes; this child receives frames, samples, and the
- * still-encoded artwork, which it returns for the isolated decoder. On API 29
- * it also rasterizes PDF pages for recognition, because an isolated process
- * there has no anonymous descriptor that `PdfRenderer` accepts.
- */
 class AndroidPlatformMediaService : DerivativeChildService() {
     override val operations: Set<Int> = setOf(DERIVATIVE_DECODE, DERIVATIVE_RENDER, DERIVATIVE_EXTRACT_ARTWORK)
 }
 
-/**
- * Tesseract needs its models at a file path, and an isolated process has no
- * readable or writable app directory. Recognition therefore runs in this
- * separate app-UID process. It receives only decoded pixels in shared memory,
- * and it never opens a network connection.
- */
 class AndroidOcrService : DerivativeChildService() {
     override val operations: Set<Int> = setOf(DERIVATIVE_OCR)
 }

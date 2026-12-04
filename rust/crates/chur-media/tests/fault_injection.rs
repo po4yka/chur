@@ -1,18 +1,3 @@
-//! The fault-injection matrix of `docs/assurance/RELEASE_GATES.md` Gate 2.
-//!
-//! Gate 2 requires "fault injection for initialization/import/slot/migration",
-//! and `../../ROADMAP.md` makes the same four a Phase 1 exit criterion. The
-//! difference between this file and the cases already in `pipeline.rs` is that
-//! this one enumerates: each flow declares its ordered interruption points, and
-//! the test walks every one of them rather than the one a case happened to
-//! pick. A point added to a flow is a variant, and the loop covers it.
-//!
-//! "The process died" is modelled the way the recovery path meets it: the
-//! in-flight value is dropped without its commit or its abandon, the session is
-//! dropped with it, and the vault is reopened from the directory. Nothing is
-//! stubbed and no code path is special-cased for the test, because the property
-//! under test is what the bytes on disk allow after the process is gone.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use chur_catalog::db::{CatalogDb, CatalogKey, CatalogLocation};
@@ -67,23 +52,14 @@ fn plaintext(length: usize) -> Vec<u8> {
     (0..length).map(|index| (index % 251) as u8).collect()
 }
 
-// ---------------------------------------------------------------------------
-// Initialization
-// ---------------------------------------------------------------------------
-
-/// The ordered points of `PROVISIONING.md` §3 and `VAULT_DESCRIPTOR_V1.md` §9.
-// The prefix is the point: each variant names the step the process died after.
 #[expect(
     clippy::enum_variant_names,
     reason = "each variant names a step it follows"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InitPoint {
-    /// The temporary descriptor and the catalog exist; nothing is installed.
     AfterCreate,
-    /// The recovery slot of step 5 is sealed into the temporary descriptor.
     AfterRecoverySlot,
-    /// Step 6 installed the descriptor.
     AfterActivate,
 }
 
@@ -124,7 +100,6 @@ fn initialization_leaves_nothing_openable_until_it_commits() {
             continue;
         }
 
-        // The process died before step 6.
         drop(creation);
 
         assert_eq!(
@@ -155,22 +130,14 @@ fn initialization_leaves_nothing_openable_until_it_commits() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Import
-// ---------------------------------------------------------------------------
-
-/// The ordered points of `OBJECT_CONTAINER_V1.md` §14.2.
 #[expect(
     clippy::enum_variant_names,
     reason = "each variant names a step it follows"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ImportPoint {
-    /// The manifest is durable, the index is reserved, the record is written.
     AfterBegin,
-    /// Chunks are written; no final commit exists.
     AfterChunks,
-    /// The object is committed and activated.
     AfterCommit,
 }
 
@@ -219,7 +186,6 @@ fn an_interrupted_import_is_recoverable_and_exposes_no_partial_object() {
             continue;
         }
 
-        // The process died mid-import: no commit, no abandon, no lock.
         drop(running);
         drop(session);
 
@@ -265,18 +231,6 @@ fn an_interrupted_import_is_recoverable_and_exposes_no_partial_object() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Key slots
-// ---------------------------------------------------------------------------
-
-/// The ordered points of `KEY_SLOTS.md` §9.
-///
-/// §9 requires every slot change to be one descriptor generation: an
-/// intermediate generation carrying neither the old slot nor the new one would
-/// be a vault nobody can open. There is no public call that stops between the
-/// two, which is the point; what this walks is every observable state around a
-/// change, and at each one exactly the credentials that should open the vault
-/// do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotPoint {
     BeforeAnyChange,
@@ -336,7 +290,6 @@ fn a_slot_change_never_leaves_a_vault_nobody_can_open() {
             }
         }
 
-        // The process died right after whatever the point did.
         drop(session);
 
         drop(vault::unlock_with_password(&root, password, NOW).expect("the password still opens"));
@@ -367,16 +320,9 @@ fn a_slot_change_never_leaves_a_vault_nobody_can_open() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Migration
-// ---------------------------------------------------------------------------
-
-/// The two failures a vault on disk can present to a build that cannot read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MigrationPoint {
-    /// The catalog records a format version this build does not read.
     CatalogFromTheFuture,
-    /// A registry entry this build cannot parse sits beside a good one.
     UnreadableRegistryEntry,
 }
 
@@ -432,9 +378,6 @@ fn a_vault_this_build_cannot_read_fails_closed() {
                 );
             }
             MigrationPoint::UnreadableRegistryEntry => {
-                // A file the parser refuses, in the registry, with the name a
-                // real entry would have. §11 skips it before any credential is
-                // used, so the vault beside it still opens.
                 let junk = root
                     .registry()
                     .join(format!("{}.vd", random::id().expect("id").to_hex()));

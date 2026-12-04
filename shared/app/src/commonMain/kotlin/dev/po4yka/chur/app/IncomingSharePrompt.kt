@@ -29,7 +29,6 @@ import dev.po4yka.chur.vault.VaultState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** The public notice is neutral; destination names appear only inside the vault. */
 @Composable
 fun IncomingSharePrompt(
     inbox: IncomingShareInbox,
@@ -37,11 +36,10 @@ fun IncomingSharePrompt(
     route: AppRoute,
     importer: MediaImporter,
 ) {
-    // Keep the operation's scope composed while the busy state hides its dialog.
     val scope = rememberCoroutineScope()
     val state by inbox.state.collectAsState()
     val pending = state ?: return
-    if (pending.busy) return // The existing operation card owns progress and cancellation.
+    if (pending.busy) return
     val vault by controller.vaultState.collectAsState()
     val unlocked = vault as? VaultState.Unlocked
     if (route == AppRoute.PublicShell || route == AppRoute.PublicSettings) {
@@ -57,7 +55,6 @@ fun IncomingSharePrompt(
         val operation by controller.activeOperation.collectAsState()
         var target by remember(pending.id, unlocked.generation) { mutableStateOf<String?>(null) }
         val selected = albums.firstOrNull { it.id == target }
-        // No private destination or scroll state enters the host's saved state.
         CompositionLocalProvider(
             LocalSaveableStateRegistry provides null,
             LocalPrivatePanic provides { controller.panic() },

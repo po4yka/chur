@@ -1,17 +1,3 @@
-//! Vault provisioning, unlock, and lock.
-//!
-//! `docs/security/PROVISIONING.md` §3 fixes the creation order,
-//! `docs/format/VAULT_DESCRIPTOR_V1.md` §9 the byte-level transaction inside
-//! it, `docs/security/KEY_SLOTS.md` §8 the unlock flow and its constant work,
-//! and `docs/security/PLAINTEXT_LIFECYCLE.md` §8 the lock sequence.
-//!
-//! The session lives here because ADR-0004 ties it to the catalog: the catalog
-//! key exists only in an unlocked session, and lock closes the database before
-//! zeroizing the key. Nothing above this module ever holds a root secret.
-//!
-//! Native sessions require Unix file-identity validation. Other targets return
-//! `IoFailure` before a credential slot can be opened.
-
 use chur_core::limits::{GCM_NONCE_LEN, WRAPPED_KEY_LEN};
 use chur_core::{ChurStatus, Error, Id, Result, bail, ensure};
 use chur_crypto::{
@@ -40,68 +26,25 @@ use crate::db::{CatalogDb, CatalogKey, CatalogLocation};
 use crate::paths::{DirectoryClaim, RegistryName, VaultRoot};
 use crate::schema;
 
-/// The salt length a v1 writer produces, `KEY_SLOT_BODIES_V1.md` §8.
 const SALT_LEN: usize = 16;
 
-/// The alias length a v1 enrollment generates.
-///
-/// `KEY_SLOTS.md` §4 requires an opaque alias that reveals no identity, and
-/// `chur-core::limits::slot` bounds it to 16 to 64 bytes. Thirty-two is inside
-/// that range with room on both sides and is the width every other opaque
-/// identifier in the descriptor uses.
 const KEYSTORE_ALIAS_LEN: usize = 32;
 
-/// The number of Argon2id derivations one password attempt runs, §8.
-///
-/// It is a constant and not a candidate count. A list shorter than two is
-/// padded with dummy candidates, so an attempt costs the same whether it
-/// succeeds, fails, or matches a sibling identity.
 const PASSWORD_DERIVATIONS: usize = 2;
 
-/// A vault being created, `docs/security/PROVISIONING.md` §3.
-///
-/// The type exists because the flow has a middle: the recovery slot is offered
-/// at step 5, after the password slot is verified at step 4 and before the
-/// descriptor reaches `ACTIVE` at step 6. A single `create` function would have
-/// to either skip the offer or take a callback, and both hide the ordering the
-/// specification fixes.
-///
-/// Dropping it without [`VaultCreation::activate`] leaves the temporary
-/// descriptor and the vault directory, which [`VaultCreation::abandon`] removes, and which
-/// [`VaultRoot::sweep_temporary`] and [`sweep_orphaned_directories`] remove at
-/// the next start. Nothing openable exists in the meantime, because §11
-/// enumerates only installed `.vd` entries.
 pub struct VaultCreation {
     root_dir: VaultRoot,
     root_secret: Key,
     descriptor: VaultDescriptor,
     entry_name: RegistryName,
     catalog: CatalogDb,
-    /// The claim on the vault directory, held for the life of the creation so
-    /// that the orphan sweep of another runtime on this root leaves it.
     claim: DirectoryClaim,
     registry_claim: DirectoryClaim,
 }
 
-/// The advisory lock `docs/interop/FFI_CONTRACT.md` §8.1 takes on a descriptor
-/// file.
-///
-/// One process opens a vault: an unlock takes an exclusive advisory lock on
-/// the descriptor file before any slot unwrap, and the session holds it for
-/// its life, so a split Android process or a second launch that cannot take
-/// the lock returns `CONFLICT` and attempts no slot unwrap. The lock lives on
-/// the open file description, so it releases when the session releases it.
-///
-/// Each replacement is locked before its atomic rename. The session then
-/// retains that already-held lock, so the installed inode is never unlocked
-/// while the session is open.
-///
-/// The file is never read: holding the open description is the lock, and
-/// dropping it releases.
 struct DescriptorLock(std::fs::File);
 
 impl DescriptorLock {
-    /// Takes the exclusive advisory lock on the descriptor file at `path`.
     fn acquire(path: &std::path::Path) -> Result<Self> {
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -146,8 +89,6 @@ impl DescriptorLock {
         }
     }
 
-    /// Candidate bytes are read before credential work. Bind them to the
-    /// locked file, so a completed password change cannot admit an old slot.
     fn acquire_snapshot(path: &std::path::Path, expected: &[u8]) -> Result<Self> {
         use std::io::Read as _;
         let lock = Self::acquire(path)?;
@@ -176,110 +117,51 @@ impl DescriptorLock {
     }
 }
 
-/// An unlocked vault session.
-///
-/// Every handle above this one captures the session generation, so lock makes
-/// them all fail in one step, `docs/interop/FFI_CONTRACT.md` §4.
 pub struct Session {
     root_dir: VaultRoot,
-    /// The vault root, present only while the session is unlocked.
-    ///
-    /// It is an `Option` and not a `Key` because step 6 of
-    /// `docs/security/PLAINTEXT_LIFECYCLE.md` §8 zeroizes the root at lock and
-    /// SEC-032 requires that erasure to be real rather than deferred. Taking
-    /// the `Option` drops the `Key`, and `chur_crypto::Secret` zeroizes on
-    /// drop. Overwriting a `Key` in place would instead leave a valid-looking
-    /// all-zero root that every method below would still seal a slot under;
-    /// `None` is the state none of them can read.
     root_secret: Option<Key>,
     descriptor: VaultDescriptor,
     entry_name: RegistryName,
     catalog: Option<CatalogDb>,
     pending_keystore: Option<PendingKeystore>,
-    /// A sealed recovery slot waiting for the user to confirm its phrase.
-    ///
-    /// `RECOVERY.md` §8 commits a new recovery slot only after the phrase is
-    /// confirmed, and `PROVISIONING.md` §4 runs the presentation "before the
-    /// slot commits". A lock takes the root the commit needs, and closing the
-    /// session drops the slot, so a phrase the user never confirmed opens
-    /// nothing.
     pending_recovery: Option<KeySlotDescriptor>,
-    /// The §8.1 advisory lock on the descriptor file, held for the life of the
-    /// session, including the session returned by creation.
     descriptor_lock: Option<DescriptorLock>,
 }
 
-/// A Keystore enrollment waiting for the platform's answer.
-///
-/// The slot identity is decided before the wrap rather than after, because the
-/// AAD of `KEY_SLOTS.md` §4 binds the slot id and the generation: a wrap
-/// performed under one identity and stored under another would never unwrap.
 struct PendingKeystore {
     slot_id: Id,
     generation: u64,
     alias: Vec<u8>,
 }
 
-/// What the platform needs to perform the wrap, `KEY_SLOTS.md` §4.
-///
-/// It carries the root secret because this is the one slot family whose AEAD
-/// runs outside Rust. [ADR-0041](../../../docs/adr/0041-the-android-keystore-slot-exchanges-root-bytes.md)
-/// records that exception, what it costs, and why the alternative costs more.
 pub struct KeystoreEnrollment {
-    /// The opaque alias bytes the platform turns into a Keystore alias.
     pub alias: Vec<u8>,
-    /// The additional authenticated data the wrap must use.
     pub aad: Vec<u8>,
-    /// The bytes to wrap.
     pub root_secret: Key,
 }
 
-/// What the platform needs to perform the unwrap.
 pub struct KeystoreUnlockMaterial {
-    /// The opaque alias bytes the slot was enrolled under.
     pub alias: Vec<u8>,
-    /// The additional authenticated data the unwrap must use.
     pub aad: Vec<u8>,
-    /// The 96-bit GCM nonce the wrap produced.
     pub gcm_nonce: [u8; GCM_NONCE_LEN],
-    /// The wrapped root secret the wrap produced.
     pub wrapped_root_secret: [u8; WRAPPED_KEY_LEN],
 }
 
-/// Creates a vault, running steps 3 and 4 of `PROVISIONING.md` §3.
-///
-/// Step 3 is the transaction of `VAULT_DESCRIPTOR_V1.md` §9, whose first step
-/// generates the `VaultRootSecret` from the OS CSPRNG. No password, device
-/// identifier, or other user input contributes to it; the password derives a
-/// KEK only, as SEC-001 requires.
-///
-/// Step 4 verifies the password slot by unwrapping the committed root with the
-/// entered password, before the descriptor reaches `ACTIVE`. The verification
-/// reads the encoded slot back rather than reusing the value in memory, so it
-/// proves the bytes that were written are the bytes that open.
 pub fn create(root_dir: &VaultRoot, password: &[u8], now_ms: u64) -> Result<VaultCreation> {
     create_with_params(root_dir, password, Argon2Params::v1_default(), now_ms)
 }
 
-/// Creates a vault under a calibrated Argon2id profile,
-/// `docs/security/PASSWORD_PROFILE.md` §6.
-///
-/// The profile is validated before any work, so a value below the frozen floor
-/// writes no slot.
 pub fn create_with_params(
     root_dir: &VaultRoot,
     password: &[u8],
     params: Argon2Params,
     now_ms: u64,
 ) -> Result<VaultCreation> {
-    // §6 of PASSWORD_PROFILE: a creation that cannot allocate the floor must
-    // not write a slot.
     password::check_memory_available(params)?;
     let canonical = password::canonical_bytes(password)?;
     check_new_password(&canonical)?;
 
     let registry_claim = claim_registry(root_dir)?;
-    // §11: the registry holds at most two entries.
     let existing = root_dir.registry_names()?;
     ensure!(
         existing.len() < crate::paths::REGISTRY_MAX,
@@ -287,13 +169,6 @@ pub fn create_with_params(
         "the registry already holds the two identities §11 admits"
     );
 
-    // `docs/security/DECOY_VAULT.md` §3 has the user confirm that the second
-    // identity's credential is distinct. This is the mechanical half of that,
-    // and it is a correctness rule rather than a policy: `KEY_SLOTS.md` §8
-    // returns the first candidate a password opens, so a second identity
-    // created under a password that already opens the first would be
-    // unreachable forever. One extra derivation at creation is the price, and
-    // creation is not the constant-cost path §8 protects.
     for name in &existing {
         let bytes = read_entry(root_dir, name)?;
         let Ok(descriptor) = VaultDescriptor::parse(&bytes) else {
@@ -307,14 +182,12 @@ pub fn create_with_params(
         }
     }
 
-    // §9 step 1: a random vault identity and root secret.
     let vault_id = random::id()?;
     let root_secret: Key = random::secret::<32>()?;
     let object_store_id = random::id()?;
     let catalog_path_id = random::id()?;
     let claim = root_dir.prepare(&object_store_id)?;
 
-    // §9 step 2: the encrypted catalog, created and keyed.
     let catalog_key = CatalogKey::derive(&root_secret, &vault_id)?;
     let catalog_path = root_dir.catalog(&object_store_id, &catalog_path_id);
     let mut catalog = CatalogDb::open(&CatalogLocation::File(&catalog_path), &catalog_key)?;
@@ -322,11 +195,8 @@ pub fn create_with_params(
     let catalog_generation = schema::generation(&catalog)?;
     let header_commitment = catalog_header_commitment(&catalog_path)?;
 
-    // §9 step 4: at least one key slot. ADR-0032 makes it a password slot.
     let slot = seal_password_slot(&vault_id, &canonical, params, &root_secret, 1)?;
 
-    // §9 step 5: descriptor generation 0 as INITIALIZING, written to a name
-    // §11 does not enumerate.
     let mut descriptor = VaultDescriptor {
         vault_id,
         descriptor_generation: 0,
@@ -344,8 +214,6 @@ pub fn create_with_params(
     let entry_name = RegistryName::random()?;
     write_temporary(root_dir, &entry_name, &descriptor, &root_secret)?;
 
-    // §9 step 7 and PROVISIONING step 4: verify the slot from the bytes that
-    // were written, not from the value still in memory.
     let written = std::fs::read(root_dir.registry_temporary(&entry_name))
         .map_err(|_| chur_core::err!(IoFailure, "the descriptor could not be read back"))?;
     let parsed = VaultDescriptor::authenticate(&written, Some(&root_secret))?;
@@ -369,17 +237,11 @@ pub fn create_with_params(
 }
 
 impl VaultCreation {
-    /// The vault identity, which the caller needs for nothing but diagnostics.
     #[must_use]
     pub fn vault_id(&self) -> Id {
         self.descriptor.vault_id
     }
 
-    /// Adds the recovery slot of `PROVISIONING.md` §4, step 5 of §3.
-    ///
-    /// It returns the recovery secret so the caller can render the presentation
-    /// of `RECOVERY.md` §2. The value is never stored and is never shown again
-    /// afterwards; a user who loses it rotates the slot under §8 there.
     pub fn add_recovery_slot(&mut self) -> Result<Key> {
         let secret: Key = random::secret::<32>()?;
         let slot = seal_recovery_slot(&self.descriptor.vault_id, &secret, &self.root_secret, 1)?;
@@ -387,12 +249,6 @@ impl VaultCreation {
         Ok(secret)
     }
 
-    /// Reaches `ACTIVE` and opens the session, step 6 of §3.
-    ///
-    /// The descriptor is written at generation 1 with state `ACTIVE` and
-    /// installed by an atomic rename, which is §9's last step. Until that rename
-    /// no `.vd` entry exists, so a crash at any earlier point leaves no openable
-    /// vault.
     pub fn activate(mut self) -> Result<Session> {
         self.descriptor.state = VaultState::Active;
         let bytes = self.descriptor.encode(&self.root_secret)?;
@@ -403,8 +259,6 @@ impl VaultCreation {
         std::fs::rename(&temporary, &installed)
             .map_err(|_| chur_core::err!(IoFailure, "the descriptor could not be installed"))?;
         sync_directory(&self.root_dir.registry())?;
-        // Released only after the install, so a sweep that takes the claim
-        // next reads a registry that names this directory.
         drop(self.claim);
         drop(self.registry_claim);
         Ok(Session {
@@ -419,11 +273,6 @@ impl VaultCreation {
         })
     }
 
-    /// Removes everything the interrupted creation wrote.
-    ///
-    /// §9 requires a crash before `ACTIVE` to be recoverable or removable
-    /// without exposing a partially trusted vault. Nothing here was ever
-    /// openable, so removal is the whole recovery.
     pub fn abandon(self) -> Result<()> {
         let store = self.descriptor.object_store.opaque_root_path_id;
         let temporary = self.root_dir.registry_temporary(&self.entry_name);
@@ -436,33 +285,6 @@ impl VaultCreation {
     }
 }
 
-/// Removes every vault directory that no installed descriptor names.
-///
-/// `docs/security/PROVISIONING.md` §9 requires a creation that was interrupted
-/// at any step of `VAULT_DESCRIPTOR_V1.md` §9 and then restarted to leave no
-/// orphaned directory. A process that stops before the atomic install (a
-/// crash, a power loss, or a kill while the recovery phrase waits at step 5 of
-/// `PROVISIONING.md` §3) leaves its directory with no `.vd` entry, and
-/// [`VaultRoot::sweep_temporary`] removes only the temporary descriptor. A
-/// restore that stops before its install leaves the same. No entry names such
-/// a directory, so nothing can open it and removal is the whole recovery. A
-/// directory that stays is also the extra storage that `DECOY_VAULT.md` §5
-/// lists as a signal.
-///
-/// The runtime runs this when it opens. `FFI_CONTRACT.md` §14 gives a process
-/// one runtime, but §8.1 expects a second process on the same root, so a
-/// creation or a restore can still be running elsewhere. Each one holds the
-/// [`DirectoryClaim`] on its directory until its descriptor is installed, and
-/// a directory whose claim cannot be taken is skipped. Once the claim is held
-/// the registry is read again, because an activation releases its claim only
-/// after its install. The directory is then renamed before it is removed, so a
-/// creation that has not yet claimed the directory it just made finds it gone
-/// rather than half removed. An entry that cannot be read or parsed can name
-/// any directory, so it stops the sweep before anything more is removed.
-///
-/// The sweep is best-effort. An I/O failure skips the directory it hit and the
-/// sweep goes on, and the runtime opens anyway: a directory that stays is
-/// inert, because nothing names it, and the next start tries it again.
 pub fn sweep_orphaned_directories(root_dir: &VaultRoot) {
     let Some(named) = named_directories(root_dir) else {
         return;
@@ -490,8 +312,6 @@ pub fn sweep_orphaned_directories(root_dir: &VaultRoot) {
     }
 }
 
-/// The directory of every installed descriptor, or `None` when an entry
-/// cannot be read or parsed and so could name any directory.
 fn named_directories(root_dir: &VaultRoot) -> Option<Vec<std::path::PathBuf>> {
     let names = root_dir.registry_names().ok()?;
     names
@@ -504,33 +324,15 @@ fn named_directories(root_dir: &VaultRoot) -> Option<Vec<std::path::PathBuf>> {
         .collect()
 }
 
-/// One password unlock attempt over the whole registry, `KEY_SLOTS.md` §8.
-///
-/// The attempt runs exactly `PASSWORD_DERIVATIONS` Argon2id derivations
-/// whatever the device holds. Argon2 output is salt-bound and every slot has
-/// its own random salt, so one derivation can never be tried against a second
-/// slot; a constant candidate count, not a reused derivation, is what removes
-/// the cost signal.
-///
-/// Every candidate, real or dummy, runs to completion before any result is
-/// used, so peak Argon2 memory is one profile allocation and the attempt costs
-/// the same whether it succeeds, fails, or matches a sibling identity.
 pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) -> Result<Session> {
     let canonical = password::canonical_bytes(password)?;
     let candidates = password_candidates(root_dir)?;
 
-    // §8: the memory the profile requires is checked once, before the first
-    // candidate; a device that cannot allocate it runs no candidate at all.
     let profile = candidates
         .first()
         .map_or_else(Argon2Params::v1_default, |candidate| candidate.params);
     password::check_memory_available(profile)?;
 
-    // §8.1 of the interop contract: the advisory lock on a descriptor file is
-    // taken before any slot unwrap, so a vault open in another process
-    // conflicts here rather than double-opening. A candidate whose lock is not
-    // taken attempts no unwrap; its derivation slot runs the dummy work
-    // instead, which keeps the attempt's cost constant.
     let mut locks: Vec<Option<DescriptorLock>> = Vec::with_capacity(candidates.len());
     let mut conflict = false;
     for candidate in &candidates {
@@ -557,9 +359,6 @@ pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) 
                 }
             }
             _ => {
-                // A dummy candidate runs the parameters of the first real
-                // candidate over a fresh random 16-byte salt and discards the
-                // output, §8.
                 let salt = random::array::<SALT_LEN>()?;
                 let _ = password::derive_kek(&canonical, &salt, profile);
             }
@@ -583,9 +382,6 @@ pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) 
         }
         None if conflict => bail!(Conflict, "the vault is open in another process"),
         None => {
-            // §8 step 5 still runs over a random substitute root, so an invalid
-            // credential and a credential valid for a sibling vault cost the
-            // same work and return the same error.
             let bytes = candidates
                 .first()
                 .map(|candidate| candidate.bytes.clone())
@@ -599,17 +395,11 @@ pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) 
     }
 }
 
-/// Unlocks with the recovery phrase of `RECOVERY.md`.
-///
-/// Recovery runs no Argon2id: `KEY_SLOTS.md` §6 says the mnemonic is a
-/// presentation encoding of 32 canonical random bytes, not a low-entropy
-/// password, so its KEK comes from HKDF alone.
 pub fn unlock_with_recovery(root_dir: &VaultRoot, phrase: &str, now_ms: u64) -> Result<Session> {
     let secret = recovery::decode(phrase)?;
     unlock_with_slot(root_dir, SlotType::Recovery, &secret, now_ms)
 }
 
-/// Unlocks with the `DeviceUnlockSecret` an Apple Keychain returned.
 pub fn unlock_with_apple_keychain(
     root_dir: &VaultRoot,
     device_unlock_secret: &Key,
@@ -623,17 +413,6 @@ pub fn unlock_with_apple_keychain(
     )
 }
 
-/// Unlocks with the root secret an Android Keystore unwrap returned.
-///
-/// There is no slot body to open here: the Keystore already performed the
-/// unwrap, so what arrives is the root itself. The descriptor authentication
-/// inside `finish_unlock` is the check that it is the right root, which is
-/// the same check every other family passes through, so a wrong or substituted
-/// value fails as `AUTHENTICATION_FAILED` and not as corruption.
-///
-/// A descriptor with no Keystore slot is skipped. Otherwise a root obtained
-/// some other way would open a vault that was never enrolled on this device,
-/// which is a claim `KEY_SLOTS.md` §4 does not make.
 pub fn unlock_with_android_keystore(
     root_dir: &VaultRoot,
     root_secret: &Key,
@@ -652,8 +431,6 @@ pub fn unlock_with_android_keystore(
         if !enrolled {
             continue;
         }
-        // §8.1: the advisory lock is taken before this entry's work runs, so a
-        // vault open in another process conflicts rather than double-opens.
         let lock = match DescriptorLock::acquire_snapshot(&root_dir.registry_entry(&name), &bytes) {
             Ok(lock) => lock,
             Err(error) if error.status() == ChurStatus::Conflict => {
@@ -676,15 +453,6 @@ pub fn unlock_with_android_keystore(
     )
 }
 
-/// What every enrolled Android Keystore slot needs for its unwrap.
-///
-/// A locked vault has to answer this, because the platform cannot ask the
-/// Keystore without the alias, the nonce, the wrapped bytes, and the AAD, and
-/// none of those is a secret: they are stored in the clear in the descriptor.
-///
-/// The result is a list because `DECOY_VAULT.md` admits two identities. Nothing
-/// in the list says which identity a member belongs to, and a caller is
-/// expected to try each in order.
 pub fn android_keystore_material(root_dir: &VaultRoot) -> Result<Vec<KeystoreUnlockMaterial>> {
     let mut material = Vec::new();
     for name in root_dir.registry_names()? {
@@ -697,9 +465,6 @@ pub fn android_keystore_material(root_dir: &VaultRoot) -> Result<Vec<KeystoreUnl
             .iter()
             .filter(|entry| entry.slot_type == SlotType::AndroidKeystore)
         {
-            // A malformed body is skipped rather than returned as an error,
-            // as an entry that fails the parser is: one bad slot must not
-            // stop device unlock for every other slot on the device.
             let Ok(body) = AndroidKeystoreSlotBody::decode(&entry.slot_body) else {
                 continue;
             };
@@ -728,12 +493,8 @@ fn unlock_with_slot(
     for name in root_dir.registry_names()? {
         let bytes = read_entry(root_dir, &name)?;
         let Ok(descriptor) = VaultDescriptor::parse(&bytes) else {
-            // §11: an entry that fails the parser limits is skipped before any
-            // credential is used, and its failure is attributed to no credential.
             continue;
         };
-        // §8.1: the advisory lock is taken before any slot unwrap, so a vault
-        // open in another process conflicts rather than double-opens.
         let lock = match DescriptorLock::acquire_snapshot(&root_dir.registry_entry(&name), &bytes) {
             Ok(lock) => lock,
             Err(error) if error.status() == ChurStatus::Conflict => {
@@ -773,10 +534,6 @@ fn unlock_with_slot(
     )
 }
 
-/// Steps 5 to 7 of `KEY_SLOTS.md` §8.
-///
-/// `descriptor_lock` is the §8.1 advisory lock the caller took on this entry
-/// before any slot unwrap; the session holds it for its life.
 fn finish_unlock(
     root_dir: &VaultRoot,
     entry_name: &RegistryName,
@@ -796,9 +553,6 @@ fn finish_unlock(
         &descriptor.object_store.opaque_root_path_id,
         &descriptor.catalog.opaque_catalog_path_id,
     );
-    // §5 of the descriptor specification: the descriptor commits to the catalog
-    // header, so a substituted catalog file fails here rather than at the first
-    // query that reads a row from it.
     let commitment = catalog_header_commitment(&path)?;
     ensure!(
         chur_crypto::secret::constant_time_eq(
@@ -977,20 +731,12 @@ fn finish_unlock(
         "the catalog format version disagrees with the descriptor"
     );
     let catalog_generation = schema::generation(&catalog)?;
-    // §5 of the descriptor specification: catalog_generation is checked at
-    // every unlock. The header commitment above cannot detect a rollback to an
-    // older copy of the same file, because the committed header never changes;
-    // the generation can. A catalog older than the generation the descriptor
-    // last recorded is a restored old copy and must not open.
     ensure!(
         catalog_generation >= descriptor.catalog.catalog_generation,
         VaultCorrupt,
         "the catalog is older than the generation the descriptor records"
     );
     if catalog_generation != descriptor.catalog.catalog_generation {
-        // The catalog ran ahead of the descriptor: the session that wrote
-        // those states died before its lock could record them. Record the
-        // generation the catalog actually holds before the session starts.
         let mut candidate = descriptor.clone();
         candidate.descriptor_generation = next_descriptor_generation(&descriptor)?;
         candidate.catalog.catalog_generation = catalog_generation;
@@ -1103,71 +849,44 @@ fn next_descriptor_generation(descriptor: &VaultDescriptor) -> Result<u64> {
 }
 
 impl Session {
-    /// The catalog, while the session is unlocked.
     pub fn catalog(&mut self) -> Result<&mut CatalogDb> {
         self.catalog
             .as_mut()
             .ok_or_else(|| chur_core::err!(VaultLocked, "the session is locked"))
     }
 
-    /// The catalog for reading only.
     pub fn catalog_ref(&self) -> Result<&CatalogDb> {
         self.catalog
             .as_ref()
             .ok_or_else(|| chur_core::err!(VaultLocked, "the session is locked"))
     }
 
-    /// The vault identity.
     #[must_use]
     pub fn vault_id(&self) -> Id {
         self.descriptor.vault_id
     }
 
-    /// The opaque object-store root identifier, which resolves every path.
     #[must_use]
     pub fn object_store_id(&self) -> Id {
         self.descriptor.object_store.opaque_root_path_id
     }
 
-    /// The storage root.
     #[must_use]
     pub fn root_dir(&self) -> &VaultRoot {
         &self.root_dir
     }
 
-    /// The root secret, for the derivations only this crate and `chur-media`
-    /// perform.
-    ///
-    /// `docs/interop/FFI_CONTRACT.md` §12 keeps object, collection, and root
-    /// keys away from application feature code; nothing above `chur-ffi` can
-    /// reach this, because `Session` is never handed out across the boundary.
-    /// This is the one place the root is read, so it is the one place the lock
-    /// is checked. Every root-backed method below goes through it rather than
-    /// through the field.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultLocked`] once [`Session::lock`] has run step
-    /// 6 of `docs/security/PLAINTEXT_LIFECYCLE.md` §8.
     pub fn root_secret(&self) -> Result<&Key> {
         self.root_secret
             .as_ref()
             .ok_or_else(|| chur_core::err!(VaultLocked, "the session is locked"))
     }
 
-    /// The descriptor, for the backup package that copies it.
-    ///
-    /// `docs/format/BACKUP_FORMAT_V1.md` §3 lists what a portable package may
-    /// carry, and the caller of this decides which slots survive that filter.
     #[must_use]
     pub const fn descriptor(&self) -> &VaultDescriptor {
         &self.descriptor
     }
 
-    /// The catalog file this session opened.
-    ///
-    /// A backup copies the file whole, so it needs the path the descriptor
-    /// resolves rather than the identifiers that resolve it.
     #[must_use]
     pub fn catalog_path(&self) -> std::path::PathBuf {
         self.root_dir.catalog(
@@ -1176,69 +895,26 @@ impl Session {
         )
     }
 
-    /// Encodes and authenticates a descriptor under this session's root.
-    ///
-    /// A portable descriptor differs from the live one — §3 excludes every
-    /// device-bound slot — so it is authenticated again rather than copied: the
-    /// §8 tag covers the body, and a body with slots removed is a different
-    /// body.
     pub fn seal_descriptor(&self, descriptor: &VaultDescriptor) -> Result<Vec<u8>> {
         descriptor.encode(self.root_secret()?)
     }
 
-    /// Makes every committed catalog page durable, `BACKUP_FORMAT_V1.md` §7.
-    ///
-    /// §7 opens a backup on a consistent catalog snapshot. SQLCipher may hold
-    /// committed pages in a write-ahead log, and a package that copied only the
-    /// database file would carry a catalog older than the containers beside it.
     pub fn checkpoint_catalog(&mut self) -> Result<()> {
         self.catalog()?.checkpoint()
     }
 
-    /// Adds a recovery slot to an active vault, `RECOVERY.md` §8.
-    ///
-    /// It commits before anyone has seen the phrase, so it is for callers with
-    /// no confirmation step, such as the command line. A host that presents
-    /// the phrase stages the slot with [`Session::begin_recovery_slot`]
-    /// instead. This never reads or replaces a slot staged there.
     pub fn add_recovery_slot(&mut self) -> Result<Key> {
         let (secret, slot) = self.seal_new_recovery_slot()?;
         self.commit_slots(|slots| slots.push(slot))?;
         Ok(secret)
     }
 
-    /// Stages a recovery slot until its phrase is confirmed, `RECOVERY.md` §8.
-    ///
-    /// The slot is sealed now and held in the session; nothing reaches the
-    /// descriptor until [`Session::finish_recovery_slot`]. The returned secret
-    /// is what the caller presents. A second begin replaces the staged slot,
-    /// so only the phrase shown last can be committed.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultLocked`] once the session is locked.
     pub fn begin_recovery_slot(&mut self) -> Result<Key> {
         let (secret, slot) = self.seal_new_recovery_slot()?;
         self.pending_recovery = Some(slot);
         Ok(secret)
     }
 
-    /// Commits the staged recovery slot as one descriptor generation,
-    /// `KEY_SLOTS.md` §9.
-    ///
-    /// The same generation retires every earlier recovery slot, which is the
-    /// rotation of `RECOVERY.md` §8: a user who confirms a new phrase has
-    /// replaced the old one, and a lost phrase stops opening the vault. It is
-    /// one generation for the reason [`Session::replace_password`] gives, so
-    /// no descriptor ever carries neither phrase. A host calls this only once
-    /// the user confirmed the new phrase, so the old slot goes only after
-    /// that success, as §8 orders.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultLocked`] once the session is locked, whether
-    /// or not a slot was staged, and [`ChurStatus::Conflict`] when no slot is
-    /// waiting, which is what a second commit or a commit without a begin is.
     pub fn finish_recovery_slot(&mut self) -> Result<()> {
         self.root_secret()?;
         let slot = self.pending_recovery.take().ok_or_else(|| {
@@ -1265,13 +941,6 @@ impl Session {
         Ok((secret, slot))
     }
 
-    /// Adds the Apple Keychain slot of `KEY_SLOTS.md` §5, step 7 of
-    /// `PROVISIONING.md` §3.
-    ///
-    /// The `DeviceUnlockSecret` is generated here and returned so the platform
-    /// can store it as a `ThisDeviceOnly` Keychain item. Rust wraps the root
-    /// under a KEK derived from it, so the Keychain never holds vault
-    /// ciphertext and the envelope stays test-vectorable at the Rust layer.
     pub fn add_apple_keychain_slot(&mut self, keychain_item_id: Id) -> Result<Key> {
         self.root_secret()?;
         self.refuse_device_slot_of_another_identity()?;
@@ -1297,22 +966,7 @@ impl Session {
         Ok(secret)
     }
 
-    /// Begins the Android Keystore slot of `KEY_SLOTS.md` §4.
-    ///
-    /// The enrollment is two calls because the AEAD is the platform's: Rust
-    /// decides the slot identity and the AAD, the Keystore performs the wrap,
-    /// and [`Session::finish_android_keystore_slot`] stores what it returned.
-    /// Nothing is written to the descriptor until that second call, so an
-    /// enrollment the platform abandons leaves the vault exactly as it was.
-    ///
-    /// The returned secret is the vault root. ADR-0041 records why this family
-    /// is the one that hands it out, and the caller must destroy its copy as
-    /// soon as the wrap returns.
     pub fn begin_android_keystore_slot(&mut self) -> Result<KeystoreEnrollment> {
-        // ADR-0041 makes this the one export that hands the root itself to the
-        // platform, so the lock is checked before anything is drawn or
-        // recorded: a locked session must neither release the root nor leave a
-        // half-opened enrollment behind.
         let root_secret = self.root_secret()?.duplicate();
         self.refuse_device_slot_of_another_identity()?;
         let slot_id = random::id()?;
@@ -1337,12 +991,6 @@ impl Session {
         })
     }
 
-    /// Stores what the Keystore wrap returned, completing the slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::Conflict`] when no enrollment is open, which
-    /// is what a second commit or a commit without a begin is.
     pub fn finish_android_keystore_slot(
         &mut self,
         gcm_nonce: [u8; GCM_NONCE_LEN],
@@ -1371,11 +1019,6 @@ impl Session {
         self.commit_slots(|slots| slots.push(slot))
     }
 
-    /// Removes one slot, `KEY_SLOTS.md` §9.
-    ///
-    /// At least one verified recovery path must remain through every update, so
-    /// removing the last portable slot is refused. That is what makes a device
-    /// slot never the only slot, `PROVISIONING.md` §5.
     pub fn remove_slot(&mut self, slot_id: &Id) -> Result<()> {
         let remaining: Vec<&KeySlotDescriptor> = self
             .descriptor
@@ -1400,14 +1043,7 @@ impl Session {
         self.commit_slots(|slots| slots.retain(|entry| entry.slot_id != slot_id))
     }
 
-    /// Replaces the password slot, `KEY_SLOTS.md` §3 and §9.
-    ///
-    /// The replacement is created and verified before the old slot goes, which
-    /// is why the whole change is one descriptor generation: an intermediate
-    /// generation carrying neither slot would be a vault nobody can open.
     pub fn replace_password(&mut self, password: &[u8], params: Argon2Params) -> Result<()> {
-        // Before the Argon2id work, not after: a locked session is refused
-        // without spending the derivation `PASSWORD_PROFILE.md` §4 sizes.
         let root = self.root_secret()?;
         password::check_memory_available(params)?;
         let canonical = password::canonical_bytes(password)?;
@@ -1433,22 +1069,7 @@ impl Session {
         })
     }
 
-    /// The lock sequence of `PLAINTEXT_LIFECYCLE.md` §8.
-    ///
-    /// Steps 1 to 4 and 7 belong to the caller: the session generation and the
-    /// decoded caches live above this crate. Steps 5, 6, and 8 are here, in
-    /// that order. The catalog closes before the root goes, because a
-    /// connection that outlived the key would still hold decrypted pages,
-    /// which is the order ADR-0004 fixes.
-    ///
-    /// Locking twice is not a failure: both `Option`s are already empty.
     pub fn lock(&mut self) -> Result<()> {
-        // Step 4: the descriptor records the catalog generation this session
-        // leaves behind, §5 of the descriptor specification. The next unlock
-        // compares the catalog against it, which is what detects a catalog
-        // file rolled back to an older copy. The root is still held here, and
-        // the outcome is held rather than propagated, because step 6 below has
-        // no precondition and must still run.
         let recorded = match self.catalog.as_ref().map(schema::generation).transpose() {
             Ok(Some(generation)) if generation > self.descriptor.catalog.catalog_generation => {
                 self.record_catalog_generation(generation).map(|_| ())
@@ -1456,27 +1077,12 @@ impl Session {
             Ok(_) => Ok(()),
             Err(error) => Err(error),
         };
-        // Step 5. The outcome is held rather than propagated, because closing
-        // a SQLCipher connection fails on a live system — a busy or unwritable
-        // database maps to a status — and step 6 below has no precondition and
-        // must still run when it does.
         let closed = match self.catalog.take() {
             Some(catalog) => catalog.close(),
             None => Ok(()),
         };
-        // Step 6, and it happens here rather than at drop. `chur_vault_lock`
-        // leaves the session in the FFI registry until a separate
-        // `chur_session_close`, so a root this call did not take would still be
-        // readable by every slot mutator above: `add_recovery_slot` would mint
-        // a portable credential for a locked vault, and
-        // `begin_android_keystore_slot` would hand the root out. Taking the
-        // `Option` drops the `Key`, and `chur_crypto::Secret` zeroizes on drop,
-        // which is SEC-032.
         drop(self.root_secret.take());
-        // The session is locked, so the §8.1 advisory lock on the descriptor
-        // file releases with it and another process may unlock the vault.
         drop(self.descriptor_lock.take());
-        // Step 8: every scratch entry, whatever its journal state.
         let scratch = self.root_dir.scratch(&self.object_store_id());
         let cleaned = (|| {
             if scratch.exists() {
@@ -1494,11 +1100,6 @@ impl Session {
         cleaned
     }
 
-    /// The key slots this vault carries, for the settings screen.
-    ///
-    /// It returns only the public triple `KEY_SLOTS.md` §2 calls common: the
-    /// identity, the family, and the generation. A slot body carries the
-    /// wrapped root and never leaves this crate.
     #[must_use]
     pub fn slots(&self) -> Vec<(Id, SlotType, u64)> {
         self.descriptor
@@ -1508,8 +1109,6 @@ impl Session {
             .collect()
     }
 
-    /// Returns the public platform name for one device slot in this session.
-    /// A shared name is refused so deleting it cannot disable another slot.
     pub fn platform_slot_identifier(&self, slot_id: &Id) -> Result<Vec<u8>> {
         self.root_secret()?;
         let target = self
@@ -1551,7 +1150,6 @@ impl Session {
         Ok(identifier)
     }
 
-    /// Whether the session still holds an open catalog.
     #[must_use]
     pub fn is_unlocked(&self) -> bool {
         self.catalog.is_some()
@@ -1567,21 +1165,6 @@ impl Session {
             .map_or(1, |current| current + 1)
     }
 
-    /// Refuses a device slot when another identity already holds one.
-    ///
-    /// `DECOY_VAULT.md` §10 admits one device-slot identity per install. A
-    /// device unlock names no identity: it opens the first registry entry whose
-    /// slot authenticates, so a device slot in each of two identities would let
-    /// the filename order decide which vault a fingerprint opens. The refusal
-    /// is [`ChurStatus::PlatformKeyUnavailable`], the status of any device
-    /// unlock that is not available, so the message a host shows is the same
-    /// as for a device without the factor.
-    ///
-    /// An identity that already holds a device slot may always add another,
-    /// which is what a policy change does. That also keeps the policy change
-    /// working on an install where both identities enrolled before this rule.
-    /// An entry that cannot be read or does not parse is skipped, as every
-    /// unlock skips it.
     fn refuse_device_slot_of_another_identity(&self) -> Result<()> {
         if self.descriptor.key_slots.iter().any(is_device_slot) {
             return Ok(());
@@ -1606,16 +1189,7 @@ impl Session {
         Ok(())
     }
 
-    /// Runs the slot transaction of `KEY_SLOTS.md` §9.
-    ///
-    /// Write the new descriptor to a temporary name, fsync it, read it back and
-    /// verify it, then install it by an atomic rename. A crash at any point
-    /// leaves the previous descriptor installed, which is the one the vault was
-    /// already openable with.
     fn commit_slots(&mut self, change: impl FnOnce(&mut Vec<KeySlotDescriptor>)) -> Result<()> {
-        // Every slot transaction is authenticated under the root, so this is
-        // the funnel all of them pass and the lock is checked once here rather
-        // than in each caller. §8 step 6 has already taken the key.
         self.root_secret()?;
         let mut candidate = self.descriptor.clone();
         change(&mut candidate.key_slots);
@@ -1623,14 +1197,6 @@ impl Session {
         self.commit_descriptor(candidate, sync_directory)
     }
 
-    /// Records a catalog generation in the descriptor.
-    ///
-    /// §5 of the descriptor specification: the descriptor carries the catalog
-    /// generation it was last written against, which is what the unlock-time
-    /// check compares against the catalog. A state transition writes a new
-    /// descriptor generation rather than mutating authenticated fields in
-    /// place, so the rewrite bumps the generation and is authenticated under
-    /// the root.
     fn record_catalog_generation(&mut self, generation: u64) -> Result<()> {
         self.root_secret()?;
         let mut candidate = self.descriptor.clone();
@@ -1639,19 +1205,6 @@ impl Session {
         self.commit_descriptor(candidate, sync_directory)
     }
 
-    /// Raises the container-version ceiling of the object store, ADR-0066.
-    ///
-    /// `VAULT_DESCRIPTOR_V1.md` §6 has the descriptor name the highest
-    /// container version its store holds, so a build that cannot read a v2
-    /// container refuses the vault as a whole rather than one object at a
-    /// time. A writer calls this before the first byte of a container of
-    /// `version`; a store whose ceiling already admits it is left alone, so
-    /// the rewrite happens once per vault.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::VaultLocked`] once the session is locked, and the
-    /// descriptor-installation errors otherwise.
     pub fn admit_container_version(&mut self, version: u16) -> Result<()> {
         if self.descriptor.object_store.container_version_ceiling >= version {
             return Ok(());
@@ -1663,8 +1216,6 @@ impl Session {
         self.commit_descriptor(candidate, sync_directory)
     }
 
-    /// Retains the replacement's lock and authenticated state before a
-    /// directory durability error can return control to an unlocked session.
     fn commit_descriptor(
         &mut self,
         candidate: VaultDescriptor,
@@ -1682,7 +1233,6 @@ impl Session {
     }
 }
 
-/// One password candidate, `KEY_SLOTS.md` §8.
 struct PasswordCandidate {
     entry_name: RegistryName,
     bytes: Vec<u8>,
@@ -1691,8 +1241,6 @@ struct PasswordCandidate {
     params: Argon2Params,
 }
 
-/// The candidate list of §8: the highest-generation password slot of each
-/// descriptor, in the registry enumeration order.
 fn password_candidates(root_dir: &VaultRoot) -> Result<Vec<PasswordCandidate>> {
     let mut candidates = Vec::new();
     for name in root_dir.registry_names()? {
@@ -1717,7 +1265,6 @@ fn password_candidates(root_dir: &VaultRoot) -> Result<Vec<PasswordCandidate>> {
     Ok(candidates)
 }
 
-/// Whether a slot belongs to a device family, `KEY_SLOTS.md` §4 and §5.
 fn is_device_slot(entry: &KeySlotDescriptor) -> bool {
     matches!(
         entry.slot_type,
@@ -1725,12 +1272,6 @@ fn is_device_slot(entry: &KeySlotDescriptor) -> bool {
     )
 }
 
-/// Refuses a new or changed password shorter than
-/// `docs/security/PASSWORD_PROFILE.md` §3 allows.
-///
-/// Only a slot that is being created is checked. An unlock never is, so a
-/// slot made before the rule existed still opens. The count is of Unicode
-/// scalar values, so a host cannot meet it with bytes alone.
 fn check_new_password(canonical: &[u8]) -> Result<()> {
     let characters = core::str::from_utf8(canonical)
         .map_err(|_| {
@@ -1760,9 +1301,6 @@ fn seal_password_slot(
     generation: u64,
 ) -> Result<KeySlotDescriptor> {
     let slot_id = random::id()?;
-    // The binding is built directly rather than from a placeholder descriptor:
-    // a descriptor with an empty body fails the 16-byte minimum of §13, and the
-    // binding is exactly the six fields that exist before the body does.
     let binding = SlotBinding::v1(*vault_id, slot_id, SlotType::Password, generation);
     let salt = random::array::<SALT_LEN>()?.to_vec();
     let body = PasswordSlotBody::seal(&binding, canonical, salt, params, Nonce::random()?, root)?;
@@ -1781,27 +1319,11 @@ fn seal_recovery_slot(
     KeySlotDescriptor::v1(slot_id, SlotType::Recovery, generation, body.encode())
 }
 
-/// Opens the password slot of a descriptor that is not in the registry.
-///
-/// A restore holds the package's descriptor before any vault exists, and
-/// `docs/format/BACKUP_FORMAT_V1.md` §8 step 2 has it obtain the factor from
-/// that descriptor rather than from a registry entry. The one Argon2id
-/// derivation this runs is not the constant-cost attempt of
-/// `docs/security/KEY_SLOTS.md` §8: it is not an unlock, there is no sibling
-/// identity to distinguish, and the file was supplied by the caller.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::VaultIncomplete`] when the descriptor carries no
-/// password slot, and [`ChurStatus::AuthenticationFailed`] when the password
-/// does not open it.
 pub fn open_password_slot_of(descriptor: &VaultDescriptor, password: &[u8]) -> Result<Key> {
     let canonical = password::canonical_bytes(password)?;
     open_password_slot(descriptor, &canonical)
 }
 
-/// Opens a recovery slot of a descriptor that is not yet in the registry.
-/// A malformed or wrong phrase has the same external result during restore.
 pub fn open_recovery_slot_of(descriptor: &VaultDescriptor, phrase: &[u8]) -> Result<Key> {
     let phrase = std::str::from_utf8(phrase).map_err(|_| {
         chur_core::err!(
@@ -1847,22 +1369,6 @@ fn claim_registry(root_dir: &VaultRoot) -> Result<DirectoryClaim> {
     DirectoryClaim::take(&registry)
 }
 
-/// Installs a descriptor body into the registry by atomic rename.
-///
-/// It is the last step of `VAULT_DESCRIPTOR_V1.md` §9 and of
-/// `BACKUP_FORMAT_V1.md` §8, and it is what makes a restored vault openable:
-/// until this rename no `.vd` entry names it, so an interrupted restore leaves
-/// no vault rather than a partial one.
-///
-/// The bytes are not re-encoded. They carry the §8 authentication tag the
-/// source device computed, and re-encoding here would authenticate whatever
-/// this build parsed rather than what the package carried.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::IoFailure`] on a filesystem error and
-/// [`ChurStatus::Conflict`] if the registry is busy or the restore cannot
-/// install a distinct identity.
 pub fn install_descriptor(
     root_dir: &VaultRoot,
     entry_name: &RegistryName,
@@ -1881,18 +1387,6 @@ pub fn install_descriptor(
     sync_directory(&root_dir.registry())
 }
 
-/// Refuses a restore that the registry cannot hold as a distinct identity.
-///
-/// Besides the two-entry bound of `VAULT_DESCRIPTOR_V1.md` §11, an installed
-/// identity with the same `vault_id`, or one the credential already opens, is a
-/// conflict. `KEY_SLOTS.md` §8 returns the first candidate a password opens, in
-/// filename order, so such a pair would make unlock pick one of the two copies
-/// at random and leave the other unreachable, the rule
-/// [`create_with_params`] applies to a new identity.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::Conflict`] on any of the three conditions.
 pub fn ensure_restorable(root_dir: &VaultRoot, vault_id: &Id, credential: &[u8]) -> Result<()> {
     let existing = root_dir.registry_names()?;
     ensure!(
@@ -1915,13 +1409,6 @@ pub fn ensure_restorable(root_dir: &VaultRoot, vault_id: &Id, credential: &[u8])
     Ok(())
 }
 
-/// Validates and, when needed, migrates a restored catalog before its
-/// descriptor is installed into the registry.
-///
-/// The restore namespace is not openable yet, so it does not need an
-/// intermediate installed `MIGRATING` descriptor. The caller must update the
-/// unpublished descriptor to catalog v19 before making it active when this
-/// function returns `true`.
 pub fn prepare_restored_catalog(
     catalog: &mut CatalogDb,
     descriptor: &VaultDescriptor,
@@ -2236,7 +1723,6 @@ fn install_authenticated_descriptor(
     sync_directory(&root_dir.registry())
 }
 
-/// Writes a file and fsyncs it, which §9 requires before the verification step.
 fn write_durably(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write as _;
     if let Some(parent) = path.parent() {
@@ -2252,34 +1738,10 @@ fn write_durably(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Makes a rename durable.
-///
-/// A rename is atomic but not durable: on a crash the directory entry can be
-/// absent even though the file it names is intact, which for §9 would mean a
-/// vault that vanished rather than one that was never installed.
 fn sync_directory(path: &std::path::Path) -> Result<()> {
     crate::paths::sync_directory(path)
 }
 
-/// The commitment the catalog descriptor carries, `VAULT_DESCRIPTOR_V1.md` §5.
-///
-/// SQLCipher writes a random 16-byte salt at the start of the database and
-/// never rewrites it, so those bytes are a stable non-secret identity for this
-/// catalog file. Committing to them binds the descriptor to one file: a catalog
-/// substituted from another vault, or an older copy restored underneath this
-/// one, fails at unlock rather than at the first query that reads a row.
-/// The §5 commitment over a catalog file's header.
-///
-/// `docs/format/VAULT_DESCRIPTOR_V1.md` §5 has the descriptor commit to the
-/// catalog it names, so a substituted catalog file fails before the first query
-/// reads a row from it. A restore checks the same value before it installs a
-/// descriptor, which turns "installs and fails at the next unlock" into "does
-/// not install".
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::IoFailure`] when the file cannot be opened and
-/// [`ChurStatus::CatalogCorrupt`] when it is shorter than a header.
 pub fn catalog_header_commitment(path: &std::path::Path) -> Result<commit::Commitment> {
     use std::io::Read as _;
     let mut file = std::fs::File::open(path)
@@ -2300,7 +1762,6 @@ mod tests {
     use super::*;
     use crate::query::{ObjectQuery, page};
 
-    /// A private directory for one test.
     fn scratch() -> VaultRoot {
         let mut path = std::env::temp_dir();
         path.push(format!("chur-vault-{}", random::id().expect("id").to_hex()));
@@ -2590,9 +2051,6 @@ mod tests {
             .expect("catalog")
             .transaction(schema::bump_generation)
             .expect("bump");
-        // The session dies without lock(): the descriptor still records the
-        // creation generation, so the unlock tolerates the catalog running
-        // ahead and records what it actually holds.
         drop(session);
         let mut session =
             unlock_with_password(&root_dir, PASSWORD, 1_700_000_001_000).expect("unlock");
@@ -2609,10 +2067,6 @@ mod tests {
             &session.descriptor.object_store.opaque_root_path_id,
             &session.descriptor.catalog.opaque_catalog_path_id,
         );
-        // Checkpoint the creation state into the file, then keep it: a valid
-        // older copy of the same catalog, whose header commitment matches
-        // every later generation. That is why §5 needs catalog_generation and
-        // cannot rely on the header.
         session.lock().expect("lock");
         let rolled_back = std::fs::read(&catalog_path).expect("read the catalog");
 
@@ -2634,10 +2088,6 @@ mod tests {
 
     #[test]
     fn an_unlock_conflicts_while_another_process_holds_the_descriptor() {
-        // §8.1: the advisory lock on the descriptor file is taken before any
-        // slot unwrap. A holder the unlock cannot displace - another open file
-        // description, which is what a second process is - makes every unlock
-        // path conflict instead of double-opening the vault.
         let root_dir = scratch();
         let session = make(&root_dir);
         let entry_name = session.entry_name.clone();
@@ -2652,7 +2102,6 @@ mod tests {
         let status = rejection(unlock_with_password(&root_dir, PASSWORD, 1_700_000_001_000));
         assert_eq!(status, ChurStatus::Conflict);
 
-        // The lock releases with its holder, and the vault unlocks again.
         drop(held);
         assert!(unlock_with_password(&root_dir, PASSWORD, 1_700_000_002_000).is_ok());
     }
@@ -2928,7 +2377,6 @@ mod tests {
         let sibling_id = sibling.vault_id();
         drop(sibling);
 
-        // Each password opens exactly its own identity and neither leaks which.
         let first = unlock_with_password(&root_dir, PASSWORD, 1).expect("unlock");
         let second = unlock_with_password(&root_dir, b"the other identity", 1).expect("unlock");
         assert_ne!(first.vault_id(), second.vault_id());
@@ -2961,7 +2409,6 @@ mod tests {
     fn creation_interrupted_before_activation_leaves_no_openable_vault() {
         let root_dir = scratch();
         let creation = create(&root_dir, PASSWORD, 1).expect("create");
-        // The temporary descriptor exists and is not a candidate.
         assert!(root_dir.registry_names().expect("names").is_empty());
         assert_eq!(
             rejection(unlock_with_password(&root_dir, PASSWORD, 1)),
@@ -3020,8 +2467,6 @@ mod tests {
         );
     }
 
-    /// `RECOVERY.md` §8: a confirmed new phrase replaces the old one, in the
-    /// one descriptor generation that commits it.
     #[test]
     fn a_confirmed_recovery_slot_retires_the_old_phrase() {
         let root_dir = scratch();
@@ -3082,14 +2527,6 @@ mod tests {
         );
     }
 
-    /// A stand-in for the Keystore cipher.
-    ///
-    /// Rust never performs this AEAD and never verifies it, so the algorithm is
-    /// not what these tests are about: what they check is that the alias, the
-    /// nonce, the wrapped bytes, and the AAD travel out and back unchanged, and
-    /// that a wrap performed under one AAD does not open under another. A
-    /// keyed hash over the AAD gives that property without adding an AES-GCM
-    /// dependency the library itself does not use.
     fn keystore_wrap(aad: &[u8], root: &[u8; 32]) -> ([u8; GCM_NONCE_LEN], [u8; WRAPPED_KEY_LEN]) {
         let nonce = random::array::<GCM_NONCE_LEN>().expect("nonce");
         let mask = commit::commit(b"chur/test/keystore-stand-in", &[&nonce, aad]);
@@ -3185,8 +2622,6 @@ mod tests {
         let material = android_keystore_material(&root_dir).expect("material");
         assert_eq!(material[0].aad, enrollment.aad);
         assert_eq!(material[0].alias, enrollment.alias);
-        // The AAD binds the slot generation, so a value from a different slot
-        // identity cannot open the wrap even with the right nonce.
         let mut forged = KeystoreUnlockMaterial {
             alias: material[0].alias.clone(),
             aad: material[0].aad.clone(),
@@ -3218,8 +2653,6 @@ mod tests {
         first
             .finish_android_keystore_slot(nonce, wrapped)
             .expect("finish");
-        // The identity that holds the slot can still replace it, which is what
-        // a policy change does.
         let enrollment = first.begin_android_keystore_slot().expect("replace");
         let (nonce, wrapped) = keystore_wrap(&enrollment.aad, enrollment.root_secret.expose());
         first
@@ -3244,7 +2677,6 @@ mod tests {
         assert_eq!(second.slots().len(), before);
         drop(second);
 
-        // Every device slot in the registry belongs to the first identity.
         let material = android_keystore_material(&root_dir).expect("material");
         assert_eq!(material.len(), 2);
     }
@@ -3259,8 +2691,6 @@ mod tests {
             .finish_android_keystore_slot(nonce, wrapped)
             .expect("finish");
 
-        // An install from before the rule: the second identity committed its
-        // own device slot while the first already held one.
         let mut second = create(&root_dir, b"the other identity", 1)
             .expect("create")
             .activate()
@@ -3290,8 +2720,6 @@ mod tests {
             .commit_slots(|slots| slots.push(legacy))
             .expect("commit the legacy slot");
 
-        // Each identity may still replace its own slot, which a policy change
-        // needs; neither is blocked by the other.
         second
             .begin_android_keystore_slot()
             .expect("the second identity replaces its slot");
@@ -3317,7 +2745,6 @@ mod tests {
             .into_iter()
             .find(|name| *name != second.entry_name)
             .expect("the first entry");
-        // A directory where the entry file was cannot be read as a file.
         let path = root_dir.registry_entry(&other);
         std::fs::remove_file(&path).expect("remove");
         std::fs::create_dir(&path).expect("directory");
@@ -3331,7 +2758,6 @@ mod tests {
             rejection(create(&root_dir, b"1234a", 1)),
             ChurStatus::InvalidInput
         );
-        // Eleven scalar values in more than twelve bytes is still too short.
         assert_eq!(
             rejection(create(
                 &root_dir,
@@ -3352,8 +2778,6 @@ mod tests {
             .replace_password(b"a longer passphrase", Argon2Params::v1_default())
             .expect("change");
         drop(session);
-        // An unlock is never held to the rule: a short attempt is only a wrong
-        // credential, so a slot made before the rule still opens.
         assert_eq!(
             rejection(unlock_with_password(&root_dir, b"short", 1)),
             ChurStatus::AuthenticationFailed
@@ -3477,7 +2901,6 @@ mod tests {
         let mut session = make(&root_dir);
         assert_eq!(session.descriptor.object_store.container_version_ceiling, 2);
 
-        // A vault created before ADR-0066 records a ceiling of 1.
         let mut old = session.descriptor.clone();
         old.descriptor_generation += 1;
         old.object_store.container_version_ceiling = 1;
@@ -3574,13 +2997,6 @@ mod tests {
         session.lock().expect("lock again");
     }
 
-    /// A locked session mints no credential and releases no root.
-    ///
-    /// `PLAINTEXT_LIFECYCLE.md` §8 step 6 zeroizes the root at lock, and step 2
-    /// prevents new private operations. `lock` used to do neither: it took the
-    /// catalog and left the root, so `is_unlocked()` answered false while every
-    /// slot mutator still worked. A recovery secret minted here opens the vault
-    /// from any device, and the Keystore enrolment hands out the root itself.
     #[test]
     fn a_locked_session_mints_no_credential() {
         let root_dir = scratch();
@@ -3610,8 +3026,6 @@ mod tests {
         drop(make(&root_dir));
         let damaged = RegistryName::random().expect("name");
         std::fs::write(root_dir.registry_entry(&damaged), b"not a descriptor").expect("write");
-        // The vault still opens: §11 skips the unparsable entry before any
-        // credential is used and attributes its failure to no credential.
         assert!(unlock_with_password(&root_dir, PASSWORD, 1).is_ok());
     }
 

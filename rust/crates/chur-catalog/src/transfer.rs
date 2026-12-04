@@ -1,4 +1,3 @@
-//! Logical selection for independent encrypted archives. No key or sync rows are copied.
 use crate::{
     CatalogDb,
     db::{as_sqlite_integer, map_sqlite},
@@ -8,25 +7,16 @@ use crate::{
 use chur_core::{Id, Result, ensure};
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
-/// One selected album and its directly selected live members in manual order.
 pub struct SelectedAlbum {
-    /// Display metadata and original tree position.
     pub listing: store::AlbumListing,
-    /// Live original identities, never copied into the destination catalog.
     pub members: Vec<Id>,
 }
-/// Bounded logical snapshot of a selection.
 pub struct Plan {
-    /// Source generation; any concurrent edit invalidates the selection.
     pub generation: u64,
-    /// Deduplicated live originals.
     pub objects: Vec<Id>,
-    /// Selected album subtree metadata only.
     pub albums: Vec<SelectedAlbum>,
-    /// Expected note revisions.
     pub notes: Vec<(Id, u64)>,
 }
-/// Resolves selected roots and deduplicates overlapping membership.
 pub fn select(
     db: &CatalogDb,
     objects: &[Id],
@@ -126,7 +116,6 @@ pub fn select(
         notes: unique.into_iter().collect(),
     })
 }
-/// Selects all active logical content from a fully authenticated private staging vault.
 pub fn all(db: &CatalogDb) -> Result<Plan> {
     let mut objects = Vec::new();
     let mut st = db
@@ -184,7 +173,6 @@ pub fn all(db: &CatalogDb) -> Result<Plan> {
     }
     select(db, &objects, &albums, &note_ids)
 }
-/// Adds a note under a fresh id and revision, atomically with its display times and search row.
 pub fn copy_note(
     db: &mut CatalogDb,
     source: &notes::Note,
@@ -214,7 +202,6 @@ pub fn copy_note(
         tx.execute("INSERT INTO private_note_search(rowid,title,body) SELECT rowid,title,body FROM private_notes WHERE note_id=?1",[id.as_bytes().as_slice()]).map_err(|e|map_sqlite(e,"the note search row could not be imported"))?;crate::note_attachments::copy_into(tx,&id,attachments)?;if let Some(workspace)=workspace{crate::note_workspace::copy_archive(tx,&id,workspace)?;}schema::bump_generation(tx)?;Ok(id)
     })
 }
-/// Creates an album under a fresh identity. Names never overwrite an existing album.
 pub fn copy_album(db: &mut CatalogDb, source: &Album) -> Result<Id> {
     let id = chur_crypto::random::id()?;
     store::put_album(
@@ -229,7 +216,6 @@ pub fn copy_album(db: &mut CatalogDb, source: &Album) -> Result<Id> {
     Ok(id)
 }
 
-/// Reuses an exact-name destination tag, or creates a fresh identity without rewriting existing tags.
 pub fn copy_tag(db: &mut CatalogDb, source: &crate::model::Tag) -> Result<Id> {
     use rusqlite::OptionalExtension;
     source.check()?;

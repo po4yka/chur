@@ -26,7 +26,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
 
-/** Streams verified originals to a chosen system destination. */
 class ExportDestinations(
     private val context: Context,
     private val onShareLaunch: () -> Unit,
@@ -37,8 +36,6 @@ class ExportDestinations(
 ) : ExportSink {
     private val resolver: ContentResolver = context.contentResolver
     private val scratch = ExportLeases.scratch(context)
-    // The export worker creates and publishes shares; the main thread returns from
-    // the share sheet and runs the cleanup timers. Both maps change only under [shares].
     private val shares = Any()
     private val pendingShares = mutableMapOf<Uri, File>()
     private val scratchReservations = mutableMapOf<File, Long>()
@@ -49,25 +46,18 @@ class ExportDestinations(
     private val ciphertextFiles = mutableSetOf<File>()
 
     init {
-        ExportLeases.clearScratch(context) // A previous process cannot have a live share sheet.
+        ExportLeases.clearScratch(context)
         scratch.mkdirs()
         ciphertextScratch.mkdirs()
         ciphertextScratch.listFiles()?.forEach { it.delete() }
-        // ChurHost builds this once per process, so no export of this process is
-        // in flight yet: every pending row that is still ours is a partial export.
         deleteAbandonedMediaExports()
     }
 
-    /**
-     * Delete the pending MediaStore rows that this app owns. A process that dies
-     * during a MediaStore export leaves a partial plaintext file in shared storage,
-     * and only the owner can see or delete a pending row.
-     */
     internal fun deleteAbandonedMediaExports(): Int = MEDIA_COLLECTIONS.sumOf { collection ->
         try {
             deletePendingRows(collection)
         } catch (_: RuntimeException) {
-            0 // A volume that is not mounted has no rows to delete; the next start tries again.
+            0
         }
     }
 
@@ -97,8 +87,6 @@ class ExportDestinations(
             generation += 1
             directoryExports.toList()
         }
-        // Native code may be acquiring a duplicate of an active descriptor. Invalidate
-        // now; the operation's finally closes and removes its output after native work ends.
         directories.forEach { it.invalidate() }
         synchronized(providerOutputs) { providerOutputs.toList() }.forEach { it.cancel() }
         synchronized(shares) { pendingShares.toMap() }.forEach { (uri, file) -> releaseShare(uri, file) }
@@ -123,7 +111,6 @@ class ExportDestinations(
         return directory
     }
 
-    /** Allow asynchronous recipient opens briefly after the share activity returns. */
     internal fun completePendingShares() {
         expireShares()
         val completed = synchronized(shares) { pendingShares.toMap() }
@@ -132,10 +119,6 @@ class ExportDestinations(
         }
     }
 
-    /**
-     * End every share older than the hold limit by the wall clock. The timer of
-     * [scheduleCleanup] counts uptime only and stops in deep sleep.
-     */
     internal fun expireShares(now: Long = System.currentTimeMillis()) {
         synchronized(shares) { pendingShares.toMap() }.forEach { (uri, file) ->
             if (ExportLeases.expired(file, now)) releaseShare(uri, file)
@@ -199,7 +182,6 @@ class ExportDestinations(
         }
     }
 
-    /** Only encrypted backup/archive callers may use this local seekable spool. */
     override fun createArchive(
         displayName: String,
         contentType: String,
@@ -279,9 +261,7 @@ class ExportDestinations(
     ): ExportSink.Destination? = when (target) {
         ExportTarget.FILES -> {
             val document = uri?.let(Uri::parse) ?: return null
-            // A picked document belongs to a DocumentsProvider, which rejects ContentResolver.delete.
             open(document, publish = {}, discard = {
-                // A document that is already gone must not mask the failure that led here.
                 try {
                     if (!DocumentsContract.deleteDocument(resolver, document)) {
                         throw ChurFailure(ChurStatus.IO_FAILURE, "the partial export could not be removed")
@@ -298,8 +278,6 @@ class ExportDestinations(
                 ?: displayName.substringAfterLast('.', "bin")
             val safeExtension = extension.takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) } ?: "bin"
             val file = File(scratch, "${UUID.randomUUID()}.$safeExtension")
-            // The check and the reservation are one step, so two concurrent creates
-            // cannot both pass a budget that only one of them fits.
             synchronized(shares) {
                 if (plaintextSize < 0 || plaintextSize > singleLimit || scratchReservations.size >= 4 ||
                     scratchReservations.values.sum() > totalLimit - plaintextSize
@@ -329,7 +307,6 @@ class ExportDestinations(
                     clipData = ClipData.newRawUri("", contentUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                // The lease starts now: the provider measures the hold limit from this time.
                 file.setLastModified(System.currentTimeMillis())
                 synchronized(shares) { pendingShares[contentUri] = file }
                 ExportLeases.grant(file)
@@ -386,8 +363,6 @@ class ExportDestinations(
                 } ?: throw ChurFailure(ChurStatus.IO_FAILURE, "the export file could not be opened")
             }
         } catch (failure: Exception) {
-            // Once entered, the opener owns late-FD cleanup. Before entry, only
-            // this path can discard the selected URI or the new MediaStore row.
             if (!openerEntered) AndroidProviderOpen.discard(resolver, uri, document)
             throw failure
         }

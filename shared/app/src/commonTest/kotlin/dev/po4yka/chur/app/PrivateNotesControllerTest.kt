@@ -277,7 +277,7 @@ class PrivateNotesControllerTest {
         val controller = controller(access)
         advanceUntilIdle()
         controller.open(summary(access.record)); advanceUntilIdle()
-        controller.trash() // No confirmation: do not remove anything.
+        controller.trash()
         assertTrue(access.changes.isEmpty())
         controller.body("unsaved change")
         controller.requestTrash(); controller.trash(); advanceUntilIdle()
@@ -352,11 +352,11 @@ class PrivateNotesControllerTest {
         controller.title("Title")
         controller.body("Body")
         assertEquals(2, touches)
-        controller.body("Body") // No actual edit.
+        controller.body("Body")
         advanceTimeBy(200_000)
         runCurrent()
         assertEquals(2, touches)
-        controller.activity() // Metadata IME/hardware editing reports activity explicitly.
+        controller.activity()
         assertEquals(3, touches)
         controller.close()
         controller.activity()
@@ -377,7 +377,6 @@ class PrivateNotesControllerTest {
         advanceUntilIdle()
         controller.selectPage()
         assertEquals(2, controller.state.value.selection.size)
-        // A later list refresh must not silently change the selected revision.
         access.record = access.record.copy(revision = 9)
         controller.exportEncryptedSelection()
         assertEquals(listOf(1L, 7L), exports.single().map { it.revision })
@@ -385,7 +384,6 @@ class PrivateNotesControllerTest {
         assertContentEquals(byteArrayOf(2), exports.single().last().noteId)
         assertEquals(0, access.loads)
         assertEquals(0, access.saves)
-        // The host may retain a reference without sharing mutable IDs with the list.
         exports.single().first().noteId[0] = 99
         assertContentEquals(byteArrayOf(1), controller.state.value.selection.values.first().noteId)
         controller.close()
@@ -550,7 +548,6 @@ class PrivateNotesControllerTest {
         controller.body("Never saved before")
         val saves = drafts.capture()
         assertEquals(1, saves.size)
-        // A second lock, a tap on Save, and further typing all come too late.
         assertTrue(drafts.capture().isEmpty())
         controller.save(); controller.body("Typed after the lock"); advanceUntilIdle()
         assertEquals(0, access.saves)
@@ -567,7 +564,6 @@ class PrivateNotesControllerTest {
         val drafts = lockDrafts(controller)
         controller.open(summary(access.record)); advanceUntilIdle()
         controller.body("Stale editor text")
-        // Another writer committed a newer revision after the editor opened.
         access.record = access.record.copy(revision = 7, body = "Newer saved body")
         assertFalse(drafts.save(drafts.capture()))
         assertEquals(7, access.record.revision)
@@ -601,7 +597,6 @@ class PrivateNotesControllerTest {
         controller.body("Edited text")
         access.mutexGate = CompletableDeferred()
         assertFalse(drafts.save(drafts.capture()))
-        // The repository becomes free only after the lock stopped waiting.
         access.mutexGate!!.complete(Unit); advanceUntilIdle()
         assertEquals(1, access.saves)
         assertEquals(0, access.writes)
@@ -733,9 +728,7 @@ class PrivateNotesControllerTest {
         var loads = 0
         var saveFailure: ChurStatus? = null
         var saveGate: CompletableDeferred<Unit>? = null
-        /** Rejects a save whose expected revision is not the stored one, as Rust does. */
         var strictRevision = false
-        /** Holds a save before the repository mutex, where `proceed` is checked. */
         var mutexGate: CompletableDeferred<Unit>? = null
         var writes = 0
         var paged = false

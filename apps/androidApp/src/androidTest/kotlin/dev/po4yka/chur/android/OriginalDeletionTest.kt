@@ -15,7 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Source identity must survive resolution before Android can offer to delete it. */
 @RunWith(AndroidJUnit4::class)
 class OriginalDeletionTest {
     private val localRow = Uri.parse("content://media/external/images/media/42")
@@ -79,7 +78,6 @@ class OriginalDeletionTest {
         assertNull(originalRow(ContentResolver.wrap(SourceProvider(source, visible = false)), source))
     }
 
-    /** The external source A and unrelated local B deliberately have equal metadata. */
     private class SourceProvider(
         private val source: Uri,
         private val sourceSize: Long = 100,

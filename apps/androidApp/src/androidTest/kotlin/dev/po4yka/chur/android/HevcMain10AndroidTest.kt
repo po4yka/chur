@@ -58,7 +58,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Main10 MP4 bytes, native frame extraction, and the vault-backed player. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class HevcMain10AndroidTest {
@@ -188,7 +187,7 @@ class HevcMain10AndroidTest {
                         val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos("video/hevc", false, false)
                             .joinToString { info -> "${info.name}[hardware=${info.hardwareAccelerated}," +
                                 "strictFormat=${info.isFormatSupported(context, formats.first())}]" }
-                        tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, /* allowExceedsCapabilities = */ false) to decoders
+                        tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, false) to decoders
                     }
                     report("Main10 capability $name strictVideoSupported=$strictVideoSupported decoders=$decoderDescription")
                     if (onMain { native.playerError == null && !unsupported(native.currentTracks) }) {
@@ -203,9 +202,6 @@ class HevcMain10AndroidTest {
                     if (playbackRejected) {
                         val error = onMain { native.playerError }
                         if (error != null) {
-                            // A MIME-only platform decoder query does not prove
-                            // Main10 support. Media3 can try an exceeds-capability
-                            // track, which must either really decode or fail here.
                             assertFalse("$name advertised Main10 support must not fail: $error", strictVideoSupported)
                             val releasedSurface = isReleasedCodecSurfaceFailure(error)
                             report("Main10 rejection $name errorCode=${error.errorCode} releasedVideoSurface=$releasedSurface")
@@ -268,8 +264,6 @@ class HevcMain10AndroidTest {
     fun realUnsupportedVideoWithPlayableAudioMapsToTheProductionWarning() = runBlocking {
         withFiles { directory ->
             val source = fixture(directory, "sdr10-hvc1")
-            // Fault injection only in this player: the real MP4 extractor and
-            // AAC decoder run, while video reports an unavailable decoder.
             val player = onMain {
                 val renderers = DefaultRenderersFactory(context).setMediaCodecSelector { mime, secure, tunneling ->
                     if (mime.startsWith("video/")) emptyList()
@@ -304,7 +298,6 @@ class HevcMain10AndroidTest {
         tracks.containsType(it) && !tracks.isTypeSupported(it, true)
     }
 
-    /** API 35 can race a failed unsupported decoder with video surface setup. */
     private fun isReleasedCodecSurfaceFailure(error: PlaybackException): Boolean {
         if (Build.VERSION.SDK_INT != 35 || error.errorCode != PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ||
             error !is ExoPlaybackException || error.type != ExoPlaybackException.TYPE_UNEXPECTED) return false
@@ -319,7 +312,6 @@ class HevcMain10AndroidTest {
         return cause.stackTrace.take(expected.size).map { it.className to it.methodName } == expected
     }
 
-    // The host module does not expose shared module internals as public API.
     private fun mappedProblem(player: Player): PlaybackProblem? =
         Class.forName("dev.po4yka.chur.app.vault.Playback_androidKt")
             .getDeclaredMethod("playbackProblem", PlaybackException::class.java, Tracks::class.java)

@@ -1,11 +1,3 @@
-//! XChaCha20-Poly1305, the v1 AEAD of suite `0x0001`.
-//!
-//! `docs/CRYPTOGRAPHY.md` §36 requires tag verification to complete before
-//! plaintext is released, a decryption failure to return a stable error, and a
-//! failed record never to be retried under another key or suite. The API here
-//! offers no way to obtain unverified plaintext: `open` either returns the whole
-//! authenticated plaintext or an error.
-
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use zeroize::Zeroizing;
@@ -16,26 +8,15 @@ use chur_core::{Error, Result};
 
 use crate::secret::Key;
 
-/// A 24-byte XChaCha20-Poly1305 nonce.
-///
-/// The type is a public value, not a secret: a nonce is written in the clear in
-/// every record that carries one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Nonce([u8; NONCE_LEN]);
 
 impl Nonce {
-    /// Wraps 24 bytes.
     #[must_use]
     pub const fn new(bytes: [u8; NONCE_LEN]) -> Self {
         Self(bytes)
     }
 
-    /// Builds the chunk nonce of one index: a 16-byte prefix then the index.
-    ///
-    /// `docs/format/OBJECT_CONTAINER_V1.md` §7 fixes the construction as
-    /// `prefix || chunk_index_u64_be`. The prefix is fresh per stream revision,
-    /// and the index never repeats under one prefix, which is what keeps the
-    /// nonce unique without a random draw per chunk.
     #[must_use]
     pub const fn chunk(prefix: &[u8; 16], chunk_index: u64) -> Self {
         let index = chunk_index.to_be_bytes();
@@ -52,25 +33,10 @@ impl Nonce {
         Self(bytes)
     }
 
-    /// Draws a fresh nonce from the OS CSPRNG.
-    ///
-    /// It is the only construction for a record whose nonce is not derived from
-    /// a prefix and an index: a slot, an envelope, a manifest, or a final
-    /// commit. `docs/CRYPTOGRAPHY.md` §16 makes a random 192-bit nonce safe at
-    /// these volumes, which is why XChaCha20 rather than ChaCha20 is the suite.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error of the OS random source.
     pub fn random() -> Result<Self> {
         Ok(Self(crate::random::array::<NONCE_LEN>()?))
     }
 
-    /// Reads a nonce from a slice.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when the slice is not 24 bytes.
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
         let array: [u8; NONCE_LEN] = bytes
             .try_into()
@@ -78,19 +44,12 @@ impl Nonce {
         Ok(Self(array))
     }
 
-    /// The exact bytes, as they appear in a record.
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; NONCE_LEN] {
         &self.0
     }
 }
 
-/// Seals a plaintext, returning ciphertext followed by its 16-byte tag.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::InternalFailure`] when the cipher rejects the input,
-/// which for a valid key and nonce means an allocation failure.
 pub fn seal(key: &Key, nonce: &Nonce, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new(key.expose().into());
     cipher
@@ -104,16 +63,6 @@ pub fn seal(key: &Key, nonce: &Nonce, plaintext: &[u8], aad: &[u8]) -> Result<Ve
         .map_err(|_| Error::new(ChurStatus::InternalFailure, "AEAD seal failed"))
 }
 
-/// Opens a sealed record.
-///
-/// The returned plaintext is zeroized when it is dropped, so a caller that
-/// abandons it does not leave a copy behind.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::ObjectCorrupt`] when the tag does not verify or the
-/// input is shorter than one tag. The caller maps that to the code its own
-/// record uses; nothing about which check failed reaches the value.
 pub fn open(
     key: &Key,
     nonce: &Nonce,
@@ -144,11 +93,6 @@ pub fn open(
     Ok(Zeroizing::new(plaintext))
 }
 
-/// The sealed length of a plaintext under suite `0x0001`.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::ResourceLimitExceeded`] when the sum overflows `usize`.
 pub fn sealed_len(plaintext_len: usize) -> Result<usize> {
     plaintext_len.checked_add(TAG_LEN).ok_or_else(|| {
         Error::new(

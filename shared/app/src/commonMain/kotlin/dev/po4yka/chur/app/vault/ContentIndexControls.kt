@@ -28,7 +28,6 @@ import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
 
-/** Local index controls contain no source names or extracted text. */
 @Composable
 internal fun ContentIndexControls(state: ContentIndexState, actions: VaultActions) {
     if (!state.available) return

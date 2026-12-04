@@ -18,18 +18,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * What the note editor writes and removes, and when.
- *
- * [rememberNoteDraft] draws nothing, so it is composed here without a window,
- * on the test's virtual clock: the autosave's pause passes only when a case
- * lets it, and leaving is the composition's end, as every way out of the
- * editor is.
- */
 class NoteDraftTest {
     @Test
     fun only_leaving_removes_a_blank_note_and_only_one_the_editor_created() = runTest {
-        // "Create note", a word, a pause, the word erased, and a pause.
         val created = Editor(this, OpenNote(Note(id = "new", title = "", body = "", updatedMs = 1L), isNew = true))
         created.type("milk")
         advanceUntilIdle()
@@ -41,8 +32,6 @@ class NoteDraftTest {
         created.leave()
         assertEquals(listOf("new"), created.removed)
 
-        // A stored note the user emptied earlier, opened, left for a pause,
-        // and closed.
         val emptied = Editor(this, OpenNote(Note(id = "kept", title = "", body = "", updatedMs = 1L), isNew = false))
         advanceUntilIdle()
         emptied.leave()
@@ -63,8 +52,6 @@ class NoteDraftTest {
 
     @Test
     fun a_restore_without_the_draft_closes_and_writes_nothing() = runTest {
-        // Saved state brought the open note back but not the editor's own
-        // draft; the note's text is the saver's blank placeholder.
         val placeholder = Note(id = "kept", title = "", body = "", updatedMs = 1L)
         val editor = Editor(this, OpenNote(placeholder, isNew = false, restored = true))
 
@@ -92,14 +79,12 @@ class NoteDraftTest {
         var hasAttachments = false
         val editor = Editor(this, OpenNote(Note("files-only", "", "", 1), isNew = true),
             hasAttachments = { hasAttachments })
-        // Import completes after the editor first composed; disposal must read current membership.
         hasAttachments = true
         editor.leave()
         assertEquals(emptyList(), editor.removed)
         assertEquals(listOf("files-only"), editor.saved.map { it.id })
     }
 
-    /** [rememberNoteDraft] for [open], composed on [test]'s scheduler. */
     private class Editor(private val test: TestScope, open: OpenNote, hasAttachments: () -> Boolean = { false }) {
         val saved = mutableListOf<Note>()
         val removed = mutableListOf<String>()
@@ -116,7 +101,6 @@ class NoteDraftTest {
             test.runCurrent()
         }
 
-        /** Replaces the body, as typing does, and runs the frame that composes it. */
         fun type(body: String) {
             draft.value = "" to body
             Snapshot.sendApplyNotifications()
@@ -125,7 +109,6 @@ class NoteDraftTest {
             test.runCurrent()
         }
 
-        /** Takes the editor out of composition. */
         fun leave() {
             composition.dispose()
             recomposer.cancel()
@@ -133,7 +116,6 @@ class NoteDraftTest {
         }
     }
 
-    /** An applier for a composition that emits no nodes. */
     private class NoNodes : AbstractApplier<Unit>(Unit) {
         override fun insertTopDown(index: Int, instance: Unit) = Unit
 

@@ -75,7 +75,6 @@ import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.PlusGlyph
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
-/** The renderer has no persistence and never writes when it leaves composition. */
 @Composable
 fun PrivateNotesScreen(
     state: PrivateNotesUiState,
@@ -312,8 +311,6 @@ private fun PrivateNoteEditor(editor: PrivateNoteEditorState, actions: PrivateNo
 
     val colors = LocalChurColors.current
     BoxWithConstraints(modifier) {
-        // Body has its own bounded viewport; metadata never competes for its height.
-        // The surrounding form scrolls below the sticky Save/Lock app bar.
         val editorHeight = maxOf(360.dp, maxHeight * 0.7f)
         Column(Modifier.fillMaxWidth().testTag("private-note-editor-scroll")
             .verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),

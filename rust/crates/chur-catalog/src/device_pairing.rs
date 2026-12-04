@@ -1,5 +1,3 @@
-//! Durable user-approved enrollment of a restored own-vault device.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::{Key, Nonce, random};
 use chur_format::codec::{Reader, Writer};
@@ -21,54 +19,33 @@ use zeroize::Zeroizing;
 use crate::db::{as_sqlite_integer, map_sqlite};
 use crate::{CatalogDb, own_sync, sharing_publication, sync_keys, sync_log, sync_membership};
 
-/// Durable public enrollment records and an encrypted credential response.
 pub struct PreparedPair {
-    /// Signed bootstrap checkpoint.
     pub checkpoint: Vec<u8>,
-    /// Signed new-device enrollment.
     pub enrollment: Vec<u8>,
-    /// Root-encrypted enrollment operation for transport upload.
     pub operation: Vec<u8>,
-    /// Signed HPKE approval code for the new device.
     pub approval: Vec<u8>,
 }
 
-/// Credentials released only after native authority and HPKE verification.
 pub struct PairCredentials {
-    /// New ordinary device identifier.
     pub device_id: Id,
-    /// Signed enrollment to verify during bootstrap.
     pub enrollment: Vec<u8>,
-    /// Signed checkpoint that all downloaded prefixes must satisfy.
     pub checkpoint: Vec<u8>,
 }
 
-/// One member from the authenticated current vault membership.
 pub struct PairedDevice {
-    /// Public device identifier.
     pub device_id: Id,
-    /// Fingerprint of the member's current enrolled public keys.
     pub fingerprint: String,
-    /// Whether the member can still author operations.
     pub active: bool,
-    /// Whether this is the local ordinary signer.
     pub current: bool,
-    /// Whether this device retained a locally authored revocation for transport retry.
     pub retry_available: bool,
 }
 
-/// Durable revocation records for idempotent transport retries.
 pub struct PreparedRevocation {
-    /// Signed current checkpoint.
     pub checkpoint: Vec<u8>,
-    /// Signed membership revocation.
     pub revocation: Vec<u8>,
-    /// Root-encrypted revocation operation.
     pub operation: Vec<u8>,
 }
 
-/// Issues a checkpoint for current signed membership after enrollment or revocation
-/// transport completes. The prior bootstrap checkpoint remains in the approval.
 pub fn current_checkpoint(
     db: &mut CatalogDb,
     root: &Key,
@@ -89,7 +66,6 @@ pub fn current_checkpoint(
         .encode())
 }
 
-/// Lists authenticated public membership for an ordinary local device.
 pub fn overview(db: &CatalogDb, root: &Key, vault: Id) -> Result<Vec<PairedDevice>> {
     let membership = local_membership(db, vault)?;
     let (current, _) = sync_keys::local_identity(db, root, &membership)?.ok_or_else(|| {
@@ -133,8 +109,6 @@ pub fn overview(db: &CatalogDb, root: &Key, vault: Id) -> Result<Vec<PairedDevic
         .collect()
 }
 
-/// Revokes a peer at its latest accepted branch. The local signer cannot revoke
-/// itself. The signed operation and retry artifacts commit together.
 pub fn prepare_revoke(
     db: &mut CatalogDb,
     root: &Key,
@@ -223,8 +197,6 @@ pub fn prepare_revoke(
     Ok(prepared)
 }
 
-/// Generates one pending ordinary identity in the encrypted restored catalog.
-/// Repeated calls return the same public request. The recovery signer stays active.
 pub fn prepare_request(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<PairingRequest> {
     let membership = local_membership(db, vault)?;
     sync_keys::portable_identity_envelope(db, root, &membership)?.ok_or_else(|| {
@@ -268,8 +240,6 @@ pub fn prepare_request(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<Pair
     Ok(request)
 }
 
-/// Approves a fingerprint-verified request using the current ordinary signer.
-/// The membership operation and stable encrypted response commit together.
 pub fn approve(
     db: &mut CatalogDb,
     root: &Key,
@@ -319,14 +289,11 @@ pub fn approve(
         Conflict,
         "pairing device is already enrolled"
     );
-    // Fail before publishing or checkpointing; accept_enrollment stays authoritative.
     ensure!(
         membership.active_device_ids().count() < chur_core::limits::sync::ACTIVE_DEVICES_MAX,
         ResourceLimitExceeded,
         "vault already has the maximum number of active devices"
     );
-    // Publish inherited local objects before the checkpoint. Otherwise the new
-    // source replica could independently author a second creation for one ID.
     for collection in own_sync::collection_ids(db)? {
         let mut after = [0; 16];
         loop {
@@ -436,8 +403,6 @@ pub fn approve(
     Ok(prepared)
 }
 
-/// Verifies authority, exact request and encrypted credentials before network use.
-/// A retained pending response makes a failed transport setup safely retryable.
 pub fn accept_start(
     db: &mut CatalogDb,
     root: &Key,
@@ -523,8 +488,6 @@ pub fn accept_start(
     if previous.is_none() {
         let log = sync_log::load(db, &current)?;
         for device in sync_log::device_ids(db)? {
-            // A revoked device's signed cutoff pins its history, and the approver's checkpoint need not name it.
-            // The approver's authority may revoke a device that a stale restored membership still lists.
             if !current.is_active(&device) || !authority.is_active(&device) {
                 continue;
             }
@@ -547,8 +510,6 @@ pub fn accept_start(
         }
     }
     db.transaction(|tx| {
-        // A restored signer is recovery-only. Its checkpoint is remote evidence
-        // once approval starts; ownership must not block newer signed evidence.
         tx.execute("UPDATE sync_checkpoints SET own = 0", []).map_err(|error| map_sqlite(error, "recovered checkpoint ownership could not be retired"))?;
         tx.execute("UPDATE sync_state SET latest_own_checkpoint_commitment = NULL", []).map_err(|error| map_sqlite(error, "recovered checkpoint ownership could not be removed"))?;
         tx.execute("UPDATE device_pairing_pending SET approval = ?1, credentials = ?2 WHERE only_row = 1 AND finalized = 0",
@@ -558,8 +519,6 @@ pub fn accept_start(
     Ok(credentials)
 }
 
-/// Revalidates an unfinished approval after a local lock or process restart.
-/// No transport endpoint or credential is recovered; only signed pairing evidence is retained.
 pub fn resume(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<Option<PairCredentials>> {
     let approval: Option<Vec<u8>> = db
         .connection()
@@ -576,14 +535,9 @@ pub fn resume(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<Option<PairCr
         .transpose()
 }
 
-/// Loads the enrolled signer and the active device keys for one direct peer session.
-/// An ordinary device trusts its current membership. A restored recovery-only device
-/// with a verified pending approval signs with its approved identity and trusts the
-/// newer of its local membership and the approval authority.
 pub fn peer_credential(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<PeerCredential> {
     let membership = local_membership(db, vault)?;
     let Some((request, envelope, approval)) = approved_pending(db, root, &membership)? else {
-        // A restored recovery identity cannot sign until pairing is approved.
         ensure!(
             !sync_keys::is_recovery_only(db, root, &membership)?,
             RecoveryRequired,
@@ -623,11 +577,6 @@ pub fn peer_credential(db: &mut CatalogDb, root: &Key, vault: Id) -> Result<Peer
     ))
 }
 
-/// The membership that a direct peer session trusts at this moment.
-///
-/// # Errors
-///
-/// Fails when the local membership is absent or the pending approval does not verify.
 pub fn peer_membership(db: &CatalogDb, root: &Key, vault: Id) -> Result<MembershipState> {
     let membership = local_membership(db, vault)?;
     match approved_pending(db, root, &membership)? {
@@ -636,13 +585,6 @@ pub fn peer_membership(db: &CatalogDb, root: &Key, vault: Id) -> Result<Membersh
     }
 }
 
-/// Confirms that an authenticated peer device is active in the membership trusted now.
-/// Call it before each served or accepted frame: a device can be revoked after the
-/// handshake, while the session credential still holds the earlier key list.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::AuthenticationFailed`] for a revoked or unknown device.
 pub fn verify_peer(db: &CatalogDb, root: &Key, vault: Id, device: &Id) -> Result<()> {
     ensure!(
         peer_membership(db, root, vault)?.is_active(device),
@@ -652,10 +594,7 @@ pub fn verify_peer(db: &CatalogDb, root: &Key, vault: Id, device: &Id) -> Result
     Ok(())
 }
 
-/// A pending request, its sealed identity envelope, and its verified approval.
 type ApprovedPending = (PairingRequest, Vec<u8>, Vec<u8>);
-/// The unfinished approved pairing of a restored recovery-only device. An ordinary
-/// identity never signs as a pending request, whatever the pending row holds.
 fn approved_pending(
     db: &CatalogDb,
     root: &Key,
@@ -674,9 +613,6 @@ fn approved_pending(
     }
 }
 
-/// The newer of the local membership and a verified approval authority. The authority
-/// extends the local membership when it is newer. When it is an older prefix, the local
-/// membership wins, so a device that was revoked later is not trusted again.
 fn trusted_membership(
     db: &CatalogDb,
     local: MembershipState,
@@ -701,9 +637,6 @@ fn active_keys(membership: &MembershipState) -> Vec<(Id, [u8; 32])> {
         .collect()
 }
 
-/// Installs the fresh ordinary identity only after downloaded signed prefixes
-/// satisfy the enrollment and checkpoint. Private recovery and pending copies
-/// are removed in the first fresh ordinary operation's catalog transaction.
 pub fn finalize(db: &mut CatalogDb, root: &Key, vault: Id, now_ms: u64) -> Result<Id> {
     let (request, envelope, approval, credentials, finalized) = pending(db)?;
     let membership = local_membership(db, vault)?;

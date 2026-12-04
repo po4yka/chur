@@ -27,7 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Hardware-rendered production chrome over generated pixels, separate from real-vault lock tests. */
 @RunWith(AndroidJUnit4::class)
 class GlassMaterialPresentationTest {
     @Test
@@ -47,7 +46,6 @@ class GlassMaterialPresentationTest {
             val frame = CountDownLatch(1)
             main { view.postOnAnimation { view.postOnAnimation { frame.countDown() } } }
             assertTrue(frame.await(5, TimeUnit.SECONDS))
-            // Allow the real source/effect draw and the existing content entrance to settle.
             SystemClock.sleep(400)
             instrumentation.waitForIdleSync()
         }
@@ -96,7 +94,6 @@ class GlassMaterialPresentationTest {
             main { image.value = blue.asImageBitmap() }
             val second = capture("glass-material-blue.png")
             try {
-                // Sample within the bottom bar, above its labels and the system navigation area.
                 val density = activity.resources.displayMetrics.density
                 assertEquals("changing thumbnails must preserve the fixed header",
                     first.getPixel(first.width / 2, (60 * density).toInt()),
@@ -117,15 +114,11 @@ class GlassMaterialPresentationTest {
         } finally {
             main {
                 if (attached) {
-                    // Detach before disposal: an attached ComposeView may
-                    // recreate its composition during the next measure.
                     activity.setContentView(View(activity))
                     view.disposeComposition()
                 }
                 activity.finish()
             }
-            // Compose/RenderThread can retain these ImageBitmaps after the
-            // Activity finish request. Let their backing bitmaps be collected.
         }
     }
 }

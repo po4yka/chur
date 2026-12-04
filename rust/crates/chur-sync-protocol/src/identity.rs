@@ -1,6 +1,3 @@
-//! Portable device identity and verification fingerprints from
-//! `docs/sync/DEVICE_IDENTITY.md`.
-
 use chur_core::limits::NONCE_LEN;
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::aead::{self, Nonce};
@@ -24,18 +21,12 @@ const WRAPPED_IDENTITY_LEN: usize = PRIVATE_IDENTITY_LEN + 16;
 const LOCAL_IDENTITY: bool = false;
 const RECOVERY_ONLY: bool = true;
 
-/// One portable Ed25519 and X25519 device identity.
 pub struct DeviceIdentity {
     signing_key: DeviceSigningKey,
     hpke_secret: StaticSecret,
 }
 
 impl DeviceIdentity {
-    /// Generates a fresh ordinary device identity from the OS CSPRNG.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the operating-system CSPRNG fails.
     pub fn generate() -> Result<Self> {
         let signing_seed = random::secret::<32>()?;
         let hpke_secret = random::secret::<32>()?;
@@ -45,7 +36,6 @@ impl DeviceIdentity {
         ))
     }
 
-    /// Restores deterministic identity material.
     #[must_use]
     pub fn from_seeds(signing_seed: [u8; 32], hpke_secret: [u8; 32]) -> Self {
         Self {
@@ -54,19 +44,16 @@ impl DeviceIdentity {
         }
     }
 
-    /// The Ed25519 public verification key.
     #[must_use]
     pub fn signing_public_key(&self) -> [u8; 32] {
         self.signing_key.verifying_key()
     }
 
-    /// The X25519 public key used by enrollment and grants.
     #[must_use]
     pub fn hpke_public_key(&self) -> [u8; 32] {
         PublicKey::from(&self.hpke_secret).to_bytes()
     }
 
-    /// The key for ordinary operation and membership authoring.
     #[must_use]
     pub const fn signing_key(&self) -> &DeviceSigningKey {
         &self.signing_key
@@ -85,7 +72,6 @@ impl DeviceIdentity {
     }
 }
 
-/// A restored identity whose API can only sign replacement enrollment.
 pub struct RecoveredDeviceIdentity {
     identity: DeviceIdentity,
     vault_id: Id,
@@ -94,12 +80,6 @@ pub struct RecoveredDeviceIdentity {
 }
 
 impl RecoveredDeviceIdentity {
-    /// Signs one enrollment with the recovered device key.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::AuthenticationFailed`] when the record is not a
-    /// replacement issued by this recovered device for the bound vault.
     pub fn sign_replacement_enrollment(
         &self,
         enrollment: EnrollmentRecord,
@@ -121,32 +101,27 @@ impl RecoveredDeviceIdentity {
         Ok(enrollment.sign(&self.identity.signing_key))
     }
 
-    /// The recovered Ed25519 public verification key.
     #[must_use]
     pub fn signing_public_key(&self) -> [u8; 32] {
         self.identity.signing_public_key()
     }
 
-    /// The recovered X25519 public key.
     #[must_use]
     pub fn hpke_public_key(&self) -> [u8; 32] {
         self.identity.hpke_public_key()
     }
 
-    /// The recovered device identifier.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
 
-    /// The recovered identity generation.
     #[must_use]
     pub const fn identity_generation(&self) -> u64 {
         self.identity_generation
     }
 }
 
-/// One root-wrapped local or recovery-purpose device identity.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceIdentityEnvelope {
     vault_id: Id,
@@ -158,10 +133,8 @@ pub struct DeviceIdentityEnvelope {
 }
 
 impl DeviceIdentityEnvelope {
-    /// Exact canonical encoded length.
     pub const LEN: usize = 2 + 2 + 2 + 2 + 16 + 16 + 8 + 1 + NONCE_LEN + WRAPPED_IDENTITY_LEN;
 
-    /// Seals an ordinary local identity for unlocked signing and grant opening.
     pub fn seal_for_local(
         root: &Key,
         vault_id: Id,
@@ -181,12 +154,6 @@ impl DeviceIdentityEnvelope {
         )
     }
 
-    /// Seals an identity for portable recovery.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for an invalid generation and an
-    /// encryption or key-derivation error otherwise.
     pub fn seal_for_recovery(
         root: &Key,
         vault_id: Id,
@@ -240,11 +207,6 @@ impl DeviceIdentityEnvelope {
         })
     }
 
-    /// Opens the identity as recovery-only key material.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when authentication fails.
     pub fn open_for_recovery(&self, root: &Key) -> Result<RecoveredDeviceIdentity> {
         ensure!(
             self.recovery_only,
@@ -260,7 +222,6 @@ impl DeviceIdentityEnvelope {
         })
     }
 
-    /// Opens ordinary local identity material inside an unlocked Rust session.
     pub fn open_for_local(&self, root: &Key) -> Result<DeviceIdentity> {
         ensure!(
             !self.recovery_only,
@@ -295,7 +256,6 @@ impl DeviceIdentityEnvelope {
         Ok(DeviceIdentity::from_seeds(*signing_seed, *hpke_secret))
     }
 
-    /// Encodes the fixed-width canonical record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -314,12 +274,6 @@ impl DeviceIdentityEnvelope {
         writer.finish()
     }
 
-    /// Decodes the fixed-width canonical record.
-    ///
-    /// # Errors
-    ///
-    /// Returns a stable protocol status for a length, identifier, suite,
-    /// generation, or recovery-purpose violation.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == Self::LEN,
@@ -365,25 +319,21 @@ impl DeviceIdentityEnvelope {
         })
     }
 
-    /// The vault bound into the envelope.
     #[must_use]
     pub const fn vault_id(&self) -> &Id {
         &self.vault_id
     }
 
-    /// The device bound into the envelope.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
 
-    /// The private identity generation.
     #[must_use]
     pub const fn identity_generation(&self) -> u64 {
         self.identity_generation
     }
 
-    /// Whether this envelope can only enroll a replacement device.
     #[must_use]
     pub const fn is_recovery_only(&self) -> bool {
         self.recovery_only
@@ -425,7 +375,6 @@ fn identity_aad(
         .finish()
 }
 
-/// Computes the full device verification digest.
 #[must_use]
 pub fn fingerprint_digest(
     vault_id: &Id,
@@ -444,7 +393,6 @@ pub fn fingerprint_digest(
     )
 }
 
-/// Formats the portable 160-bit verification string.
 #[must_use]
 pub fn fingerprint(
     vault_id: &Id,
@@ -466,7 +414,6 @@ pub fn fingerprint(
     display
 }
 
-/// The binary enrollment QR identity payload, before the checkpoint commitment.
 #[must_use]
 pub fn qr_identity_payload(
     vault_id: &Id,

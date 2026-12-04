@@ -24,13 +24,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * A reload keeps the rows the grid has paged, `CATALOG_SCHEMA_V1.md` §16.2.
- *
- * A favourite set from the viewer reloads the query. The reload read only the
- * first page, so the viewer lost the item on screen from its pages once that
- * item lay past the first page, and a swipe did nothing, `DESIGN.md` §13.1.
- */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryReloadHostTest {
     private val root = File(System.getProperty("java.io.tmpdir"), "chur-reload-${System.nanoTime()}")
@@ -62,7 +55,6 @@ class LibraryReloadHostTest {
     @Test
     fun a_reload_after_a_next_page_keeps_the_rows_already_loaded(): Unit = runBlocking {
         repeat(3) { importOne(it) }
-        // One row a page, so the second row is the first past a page boundary.
         controller.load(ObjectQuery(limit = 1))
         withTimeout(10_000) { controller.page.first { it.objects.size == 1 } }
         controller.loadNextPage()
@@ -77,7 +69,6 @@ class LibraryReloadHostTest {
         assertTrue(reloaded[1].favorite, "the reloaded row carries the new favourite")
     }
 
-    /** Imports one picture straight through the controller's repository. */
     private suspend fun importOne(n: Int): ByteArray {
         val source = File(root, "picked-$n.jpg").apply { writeBytes(ByteArray(2_048) { n.toByte() }) }
         return RandomAccessFile(source, "r").use { file ->

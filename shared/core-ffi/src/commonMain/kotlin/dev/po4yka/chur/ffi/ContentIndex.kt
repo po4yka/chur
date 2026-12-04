@@ -2,7 +2,6 @@ package dev.po4yka.chur.ffi
 
 const val CONTENT_INDEX_TEXT_MAX_BYTES = 262_144
 
-/** A source reference in the current unlocked identity. Never log its metadata. */
 data class ContentIndexCandidate(
     val objectId: ByteArray,
     val primaryStreamId: ByteArray,

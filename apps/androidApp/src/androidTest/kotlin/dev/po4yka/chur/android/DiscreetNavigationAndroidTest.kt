@@ -47,7 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Production Android routes over a temporary JNI vault; no existing host storage is changed. */
 @RunWith(AndroidJUnit4::class)
 class DiscreetNavigationAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -76,8 +75,6 @@ class DiscreetNavigationAndroidTest {
                 withTimeout(15_000) { controller.vaultState.first { it is VaultState.Locked } }
                 withTimeout(15_000) { controller.route.first { it == AppRoute.PublicShell } }
             }
-            // Camera's public cache/album are also isolated. Only the locked/public routes
-            // are ever composed, so VaultRoute cannot bind the process host to this controller.
             val isolatedContext = object : ContextWrapper(activity) {
                 override fun getApplicationContext(): Context = this
                 override fun getFilesDir(): File = File(root, "public-files").apply { mkdirs() }
@@ -99,7 +96,6 @@ class DiscreetNavigationAndroidTest {
                 activity.setContentView(FrameLayout(activity).apply { addView(compose) })
             }
             for (shell in PublicShell.entries) {
-                // Select through the production settings controls, preserving the normal entry path.
                 f.click("Settings", AppRoute.PublicSettings)
                 f.click(shell.label, AppRoute.PublicSettings)
                 assertTrue("public screen preference must finish saving", f.await { controller.publicShell.value == shell })
@@ -152,7 +148,6 @@ class DiscreetNavigationAndroidTest {
                 val button = nodes().single { label in it.labels && SemanticsActions.OnClick in it.config }
                 assertFalse("route action must be enabled: $label", SemanticsProperties.Disabled in button.config)
                 assertTrue(button.config[SemanticsActions.OnClick].action?.invoke() == true)
-                // This assertion runs before leaving the click's Main turn, without waiting for JNI.
                 assertEquals("$label must change route synchronously", expected, controller.route.value)
             }
         }

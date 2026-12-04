@@ -36,7 +36,6 @@ import platform.UIKit.UIViewController
 internal val LocalIosVaultScenes = compositionLocalOf<IosVaultScenes?> { null }
 internal val LocalIosVaultScene = compositionLocalOf<IosVaultScene?> { null }
 
-/** A single presentation lease. Retired leases are never revived or reused. */
 internal class IosVaultScene(
     val generation: Long,
     controller: ChurController,
@@ -72,7 +71,6 @@ internal class IosVaultScene(
     }
 }
 
-/** Pure render slots: the shared route owns all queries, workers and dialogs. */
 internal class IosVaultScenes(
     controller: ChurController,
     private val gate: GateResult,
@@ -131,8 +129,6 @@ internal class IosVaultScenes(
         val chromeOwner = chrome
         val admissionGate = gate
         val modalPresenter = modals
-        // UIKit retains this block, not a controller owned by the store. Empty
-        // retired leases may outlive a transition without retaining its body.
         return ComposeUIViewController(configure = { onFocusBehavior = OnFocusBehavior.DoNothing }) {
             val currentStore = store.get()
             val owner = controllerOwner.get()
@@ -177,7 +173,6 @@ internal class IosVaultScenes(
     }
 }
 
-/** An unvisited ancestor waits for the sole route owner's committed-pop query. */
 @Composable
 private fun PendingScene() {
     val colors = LocalChurColors.current
@@ -195,7 +190,6 @@ private fun EmptyScene() {
     Box(Modifier.fillMaxSize().background(LocalChurColors.current.canvas))
 }
 
-/** Every retained outgoing callback is tied to its never-reused scene lease. */
 internal fun VaultActions.forScene(scene: IosVaultScene): VaultActions {
     val source = WeakReference(this)
     return copy(

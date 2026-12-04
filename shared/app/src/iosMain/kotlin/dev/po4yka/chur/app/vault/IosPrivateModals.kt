@@ -44,7 +44,6 @@ import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.*
 import platform.darwin.NSObject
 
-/** A modal visit never revives, even when the same route opens the same form again. */
 internal class IosPrivateModalLease(val generation: Long, val epoch: Long,
     val presentation: PrivateModalPresentation = PrivateModalPresentation.Sheet,
     val anchor: PrivateModalAnchor = PrivateModalAnchor.Automatic) {
@@ -83,7 +82,6 @@ internal class IosPrivateModalLease(val generation: Long, val epoch: Long,
     }
 }
 
-/** UIKit's delegates are weak. The lease retains this object, whose owners are weak. */
 internal class IosPrivateModalDelegate(host: IosPrivateModalHost, lease: IosPrivateModalLease) :
     NSObject(), UIPopoverPresentationControllerDelegateProtocol {
     private val host = WeakReference(host)
@@ -98,7 +96,6 @@ internal class IosPrivateModalDelegate(host: IosPrivateModalHost, lease: IosPriv
     }
 }
 
-/** Owned by the app's UIKit root, including dialogs composed in the hidden route owner. */
 internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultChrome) : PrivateModalPresenter {
     private val owner = WeakReference(controller)
     private val chrome = WeakReference(chrome)
@@ -124,9 +121,6 @@ internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultC
         presentation: PrivateModalPresentation,
         anchor: PrivateModalAnchor,
     ) {
-        // A new UIKit controller must keep its own WindowInfo, WindowInsets,
-        // focus and keyboard owners. Forward only app/theme locals, never the
-        // originating controller's entire CompositionLocalContext.
         val colors = LocalChurColors.current
         val motion = LocalChurMotion.current
         val selectionColors = LocalTextSelectionColors.current
@@ -194,7 +188,6 @@ internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultC
             return
         }
         val presenter = root?.get()
-        // A selected flow never takes ownership of a Photos/Files/share controller.
         if (presenter == null || presenter.view.window == null || presenter.presentedViewController != null) {
             close(lease, dismissed = true)
             return
@@ -270,7 +263,6 @@ internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultC
         lease.afterDismiss = null
         chrome.get()?.setPrivateModalActive(false)
         if (admitted(lease)) callback?.invoke()
-        // A newer composition can replace a form while UIKit finishes dismissal.
         val next = pending
         pending = null
         if (next != null && next.active) {
@@ -284,7 +276,6 @@ internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultC
         if (pending === lease) { pending = null; lease.retire() }
     }
 
-    /** Revoke closures and conceal synchronously, before any UIKit dismissal callback. */
     fun clear() {
         epoch++
         pending?.retire()
@@ -297,7 +288,6 @@ internal class IosPrivateModalHost(controller: ChurController, chrome: IosVaultC
     }
 }
 
-/** UIKit owns the modal's actual safe area and keyboard avoidance exactly once. */
 internal class IosPrivateModalController(private val content: UIViewController) : UIViewController(nibName = null, bundle = null) {
     override fun viewDidLoad() {
         super.viewDidLoad()
@@ -305,9 +295,6 @@ internal class IosPrivateModalController(private val content: UIViewController) 
         addChildViewController(content)
         content.view.setTranslatesAutoresizingMaskIntoConstraints(false)
         view.addSubview(content.view)
-        // Compose 1.12 unions the window root's safe insets into every scene,
-        // including sheets. Constrain this child to UIKit's own modal guides
-        // instead; Compose content must not apply safeDrawing/imePadding again.
         val safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activateConstraints(listOf(
             content.view.leadingAnchor.constraintEqualToAnchor(safe.leadingAnchor),
@@ -319,7 +306,6 @@ internal class IosPrivateModalController(private val content: UIViewController) 
     }
 }
 
-/** Configuration is separately testable without presenting a synthetic UIWindow. */
 internal fun configurePrivateModal(native: UIViewController, presenter: UIViewController,
     presentation: PrivateModalPresentation, anchor: UIBarButtonItem?) {
     val compact = presenter.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact
@@ -337,9 +323,6 @@ internal fun configurePrivateModal(native: UIViewController, presenter: UIViewCo
     configureSheet(native.sheetPresentationController)
     native.popoverPresentationController?.let { popover ->
         if (anchor != null) {
-            // UIKit publicly adopts this protocol in a UIBarButtonItem category
-            // since iOS 16 (below our iOS 18 floor). Kotlin's generated class
-            // supertypes omit Objective-C category protocol adoption.
             popover.sourceItem = anchor as UIPopoverPresentationControllerSourceItemProtocol
         } else {
             popover.sourceView = presenter.view

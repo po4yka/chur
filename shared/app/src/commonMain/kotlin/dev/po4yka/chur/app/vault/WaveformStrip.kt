@@ -14,18 +14,6 @@ import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.imports.Waveform
 
-/**
- * Draws the audio waveform of `docs/interop/MEDIA_PIPELINE.md` §6.1.
- *
- * The record is a peak envelope rather than a picture, which is the whole point
- * of §6.1's decision: the drawing resamples to whatever width it has, follows
- * the viewer's own palette, and needs no second derivative for a second theme.
- *
- * The record is bounded at 4096 buckets and a strip is a few hundred pixels
- * wide, so buckets are folded rather than interpolated: each column takes the
- * loudest bucket that falls in it, which is what a peak envelope means and what
- * an averaged column would quietly stop being.
- */
 @Composable
 fun WaveformStrip(
     record: ByteArray?,
@@ -51,9 +39,6 @@ fun WaveformStrip(
                     if (value > loudest) loudest = value
                     index++
                 }
-                // A silent column still draws a hairline, so the strip reads as
-                // a recording with a quiet passage rather than as a gap in the
-                // drawing.
                 val half = (loudest / 255f) * middle
                 val x = column * COLUMN_STRIDE + COLUMN_STRIDE / 2f
                 drawLine(

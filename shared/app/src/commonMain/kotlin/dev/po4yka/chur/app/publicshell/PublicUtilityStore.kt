@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.*
 
-/** Public utility data only. A transition code never authenticates a vault. */
 class PublicUtilityStore(
     private val read: (String) -> String? = { null },
     private val write: (String, String) -> Unit = { _, _ -> },
@@ -36,7 +35,7 @@ class PublicUtilityStore(
     }
     internal fun configureDigest(digest: String) {
         require(digest.length == 64 && digest.all { it in "0123456789abcdef" })
-        configuration() // Refuse to overwrite an unsupported document.
+        configuration()
         write("entry", buildJsonObject { put("version", 1); put("enabled", true); put("digest", digest) }.toString())
         _discreet.value = true
     }
@@ -61,7 +60,7 @@ class PublicUtilityStore(
     }
 
     internal fun savePetRest(rest: PetRest) {
-        petRest() // Preserve unreadable or unsupported public data.
+        petRest()
         write("pet", buildJsonObject {
             put("version", 1)
             put("sleeping", rest.sleeping)
@@ -85,7 +84,7 @@ class PublicUtilityStore(
         (listOf(row) + history()).take(500).also(::writeHistory)
 
     fun saveHistory(items: List<Calculation>) {
-        history() // Never overwrite unknown versions or corrupt data.
+        history()
         writeHistory(items)
     }
 
@@ -107,5 +106,4 @@ data class Calculation(val expression: String, val result: String)
 val LocalPublicUtilities = staticCompositionLocalOf { PublicUtilityStore() }
 internal expect fun publicCodeDigest(value: String): String
 internal expect fun publicDecimalSeparator(): String
-/** Fixed names, bounded reads and atomic writes; entry settings are excluded from backup. */
 expect fun publicUtilityStore(publicDirectory: String, settingsDirectory: String): PublicUtilityStore

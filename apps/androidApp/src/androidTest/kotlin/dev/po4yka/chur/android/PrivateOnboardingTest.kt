@@ -16,7 +16,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real first-launch UI. Run after clearing this synthetic app and seeding Download/onboarding.png. */
 @RunWith(AndroidJUnit4::class)
 class PrivateOnboardingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -138,7 +137,6 @@ class PrivateOnboardingTest {
         } finally { main { activity.finish() } }
     }
 
-    /** Seed the CLI-produced restore-onboarding.churbak and truncated.churbak in Downloads. */
     @Test fun restore_archive_cancel_retry_authenticate_and_continue_tour() {
         val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
@@ -186,7 +184,6 @@ class PrivateOnboardingTest {
             click("Unlock")
             lesson("In Library, use Import")
             assertFalse(has("Your recovery phrase"))
-            // Restored content is already present. Import is optional in the tour.
             click("Skip step", guide = true)
             lesson("Open an item in Library")
             assertTrue(await {

@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The system security patch line, `ANDROID.md` §25.1. */
 @RunWith(AndroidJUnit4::class)
 class SystemSecurityTest {
     private val current = SystemPatchLevels(installed = "2026-08-05", ready = null)

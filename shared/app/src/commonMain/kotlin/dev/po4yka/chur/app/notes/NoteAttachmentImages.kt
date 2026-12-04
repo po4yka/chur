@@ -13,7 +13,6 @@ import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.notes.NoteAttachments
 import kotlinx.coroutines.*
 
-/** Only safe opaque managed references are resolved, never a path or network URL. */
 internal fun noteAttachmentId(uri: String): String? = uri.removePrefix("attachment:")
     .takeIf { uri.startsWith("attachment:") && NoteAttachments.validId(it) }
 
@@ -23,7 +22,6 @@ internal fun attachmentMarkdownReference(name: String, id: String, image: Boolea
     return "${if (image) "!" else ""}[$label](attachment:$id)"
 }
 
-/** Shared per-preview jobs ensure repeated references decode once; route disposal cancels them. */
 internal class NoteAttachmentImageCache(private val scope: CoroutineScope) {
     private val images = mutableMapOf<String, Deferred<ImageBitmap?>>()
     suspend fun image(id: String, read: suspend () -> ByteArray): ImageBitmap? {
@@ -31,7 +29,6 @@ internal class NoteAttachmentImageCache(private val scope: CoroutineScope) {
         val existing = images[id]
         if (existing != null) return existing.await()
         if (images.size >= NoteAttachments.MAX_ATTACHMENTS) return null
-        // Called on the composition's main dispatcher; only decoding leaves that dispatcher.
         val task = scope.async {
             try { withContext(Dispatchers.Default) {
                 val bytes = read()
@@ -73,5 +70,4 @@ internal fun NoteAttachmentImage(id: String, name: String, read: suspend () -> B
         ?: Text(if (finished) utilityText("Image preview unavailable: $name", "Предпросмотр изображения недоступен: $name") else utilityText("Loading image…", "Загрузка изображения…"))
 }
 
-/** At most 384 pixels per edge; animated/active content is never executed. */
 internal expect fun decodeNoteAttachmentImage(bytes: ByteArray): ImageBitmap?

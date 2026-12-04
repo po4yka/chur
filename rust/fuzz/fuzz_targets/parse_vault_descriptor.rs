@@ -1,8 +1,3 @@
-//! The vault descriptor over arbitrary bytes.
-//!
-//! Steps 1 and 2 of `VAULT_DESCRIPTOR_V1.md` §8 run before any credential, so
-//! this target reaches them with no key at all.
-
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

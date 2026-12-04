@@ -1,5 +1,3 @@
-//! Replay, rollback, gap, and fork handling for signed device logs.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, bail, ensure};
@@ -13,25 +11,17 @@ use crate::{
     state::{DeviceStatus, MembershipState},
 };
 
-/// Result of offering one authenticated operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplyOutcome {
-    /// The next operation was accepted.
     Applied,
-    /// The exact accepted record was offered again.
     Duplicate,
-    /// One or more earlier operations from this device are absent.
     PendingGap,
-    /// One of the operation's cross-device causal heads is absent.
     PendingCause,
 }
 
-/// Result of accepting a signed checkpoint as a freshness lower bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckpointOutcome {
-    /// At least one per-device floor increased.
     Raised,
-    /// Every checkpoint head was at or below an equal local floor.
     Unchanged,
 }
 
@@ -47,16 +37,12 @@ struct AcceptedRecord {
     bytes: Vec<u8>,
 }
 
-/// Persisted lifecycle of a detected fork.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ForkState {
-    /// Conflicting signed bytes were detected.
     Detected,
-    /// The user has seen the report; the chain remains frozen.
     Acknowledged,
 }
 
-/// Signed records retained for reconciliation or incident evidence.
 #[derive(Clone)]
 pub struct ForkEvidence {
     state: ForkState,
@@ -65,24 +51,20 @@ pub struct ForkEvidence {
 }
 
 impl ForkEvidence {
-    /// Current persisted fork state.
     #[must_use]
     pub const fn state(&self) -> ForkState {
         self.state
     }
-    /// Previously accepted signed record.
     #[must_use]
     pub fn accepted_record(&self) -> &[u8] {
         &self.accepted_record
     }
-    /// Conflicting signed record.
     #[must_use]
     pub fn conflicting_record(&self) -> &[u8] {
         &self.conflicting_record
     }
 }
 
-/// Accepted per-device operation heads and fork state.
 #[derive(Clone, Default)]
 pub struct OperationLog {
     heads: BTreeMap<Id, AcceptedHead>,
@@ -91,25 +73,15 @@ pub struct OperationLog {
     floors: BTreeMap<Id, AcceptedHead>,
     checkpoints: BTreeMap<Id, Commitment>,
     forks: BTreeMap<Id, ForkEvidence>,
-    /// Where each received record of a revoked device sits, and what it chains
-    /// to, keyed by the digest of that record.
-    ///
-    /// `REVOCATION.md` §7 accepts a record at or below a revocation point only
-    /// on the branch that point pins. This map lets the receiver walk that
-    /// branch back from the point through records it holds but has not yet
-    /// accepted. It is a cache of received records, not accepted state, so it
-    /// is never persisted and never restored.
     revoked_links: BTreeMap<(Id, Commitment), (u64, Commitment)>,
 }
 
 impl OperationLog {
-    /// Empty accepted log.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Builds the next signed operation from the current accepted local view.
     #[expect(
         clippy::too_many_arguments,
         reason = "the inputs are fresh wire values, encryption material, and authenticated state"
@@ -189,11 +161,6 @@ impl OperationLog {
         Ok(operation)
     }
 
-    /// Replays one record already committed in the protected local catalog.
-    ///
-    /// Unlike the receive path, this commits each prefix of a revoked device's
-    /// already-accepted chain. The caller validates the final durable head
-    /// after replay, so process restart does not need the whole chain in memory.
     pub fn restore_accepted(
         &mut self,
         operation: &Operation,
@@ -212,10 +179,6 @@ impl OperationLog {
         self.accept_inner(operation, membership, cutoff)
     }
 
-    /// Rebuilds a row that was already committed in an authenticated protected
-    /// catalog before a later revocation arrived. This is NOT an inbound or
-    /// sharing-proof acceptance path. Signature, chain and causal checks remain;
-    /// current revocation does not rewrite authenticated prior local history.
     #[doc(hidden)]
     pub fn restore_protected_catalog_history(
         &mut self,
@@ -229,9 +192,6 @@ impl OperationLog {
         Ok(outcome)
     }
 
-    /// Whether this signed branch contains an observation excluded by a later
-    /// revocation. This is used only after ordinary authentication succeeds,
-    /// when a private content projection has a missing cause.
     pub fn has_pruned_revocation_cause(
         &self,
         operation: &Operation,
@@ -273,7 +233,6 @@ impl OperationLog {
         Ok(false)
     }
 
-    /// Whether one signed observation extends beyond its current revocation cut.
     pub fn observes_pruned_revocation(operation: &Operation, membership: &MembershipState) -> bool {
         operation.observed_heads().iter().any(|head| {
             matches!(
@@ -292,7 +251,6 @@ impl OperationLog {
         });
     }
 
-    /// Restores one authenticated checkpoint floor from the protected catalog.
     pub fn restore_floor(
         &mut self,
         device_id: &Id,
@@ -331,7 +289,6 @@ impl OperationLog {
         Ok(())
     }
 
-    /// Restores the commitment of a checkpoint whose signed record was verified.
     pub fn restore_checkpoint_commitment(
         &mut self,
         issuer_device_id: &Id,
@@ -347,7 +304,6 @@ impl OperationLog {
         Ok(())
     }
 
-    /// Validates and accepts one operation from an active device.
     pub fn accept(
         &mut self,
         operation: &Operation,
@@ -359,44 +315,11 @@ impl OperationLog {
                 "operation author is not enrolled",
             )
         })?;
-        // An active device hands the operation straight to `accept_inner`, which
-        // already enforces every obligation a checkpoint floor carries.
-        //
-        // A record offered at the floor sequence with a digest other than the
-        // floor's freezes the chain as fork evidence, and that check runs ahead
-        // of the contiguity check, so it holds while the gap below is still
-        // open. Contiguity then means a chain advances by one from sequence one,
-        // so nothing above the floor is reachable until the record at the floor
-        // sequence has itself been accepted. The floor is therefore crossed only
-        // by the pinned history, whether it arrives in one slice or in many.
-        //
-        // What a discarded candidate added there was atomicity of the prefix
-        // below the floor, and it cost the chain its only way forward: a floor
-        // is installed only strictly above the local head, `accept_gated_with`
-        // offers one operation per call, and a peer issues a checkpoint at the
-        // end of every session (`ROLLBACK_PROTECTION.md` §6). So an ordinary
-        // checkpoint stopped its author's chain permanently, and durably —
-        // §7 there requires the opposite, since a device restored from backup
-        // sets its floor before it accepts any operation and must then reach it
-        // one batch at a time.
-        //
-        // A revocation point is different. `REVOCATION.md` §7 accepts a record
-        // at or below the point only when the chain forward from it reaches
-        // `final_accepted_operation_digest`, and `check_inner` cannot see that:
-        // it looks backwards, and a record at sequence one needs no predecessor
-        // at all. A revoked device keeps its signing key, so without the forward
-        // condition it can author a fresh branch below the point that the issuer
-        // never saw and no other rule refuses. The path below therefore takes a
-        // record it cannot place on the pinned branch as branch learning alone,
-        // through the received-record cache and not through accepted state.
         match device.status() {
             DeviceStatus::Active => self.accept_inner(operation, membership, None),
             DeviceStatus::Revoked { sequence, digest } => {
                 let pinned = self.revoked_branch_holds(operation, sequence, &digest);
                 match self.check_inner(operation, membership, Some((sequence, digest))) {
-                    // `check_inner` verified the signature before it reached
-                    // this outcome, so the held record is authentic and its
-                    // own digest names the step it contributes to the branch.
                     Ok(ApplyOutcome::Applied) if !pinned => {
                         self.note_revoked_link(operation);
                         Ok(ApplyOutcome::PendingGap)
@@ -417,7 +340,6 @@ impl OperationLog {
         }
     }
 
-    /// Accepts a signed checkpoint without lowering any local floor.
     pub fn accept_checkpoint(
         &mut self,
         checkpoint: &Checkpoint,
@@ -451,10 +373,6 @@ impl OperationLog {
             ));
         }
 
-        // A checkpoint already authenticated and retained by this log remains
-        // an exact replay after a signed enrollment advances membership. It
-        // contributes no new floors or authority. Unknown older checkpoints
-        // still require the current membership below.
         if self.checkpoints.get(checkpoint.issuer_device_id()) == Some(&checkpoint.commitment()) {
             self.retire_revoked_floors(membership);
             return Ok(CheckpointOutcome::Unchanged);
@@ -466,12 +384,6 @@ impl OperationLog {
             "checkpoint membership is not current"
         );
 
-        // One pure pass names every floor the checkpoint raises and catches
-        // every conflict before any state moves. A checkpoint that fails
-        // therefore changes nothing, and one that succeeds changes exactly
-        // the floors and the issuer commitment, which is what lets the
-        // durable layer take the outcome in place instead of trial-cloning
-        // the whole log per checkpoint.
         let mut pending: BTreeMap<Id, AcceptedHead> = BTreeMap::new();
         let mut raised = false;
         for checkpoint_head in checkpoint.heads() {
@@ -526,10 +438,6 @@ impl OperationLog {
         }
         self.retire_revoked_floors(membership);
         self.floors.extend(pending);
-        // Retain the latest checkpoint, not the last offered one: floors only
-        // move up, so a replayed older checkpoint raises nothing and must not
-        // displace the commitment a fresher checkpoint installed - a regressed
-        // commitment is what breaks fork reporting against the issuer.
         if raised || !self.checkpoints.contains_key(checkpoint.issuer_device_id()) {
             self.checkpoints
                 .insert(*checkpoint.issuer_device_id(), checkpoint.commitment());
@@ -541,7 +449,6 @@ impl OperationLog {
         })
     }
 
-    /// Establishes a new device's first freshness floor from its enrollment.
     pub fn bootstrap_from_enrollment(
         &mut self,
         enrollment: &EnrollmentRecord,
@@ -627,7 +534,6 @@ impl OperationLog {
         Ok(CheckpointOutcome::Raised)
     }
 
-    /// Atomically accepts one device's chain through its checkpoint floor.
     pub fn accept_device_chain(
         &mut self,
         operations: &[Operation],
@@ -668,7 +574,6 @@ impl OperationLog {
         Ok(outcomes)
     }
 
-    /// Atomically accepts a contiguous revoked-device chain through its pinned point.
     pub fn accept_revoked_chain(
         &mut self,
         operations: &[Operation],
@@ -722,13 +627,11 @@ impl OperationLog {
         Ok(outcomes)
     }
 
-    /// Fork evidence for a frozen device chain.
     #[must_use]
     pub fn fork(&self, device_id: &Id) -> Option<&ForkEvidence> {
         self.forks.get(device_id)
     }
 
-    /// Records that the user has seen a fork report without unfreezing it.
     pub fn acknowledge_fork(&mut self, device_id: &Id) -> Result<()> {
         let evidence = self
             .forks
@@ -738,7 +641,6 @@ impl OperationLog {
         Ok(())
     }
 
-    /// Clears a frozen chain only after membership accepted its revocation.
     pub fn resolve_by_revocation(
         &mut self,
         device_id: &Id,
@@ -776,15 +678,6 @@ impl OperationLog {
         }
     }
 
-    /// Validates one offered operation against the accepted log, §4, and
-    /// touches nothing.
-    ///
-    /// Every check precedes every write, which is what lets the durable layer
-    /// take an accepted operation in place and undo the commit it could not
-    /// persist, and what lets [`Self::author`] trial an operation without
-    /// cloning the log. A conflict returns a bare
-    /// [`ChurStatus::SyncChainFork`]; a caller that keeps state turns it into
-    /// evidence with [`Self::freeze`], and one that does not lets it bubble.
     fn check_inner(
         &self,
         operation: &Operation,
@@ -887,14 +780,9 @@ impl OperationLog {
         }
 
         for observed in operation.observed_heads() {
-            // The enrolled author can have observed a device whose signed
-            // enrollment has not arrived yet. The dependency has no authority.
             let Some(device) = membership.device(observed.device_id()) else {
                 return Ok(ApplyOutcome::PendingCause);
             };
-            // A still-authorized signer can retain an observation made before
-            // it learned the revocation. That claim grants no authority to the
-            // revoked device and cannot require its forbidden future records.
             let required = match device.status() {
                 DeviceStatus::Active => observed.device_sequence(),
                 DeviceStatus::Revoked { sequence, .. } => observed.device_sequence().min(sequence),
@@ -913,11 +801,6 @@ impl OperationLog {
         Ok(ApplyOutcome::Applied)
     }
 
-    /// Commits one operation [`Self::check_inner`] has just accepted.
-    ///
-    /// A commit only appends: one accepted record, one operation identifier,
-    /// and one head that replaces exactly the predecessor the operation
-    /// chains to. That shape is what makes [`Self::undo_accept`] exact.
     fn commit_inner(&mut self, operation: &Operation) {
         let digest = operation.digest();
         self.accepted.insert(
@@ -937,20 +820,6 @@ impl OperationLog {
         );
     }
 
-    /// Exactly undoes the commit of one operation the caller did not, or no
-    /// longer can, persist or admit.
-    ///
-    /// The durable layer takes an accepted operation in before its catalog
-    /// transaction, so a gate that refuses the record and a transaction that
-    /// fails both have to give the log back the state the operation found.
-    /// The inverse is exact because `Self::commit_inner` only appends: the
-    /// accepted record and the operation identifier are removed by key, and
-    /// the head returns to the predecessor the operation itself chains to, or
-    /// disappears when the operation was the device's first. The contract is
-    /// that the last commit for this exact operation is the one being undone,
-    /// which the debug assertion states; anything else is a caller bug.
-    /// A `Self::note_revoked_link` learning is a received-record cache and
-    /// not accepted state, so it survives the undo.
     pub fn undo_accept(&mut self, operation: &Operation) {
         let device_id = *operation.device_id();
         let sequence = operation.device_sequence();
@@ -1004,12 +873,6 @@ impl OperationLog {
         ))
     }
 
-    /// Remembers what one received record of a revoked device chains to.
-    ///
-    /// The key is the digest of the record, and that digest binds both the
-    /// sequence and the previous hash it is stored with. A fabricated record
-    /// therefore describes only itself: it enters no branch it does not already
-    /// belong to.
     fn note_revoked_link(&mut self, operation: &Operation) {
         self.revoked_links.insert(
             (*operation.device_id(), operation.digest()),
@@ -1020,22 +883,7 @@ impl OperationLog {
         );
     }
 
-    /// Whether the record sits on the branch its revocation point pins.
-    ///
-    /// `REVOCATION.md` §7 accepts a record at or below the point only when the
-    /// chain forward from it reaches `final_accepted_operation_digest`. The
-    /// receiver gets one record at a time and cannot look forward, so it tests
-    /// the same condition backwards: it starts at the pinned digest and follows
-    /// `previous_operation_hash` down through the records it holds. Each step
-    /// is named by the digest of the record that carries it, so the walk
-    /// follows the pinned branch alone. A receiver that does not hold every
-    /// record between the point and this one gets `false` and holds this one,
-    /// so the whole span from the point down must reach one inbox together.
-    ///
-    /// The walk decides one record only, and every accepted record still enters
-    /// through the ordinary contiguity rule, so an accepted chain still starts
-    /// at sequence one and `sync_log::load` still replays it upward.
-    // ponytail: one descent per offered record, so a tail of length L costs
+    // shortcut: one descent per offered record, so a tail of length L costs
     // O(L^2) map reads to admit. Cache the highest proven sequence per device
     // if a long revoked import ever shows up in a profile.
     fn revoked_branch_holds(
@@ -1051,8 +899,6 @@ impl OperationLog {
         }
         let mut sequence = cutoff_sequence;
         let mut digest = *cutoff_digest;
-        // The walk descends by one sequence per step and visits each held link
-        // at most once, so the map length bounds it.
         for _ in 0..=self.revoked_links.len() {
             if sequence == target {
                 return digest == operation.digest();
@@ -1090,9 +936,6 @@ impl OperationLog {
         device_id: Id,
         checkpoint: &Checkpoint,
     ) -> Result<CheckpointOutcome> {
-        // The pure pass that names this rejection has moved no state, so the
-        // accepted records this log holds are exactly the ones the checkpoint
-        // conflicts against.
         let accepted_record = checkpoint
             .heads()
             .iter()
@@ -1113,7 +956,6 @@ impl OperationLog {
         ))
     }
 
-    /// Latest accepted head for one device.
     #[must_use]
     pub fn head(&self, device_id: &Id) -> Option<(u64, Commitment)> {
         self.heads
@@ -1121,7 +963,6 @@ impl OperationLog {
             .map(|head| (head.sequence, head.digest))
     }
 
-    /// Latest accepted causal position for every device chain.
     pub fn latest_operations(&self) -> Result<BTreeMap<Id, CausalStamp>> {
         self.heads
             .iter()
@@ -1148,7 +989,6 @@ impl OperationLog {
             .collect()
     }
 
-    /// Durable checkpoint floor for one device.
     #[must_use]
     pub fn floor(&self, device_id: &Id) -> Option<(u64, Commitment)> {
         self.floors
@@ -1156,7 +996,6 @@ impl OperationLog {
             .map(|floor| (floor.sequence, floor.digest))
     }
 
-    /// Latest accepted checkpoint commitment from one issuer.
     #[must_use]
     pub fn checkpoint_commitment(&self, issuer_device_id: &Id) -> Option<&Commitment> {
         self.checkpoints.get(issuer_device_id)
@@ -1305,10 +1144,6 @@ mod tests {
         let mut log = OperationLog::new();
         assert!(log.accept(&first, &membership).expect("first") == ApplyOutcome::Applied);
 
-        // The durable layer takes an applied operation in before its catalog
-        // transaction, so a gate refusal undoes the commit, and the device may
-        // then offer a different record at the same sequence against the same
-        // predecessor.
         let refused = operation(&key, 2, first.digest(), 6);
         assert!(log.accept(&refused, &membership).expect("refused") == ApplyOutcome::Applied);
         log.undo_accept(&refused);
@@ -1318,8 +1153,6 @@ mod tests {
         assert!(log.accept(&admitted, &membership).expect("admitted") == ApplyOutcome::Applied);
         assert_eq!(log.head(&id(2)), Some((2, admitted.digest())));
 
-        // The inverse is exact down to a device's first record, whose commit
-        // also created the head the undo removes.
         log.undo_accept(&admitted);
         log.undo_accept(&first);
         assert_eq!(log.head(&id(2)), None);
@@ -1529,9 +1362,6 @@ mod tests {
                 .expect("checkpoint")
                 == CheckpointOutcome::Raised
         );
-        // An operation below the floor builds toward it, so it is accepted:
-        // §7 of `ROLLBACK_PROTECTION.md` has a restored device set its floor
-        // before it accepts anything and then reach it one batch at a time.
         assert!(
             log.accept(&first, &membership).expect("toward the floor") == ApplyOutcome::Applied
         );
@@ -1646,7 +1476,6 @@ mod tests {
         );
     }
 
-    /// Membership with device 6 enrolled and active, and the keys to revoke it.
     fn enrolled_second_device() -> (
         MembershipState,
         DeviceSigningKey,
@@ -1678,7 +1507,6 @@ mod tests {
         (membership, issuer_key, revoked_key, enrollment.commitment())
     }
 
-    /// Accepts the revocation of device 6 at one signed revocation point.
     fn revoke_second_device(
         membership: &mut MembershipState,
         issuer_key: &DeviceSigningKey,
@@ -1760,12 +1588,8 @@ mod tests {
         );
 
         let mut log = OperationLog::new();
-        // `REVOCATION.md` §7: the receiver holds no record between this one and
-        // the revocation point, so it cannot see the chain reach the point.
         assert!(log.accept(&first, &membership).expect("unpinned") == ApplyOutcome::PendingGap);
         assert!(log.head(&id(6)).is_none());
-        // The record at the point names the record below it. The branch is then
-        // known, and the chain is admitted one operation per call.
         assert!(
             log.accept(&second, &membership).expect("at the point") == ApplyOutcome::PendingGap
         );
@@ -1819,9 +1643,6 @@ mod tests {
             2,
             second.digest(),
         );
-        // The revoked device keeps its signing key and authors a first
-        // operation on a branch the issuer never saw. A receiver enrolled after
-        // the revocation holds the point and no record of this device.
         let fabricated = operation_for(&revoked_key, id(6), 1, [0; 32], 13);
         assert!(fabricated.digest() != first.digest());
 
@@ -1830,8 +1651,6 @@ mod tests {
             log.accept(&fabricated, &membership).expect("unpinned") == ApplyOutcome::PendingGap
         );
         assert!(log.head(&id(6)).is_none());
-        // The record at the point pins one branch. The fabricated record is not
-        // on it, however often the server offers it.
         assert!(
             log.accept(&second, &membership).expect("at the point") == ApplyOutcome::PendingGap
         );
@@ -1911,8 +1730,6 @@ mod tests {
             second.digest(),
         );
 
-        // The active author's old observation waits only for the signed
-        // revocation point; the forbidden suffix is not its dependency.
         let above = Operation::seal(
             id(20),
             id(1),
@@ -1934,8 +1751,6 @@ mod tests {
         );
         assert!(log.fork(&id(2)).is_none());
 
-        // An author that had not yet observed the revocation may still name
-        // the device at or below the point; that op waits for its cause.
         let below = Operation::seal(
             id(22),
             id(1),
@@ -2084,8 +1899,6 @@ mod tests {
             log.accept_checkpoint(&newer, &membership).expect("newer") == CheckpointOutcome::Raised
         );
         assert_eq!(log.checkpoint_commitment(&id(2)), Some(&newer.commitment()));
-        // The replayed older checkpoint raises no floor and must leave the
-        // retained commitment alone.
         assert!(
             log.accept_checkpoint(&older, &membership).expect("replay")
                 == CheckpointOutcome::Unchanged
@@ -2100,7 +1913,6 @@ mod tests {
         let first = operation_for(&revoked_key, id(6), 1, [0; 32], 10);
         let second = operation_for(&revoked_key, id(6), 2, first.digest(), 11);
         let third = operation_for(&revoked_key, id(6), 3, second.digest(), 12);
-        // The receiver took the first operation while the device was active.
         let mut log = OperationLog::new();
         assert!(log.accept(&first, &membership).expect("active") == ApplyOutcome::Applied);
         revoke_second_device(
@@ -2110,13 +1922,10 @@ mod tests {
             3,
             third.digest(),
         );
-        // The revoked device forges a successor of the accepted head and never
-        // offers the rest of its real chain.
         let forged = operation_for(&revoked_key, id(6), 2, first.digest(), 14);
         assert!(forged.digest() != second.digest());
         assert!(log.accept(&forged, &membership).expect("unpinned") == ApplyOutcome::PendingGap);
         assert_eq!(log.head(&id(6)), Some((1, first.digest())));
-        // The genuine tail still applies, one operation per call.
         assert!(log.accept(&third, &membership).expect("at the point") == ApplyOutcome::PendingGap);
         assert!(
             log.accept(&forged, &membership).expect("still unpinned") == ApplyOutcome::PendingGap

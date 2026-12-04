@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** `DESIGN.md` §13.1 and §13.4: what a tap on the viewer does to its chrome. */
 class ViewerChromeTest {
 
     @Test
@@ -32,7 +31,6 @@ class ViewerChromeTest {
         assertFalse(chrome.visible(pinned = false))
     }
 
-    /** §13.2: a tap on a video reaches its player, and the chrome follows the player's controls. */
     @Test
     fun the_chrome_goes_with_the_player_controls_unless_it_is_pinned() {
         val chrome = ViewerChrome()

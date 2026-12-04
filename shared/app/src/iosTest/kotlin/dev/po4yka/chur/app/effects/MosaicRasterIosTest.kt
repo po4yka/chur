@@ -16,7 +16,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Real Skia canvas tests. Android host stubs cannot verify these pixel results. */
 class MosaicRasterIosTest {
     @Test
     fun an_opaque_frame_has_no_feather_and_a_replacement_frame_clears_old_pixels() {

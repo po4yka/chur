@@ -64,8 +64,6 @@ def main():
                 name = match[1]
                 native_frames[name] = {"transfer": int(match[2]), "standard": int(match[3]), "range": int(match[4])}
                 if name in expected:
-                    # A decoder callback can precede SurfaceFlinger's first
-                    # composition. Wait inside the test's five-second hold.
                     until = time.monotonic() + 4
                     last_error = "No app video output observed"
                     while True:

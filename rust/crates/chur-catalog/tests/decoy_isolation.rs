@@ -1,15 +1,3 @@
-//! The isolation matrix of `docs/security/DECOY_VAULT.md` §11.
-//!
-//! A decoy vault is an independently encrypted identity, not a filtered view.
-//! §1 lists what real and decoy must not share, §2 makes the session opaque,
-//! §5 bounds the one timing signal, and §10 states the claim precisely: the
-//! defence is indistinguishability, not concealment, so nothing reachable from
-//! inside the application may differ according to whether a sibling exists.
-//!
-//! Every test here creates two complete identities in one storage root, which
-//! is what `paths::REGISTRY_MAX` has always admitted, and then tries to find a
-//! way from one to the other.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use chur_catalog::paths::{REGISTRY_MAX, VaultRoot};
@@ -31,7 +19,6 @@ fn scratch_root() -> VaultRoot {
     VaultRoot::new(path)
 }
 
-/// Two independent identities in one root, real first.
 fn two_identities() -> (VaultRoot, Session, Session) {
     let root = scratch_root();
     let real = vault::create(&root, REAL, NOW)
@@ -52,7 +39,6 @@ fn rejection<T>(outcome: Result<T>) -> ChurStatus {
     error.status()
 }
 
-/// §1: real and decoy share no root, no catalog key, and no object namespace.
 #[test]
 fn the_two_identities_share_no_key_and_no_namespace() {
     let (_root, real, decoy) = two_identities();
@@ -74,8 +60,6 @@ fn the_two_identities_share_no_key_and_no_namespace() {
         "the two identities share a catalog file"
     );
 
-    // Every slot identity is its own, so no descriptor names a slot of the
-    // other identity.
     let real_slots: Vec<_> = real.slots().iter().map(|(id, _, _)| *id).collect();
     let decoy_slots: Vec<_> = decoy.slots().iter().map(|(id, _, _)| *id).collect();
     for slot in &real_slots {
@@ -83,14 +67,10 @@ fn the_two_identities_share_no_key_and_no_namespace() {
     }
 }
 
-/// §11: a correct credential opens only its own data. The strongest form of
-/// that is content: an object imported into one identity is invisible to the
-/// other, and its container is not in the other's store.
 #[test]
 fn a_credential_opens_only_its_own_content() {
     let (root, mut real, mut decoy) = two_identities();
 
-    // Two collections, one per identity, and neither is visible to the other.
     let real_collection = chur_media_stub::collection(&mut real);
     let decoy_collection = chur_media_stub::collection(&mut decoy);
     assert_ne!(real_collection, decoy_collection);
@@ -123,8 +103,6 @@ fn a_credential_opens_only_its_own_content() {
         "an album written to one identity is visible in the other"
     );
 
-    // Reopening the decoy from disk gives the same answer, so the isolation is
-    // in the storage rather than in the two live handles.
     real.lock().expect("lock");
     decoy.lock().expect("lock");
     let reopened = vault::unlock_with_password(&root, DECOY, NOW).expect("unlock decoy");
@@ -135,8 +113,6 @@ fn a_credential_opens_only_its_own_content() {
     );
 }
 
-/// §2 and §11: a wrong credential produces the external failure a sibling
-/// credential produces, and one identity's credential never opens the other.
 #[test]
 fn a_sibling_credential_fails_exactly_as_a_wrong_one_does() {
     let (root, mut real, mut decoy) = two_identities();
@@ -162,9 +138,6 @@ fn a_sibling_credential_fails_exactly_as_a_wrong_one_does() {
         ChurStatus::AuthenticationFailed
     );
 
-    // And a root with one identity fails the same way, so "no sibling exists"
-    // and "the sibling was not opened" are one observation, which is what §10
-    // requires.
     let lonely = scratch_root();
     vault::create(&lonely, REAL, NOW)
         .expect("one")
@@ -187,10 +160,6 @@ fn a_sibling_credential_fails_exactly_as_a_wrong_one_does() {
     );
 }
 
-/// §11 and §4: storage inspection finds no semantic real-or-decoy label.
-///
-/// Every name below the registry is the hexadecimal of an opaque random
-/// identifier, and §4 forbids obvious labels such as `real/` and `decoy/`.
 #[test]
 fn no_path_in_the_root_names_which_identity_it_belongs_to() {
     let (root, mut real, mut decoy) = two_identities();
@@ -227,8 +196,6 @@ fn no_path_in_the_root_names_which_identity_it_belongs_to() {
     }
     assert!(walked > 4, "the walk found nothing to check");
 
-    // The two registry entries are indistinguishable by name: both are 32
-    // hexadecimal characters and neither encodes an order.
     let names = root.registry_names().expect("names");
     assert_eq!(names.len(), REGISTRY_MAX);
     for name in &names {
@@ -237,8 +204,6 @@ fn no_path_in_the_root_names_which_identity_it_belongs_to() {
     }
 }
 
-/// §11: locking one identity does not reach the other's session, and process
-/// death returns to the locked state for both.
 #[test]
 fn locking_one_identity_leaves_the_other_untouched() {
     let (root, mut real, decoy) = two_identities();
@@ -248,8 +213,6 @@ fn locking_one_identity_leaves_the_other_untouched() {
     assert!(decoy.is_unlocked(), "locking one identity locked the other");
     assert!(store::albums(decoy.catalog_ref().unwrap()).is_ok());
 
-    // Dropping both is process death. Nothing is openable afterwards without a
-    // credential, which is the state a cold launch starts in.
     drop(real);
     drop(decoy);
     assert_eq!(root.registry_names().expect("names").len(), REGISTRY_MAX);
@@ -259,8 +222,6 @@ fn locking_one_identity_leaves_the_other_untouched() {
     );
 }
 
-/// §8: recovery secrets are independent, and recovering one must not reveal
-/// that another exists.
 #[test]
 fn recovery_of_one_identity_says_nothing_about_the_other() {
     let (root, mut real, mut decoy) = two_identities();
@@ -287,8 +248,6 @@ fn recovery_of_one_identity_says_nothing_about_the_other() {
         decoy_id
     );
 
-    // A phrase for neither fails as a wrong phrase does, with no hint that two
-    // identities were tried.
     let stranger = chur_crypto::recovery::to_phrase(&random::secret::<32>().unwrap());
     assert_eq!(
         rejection(vault::unlock_with_recovery(&root, &stranger, NOW)),
@@ -296,10 +255,6 @@ fn recovery_of_one_identity_says_nothing_about_the_other() {
     );
 }
 
-/// §11: a migration can process one vault without opening its sibling.
-///
-/// The schema opens per identity, so running it on one leaves the other's
-/// catalog generation untouched.
 #[test]
 fn a_schema_open_touches_one_identity_only() {
     let (root, mut real, mut decoy) = two_identities();
@@ -327,10 +282,6 @@ fn a_schema_open_touches_one_identity_only() {
     assert_eq!(listed.total_count, 0);
 }
 
-/// `DECOY_VAULT.md` §3 has the user confirm the decoy credential is distinct,
-/// and this is the mechanical half. A second identity created under a
-/// credential that already opens the first would be unreachable forever,
-/// because `KEY_SLOTS.md` §8 returns the first candidate a password opens.
 #[test]
 fn a_second_identity_cannot_take_a_credential_that_already_opens_one() {
     let root = scratch_root();
@@ -345,7 +296,6 @@ fn a_second_identity_cannot_take_a_credential_that_already_opens_one() {
         rejection(vault::create(&root, REAL, NOW)),
         ChurStatus::Conflict
     );
-    // A different credential is admitted, and a third of any kind is not.
     vault::create(&root, DECOY, NOW)
         .expect("second")
         .activate()
@@ -358,13 +308,6 @@ fn a_second_identity_cannot_take_a_credential_that_already_opens_one() {
     );
 }
 
-/// §1 and §10: one identity at a time holds a device slot, and a device slot
-/// opens only the identity that holds it.
-///
-/// A device unlock names no identity and opens the first entry whose slot
-/// authenticates, so a second device slot would let the registry order decide
-/// which vault the platform factor opens. The refusal reads as any device
-/// unlock that is not available.
 #[test]
 fn a_device_slot_belongs_to_one_identity() {
     let (root, mut real, mut decoy) = two_identities();
@@ -396,8 +339,6 @@ fn a_device_slot_belongs_to_one_identity() {
     );
     real.lock().expect("lock");
 
-    // The real identity's Keychain secret opens the real identity and nothing
-    // else.
     assert_eq!(
         vault::unlock_with_apple_keychain(&root, &real_secret, NOW)
             .expect("real")
@@ -405,8 +346,6 @@ fn a_device_slot_belongs_to_one_identity() {
         real_id
     );
 
-    // Once the real identity gives its slot up, the other identity may enroll,
-    // and the old secret opens nothing.
     let mut real = vault::unlock_with_password(&root, REAL, NOW).expect("real again");
     real.remove_slot(&real_slot).expect("remove");
     real.lock().expect("lock");
@@ -428,8 +367,6 @@ fn a_device_slot_belongs_to_one_identity() {
     );
 }
 
-/// A small helper that gives an identity its default collection without
-/// pulling in `chur-media`, which would be a dependency cycle.
 mod chur_media_stub {
     use super::{NOW, Session, random};
     use chur_catalog::model::{COLLECTION_POLICY_VAULT_DEFAULT, COLLECTION_STATUS_ACTIVE};

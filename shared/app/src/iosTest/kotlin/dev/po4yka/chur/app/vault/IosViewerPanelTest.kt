@@ -53,8 +53,6 @@ class IosViewerPanelTest {
         assertTrue(lockButton().tintColor!!.isEqual(UIColor.whiteColor))
         chrome.updateViewer(panel("first").copy(visible = false), viewer(), Color.Blue)
         assertTrue(lockButton().tintColor!!.isEqual(UIColor.whiteColor))
-        // Prospective pop switches to the shell's style; cancellation announces
-        // Viewer again and must restore its privacy control's contrast.
         chrome.navigationController(nav, willShowViewController = root, animated = true)
         assertEquals(UIUserInterfaceStyleUnspecified, nav.navigationBar.overrideUserInterfaceStyle)
         assertTrue(nav.navigationBar.tintColor!!.isEqual(UIColor(red = 0.0, green = 0.0, blue = 1.0, alpha = 1.0)))
@@ -344,8 +342,6 @@ class IosViewerPanelTest {
         val top = nav.topViewController!!
         val retainedBack = top.navigationItem.leftBarButtonItem!!.primaryAction!!
         val retainedExport = top.toolbarItems!!.filterIsInstance<UIBarButtonItem>().single { it.title == "Export" }.primaryAction!!
-        // No chrome.update(navigationBusy=true): this is the route's actual
-        // publication ordering when the Compose detail first becomes visible.
         chrome.updateViewer(panel("first").copy(infoVisible = true), actions, Color.Blue)
         assertFalse(top.navigationItem.leftBarButtonItem!!.enabled)
         assertTrue(top.toolbarItems!!.filterIsInstance<UIBarButtonItem>().all { !it.enabled })

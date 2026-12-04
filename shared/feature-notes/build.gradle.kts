@@ -1,11 +1,3 @@
-// The public Notes shell.
-//
-// `docs/product/DISCREET_MODE.md` requires a shell that is a real application
-// on its own merits, and `docs/security/PLAINTEXT_LIFECYCLE.md` §1 forbids
-// private data in a public store. This module therefore depends on nothing
-// private: it does not see `:shared:core-ffi`, so it cannot reach the vault
-// even by accident.
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
@@ -36,13 +28,6 @@ kotlin {
     }
 }
 
-// The isolation above is a claim until something checks it. This is the check:
-// the public shell declares no dependency on another module of this build, so
-// no later edit can give it a path to the vault without failing `check`.
-//
-// `SECURITY_TEST_PLAN.md` section 13 records SEC-019 as becoming a build-graph
-// assertion once a Gradle build exists. It exists, and this is that assertion
-// for the half of SEC-019 a build graph can see.
 val churPublicShellIsolation = tasks.register("churPublicShellIsolation") {
     description = "Fails when the public Notes shell gains a dependency on another module."
     group = "verification"

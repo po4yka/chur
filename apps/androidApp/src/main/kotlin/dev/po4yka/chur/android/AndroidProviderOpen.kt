@@ -11,7 +11,6 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A foreign open must not retain a caller's credential or block the UI lock callback. */
 internal object AndroidProviderOpen {
     private val slots = Semaphore(4)
 
@@ -22,8 +21,6 @@ internal object AndroidProviderOpen {
         }
         if (!slots.tryAcquire()) throw ChurFailure(ChurStatus.RESOURCE_LIMIT_EXCEEDED, "too many provider opens")
         val pending = Pending()
-        // This worker captures only the resolver, URI, mode, and handoff cell.
-        // The cancellation callback and the caller's credentials stay outside it.
         Thread({ runOpen(resolver, uri, mode, document, pending) }, "chur-provider-open").apply { isDaemon = true }.start()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         try {
@@ -36,12 +33,10 @@ internal object AndroidProviderOpen {
             pending.accepted.set(pending.handle != null)
             return pending.handle
         } finally {
-            // If open returns after cancellation, its own worker closes the foreign FD.
             pending.decision.countDown()
         }
     }
 
-    /** Best effort, no queue: a stalled provider must not retain a failed caller. */
     fun discard(resolver: ContentResolver, uri: Uri, document: Boolean = false) {
         if (!slots.tryAcquire()) return
         try {
@@ -65,13 +60,10 @@ internal object AndroidProviderOpen {
             pending.decision.await()
             if (!pending.accepted.get()) {
                 try { pending.handle?.close() } finally {
-                    // This URI is a new, unpublished destination. Cleanup must not
-                    // keep the cancelled caller or its credential alive.
                     delete(resolver, uri, document)
                 }
             }
         } catch (_: Exception) {
-            // Cleanup can fail or the provider can disappear. No caller waits for it.
         } finally { slots.release() }
     }
 

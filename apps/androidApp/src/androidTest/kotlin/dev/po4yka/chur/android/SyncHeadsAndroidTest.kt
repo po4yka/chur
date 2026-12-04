@@ -11,7 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Calls the new authenticated head export through Android JNI. */
 @RunWith(AndroidJUnit4::class)
 class SyncHeadsAndroidTest {
     @Test

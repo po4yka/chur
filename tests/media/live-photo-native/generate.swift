@@ -1,4 +1,3 @@
-// Procedural test media. No person, location, or third-party media is recorded.
 import Foundation
 import AVFoundation
 import ImageIO
@@ -62,7 +61,6 @@ writer.finishWriting { done.signal() }; done.wait()
 precondition(writer.status == .completed, "movie write")
 print("Generated matched photo/movie with audio and timed still marker")
 
-// Build the portable immutable package from these exact fixture bytes.
 import CryptoKit
 func be<T: FixedWidthInteger>(_ value: T) -> Data { var n = value.bigEndian; return withUnsafeBytes(of: &n) { Data($0) } }
 var table = Data(), payload = Data()

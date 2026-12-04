@@ -1,5 +1,3 @@
-//! Aggregate convergence behavior for decrypted operation payloads.
-
 #![allow(clippy::expect_used)]
 
 use chur_core::Id;
@@ -296,10 +294,6 @@ fn a_commit_and_edit_of_an_older_generation_land_in_both_arrival_orders() {
         &restore,
     );
 
-    // The edit and the commit are concurrent with the delete-and-restore pair
-    // on the second device. Whichever order the operations arrive in, the
-    // retained state must end up the same: gating the older generation as
-    // Obsolete silently dropped them whenever the restore replayed first.
     let mut ordered = MaterializedState::new();
     for (op, payload) in [
         (&create_operation, &create),
@@ -516,8 +510,6 @@ fn a_rejected_tag_leaves_no_partial_state_behind() {
         Vec::new(),
         &first,
     );
-    // Same operation identifier, different content: the set refuses it after
-    // the tag name register would already have taken the new name.
     let reused = tag(31, "Other");
     let reused_operation = operation(
         &key,

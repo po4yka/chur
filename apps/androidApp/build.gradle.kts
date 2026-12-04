@@ -1,23 +1,9 @@
-// The Android host application.
-//
-// `docs/ARCHITECTURE.md` §9 keeps feature modules free of platform key
-// implementations and FFI symbols: features depend on interfaces, and only the
-// composition root binds them. This module is that composition root and holds
-// nothing else — no screen, no vault logic, and no encoder.
-//
-// It packages `libchur_jni` for every ABI. The library is built by Cargo
-// (ADR-0040), not by CMake, so the packaging is a copy into `jniLibs` rather
-// than an `externalNativeBuild`.
-
 plugins {
-    // AGP 9 carries Kotlin support itself; the kotlin-android plugin is no
-    // longer applied and applying it is an error.
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.compose.multiplatform)
 }
 
-/** The only Android ABIs the Rust adapter is built for and the APK may ship. */
 val androidAbis =
     mapOf(
         "arm64-v8a" to "aarch64-linux-android",
@@ -33,9 +19,6 @@ android {
         libs.versions.androidCompileSdk
             .get()
             .toInt()
-    // The pinned NDK of the version catalog: AGP uses it for its own tasks
-    // and installs it when it is missing, and the native build script below
-    // resolves the same version, so no machine picks a newest installed one.
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
@@ -80,9 +63,6 @@ android {
 
     signingConfigs {
         create("release") {
-            // CI supplies a temporary file; local builds can point at the
-            // keystore kept outside the repository. A missing file makes
-            // assembleRelease fail instead of producing an unsigned APK.
             storeFile = file(System.getenv("CHUR_RELEASE_KEYSTORE") ?: "missing-release-keystore.p12")
             storePassword = System.getenv("CHUR_RELEASE_PASSWORD") ?: ""
             keyAlias = "chur-release"
@@ -117,9 +97,6 @@ dependencies {
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    // The background schedule of `SYNC_PROTOCOL_V1.md` §7: the worker pulls
-    // and stages while locked, and the next unlock applies what it staged.
-    // The system security patch line of `ANDROID.md` §25.1, ADR-0059.
     implementation(libs.androidx.security.state)
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)
@@ -132,21 +109,9 @@ dependencies {
     androidTestImplementation(libs.androidx.media3.ui)
 }
 
-// ---------------------------------------------------------------------------
-// The native libraries
-// ---------------------------------------------------------------------------
-
 val rustDirectory = rootProject.layout.projectDirectory.dir("rust")
 val cargoTargetDirectory = rustDirectory.dir("target")
 
-/**
- * Builds `libchur_jni` for every Android ABI.
- *
- * It shells out to the script rather than to Cargo directly, because the script
- * is where the NDK discovery, the linker variables, the `PATH` the vendored
- * OpenSSL needs, and the symbol check already live; duplicating them here would
- * mean two places to fix when an NDK layout changes.
- */
 val cargoBuildAndroid =
     tasks.register<Exec>("cargoBuildAndroid") {
         group = "build"
@@ -154,9 +119,6 @@ val cargoBuildAndroid =
         workingDir = rootProject.layout.projectDirectory.asFile
         commandLine("scripts/build-native-targets.sh", "android")
         environment("CARGO_TARGET_DIR", cargoTargetDirectory.asFile.absolutePath)
-        // The pinned NDK of the version catalog: the script prefers exactly
-        // this one over the newest installed, so the cross-compilation does
-        // not change with the machine that runs it.
         environment("CHUR_NDK_VERSION", libs.versions.ndk.get())
         inputs.dir(rustDirectory.dir("crates"))
         inputs.file(rustDirectory.file("Cargo.toml"))
@@ -168,33 +130,13 @@ val cargoBuildAndroid =
         }
     }
 
-/**
- * Stages the built libraries into the layout the packager expects.
- *
- * AGP 9 refuses a `Provider` in the source-set API, because it cannot tell a
- * generated directory from a static one and would lose the task dependency.
- * The Variant API below is the supported way to say "generated", and it carries
- * the dependency, so a build that changed a Rust export cannot package a stale
- * library.
- */
 abstract class StageJniLibraries : DefaultTask() {
-    /**
-     * The ABI directory name of each built library, keyed by its path.
-     *
-     * It is one map rather than a file collection beside a list of names. A
-     * `ConfigurableFileCollection` iterates in unspecified order, so pairing it
-     * with a parallel list would package a library under the wrong ABI whenever
-     * that order changed, and an APK whose arm64 directory holds an x86 library
-     * fails at `System.loadLibrary` on a device and nowhere earlier.
-     */
     @get:Input
     abstract val librariesByAbi: MapProperty<String, String>
 
-    /** The same files, so Gradle can tell when the build is up to date. */
     @get:InputFiles
     abstract val libraries: ConfigurableFileCollection
 
-    /** The staged `jniLibs` tree. */
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 

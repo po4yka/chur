@@ -22,12 +22,12 @@ class DragPlacementTest {
         val child = album(4, "Child", 0, a.albumId)
         val albums = listOf(a, b, c, child)
 
-        assertNull(albumDrop(b, a, AlbumPlacement.AFTER, albums)) // already after A
+        assertNull(albumDrop(b, a, AlbumPlacement.AFTER, albums))
         assertEquals(null, albumDrop(a, c, AlbumPlacement.AFTER, albums)?.before)
         assertEquals(a.id, albumDrop(c, a, AlbumPlacement.BEFORE, albums)?.before?.id)
         assertNull(albumDrop(a, child, AlbumPlacement.INSIDE, albums))
         assertEquals(b.id, albumDrop(child, b, AlbumPlacement.INSIDE, albums)?.parent?.id)
-        assertNull(rootAlbumDrop(c, albums)) // already the last root
+        assertNull(rootAlbumDrop(c, albums))
         assertEquals(null, rootAlbumDrop(child, albums)?.parent)
         val card = Rect(0f, 0f, 100f, 100f)
         assertEquals(AlbumPlacement.BEFORE, albumPlacement(Offset(50f, 10f), card))

@@ -1,5 +1,3 @@
-//! Sharing identity provisioning through the real C ABI.
-
 #![allow(clippy::expect_used)]
 #![expect(unsafe_code, reason = "the test drives the C ABI pointer contract")]
 
@@ -453,8 +451,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
         0
     );
 
-    // The original existed before the grant. Author it only after its complete
-    // ciphertext is available, then deliver the signed content to the second vault.
     let mut publication = vec![0u8; 8192];
     let zero = [0u8; 16];
     assert_eq!(
@@ -569,8 +565,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
     assert_eq!(plan.u64().expect("planned length"), ciphertext.len() as u64);
     plan.finish().expect("plan");
 
-    // The signed content log carries a commitment only. The receiver requests
-    // this exact object with a disposable key before it can open its container.
     let request_input = [
         collection_id.as_bytes().as_slice(),
         shared_object_id.as_bytes().as_slice(),
@@ -767,8 +761,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
         0
     );
 
-    // Simulate a disk/SQL failure after the verified container rename but
-    // before catalog activation. A later finish must recover this window.
     assert_eq!(unsafe { chur_session_close(recipient_session) }, 0);
     let mut interrupted = chur_catalog::vault::unlock_with_password(&recipient_root, PASSWORD, 1)
         .expect("recipient unlock for interrupted activation");
@@ -1095,8 +1087,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
             .expose(),
         collection_key.expose()
     );
-    // Local permanent deletion must leave no content key reachable through
-    // old public requests, grants, signed logs, retained epoch keys or root.
     chur_catalog::deletion::begin(received.catalog().expect("catalog"), &shared_object_id)
         .expect("begin recipient erasure");
     chur_catalog::deletion::erase_with_sync(
@@ -1168,7 +1158,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
         )
         .is_err()
     );
-    // A backup created after erasure retains the tombstone and no object key.
     let mut package = std::io::Cursor::new(Vec::new());
     chur_media::backup::create(
         &mut received,
@@ -1252,22 +1241,6 @@ fn identity_provisioning_is_private_atomic_and_idempotent() {
     std::fs::remove_dir_all(recipient_path).expect("cleanup recipient");
 }
 
-/// A data-plane record above the control-plane argument bound reaches the parser.
-///
-/// `FFI_CONTRACT.md` section 6.11 admits an acceptance bundle of up to 16 MiB
-/// and section 6.13 admits recipient evidence of up to 16 MiB. Both borrowed
-/// through the control-plane helper, whose own bound is 64 KiB, so every input
-/// between the two ceilings failed as `INVALID_INPUT` before it was parsed and
-/// the documented ceiling was unreachable.
-///
-/// No session is needed: in both exports the length check, the borrow and the
-/// decode all precede the registry lookup, so handle zero never reaches it. The
-/// buffer is one byte past the argument bound rather than 16 MiB, because the
-/// bound being proved is the argument one. A zeroed record decodes as version
-/// zero, so the parser answers `UNSUPPORTED_VERSION` — a status neither
-/// rejected size can produce, which is what makes the assertion discriminate:
-/// the old 64 KiB refusal is `INVALID_INPUT` and the 16 MiB refusal is
-/// `RESOURCE_LIMIT_EXCEEDED`.
 #[test]
 fn a_sharing_record_above_the_argument_bound_reaches_the_parser() {
     let oversize = vec![0u8; 65_537];

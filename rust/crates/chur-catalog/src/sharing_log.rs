@@ -1,5 +1,3 @@
-//! Durable collection-operation streams in catalog v4.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -31,36 +29,23 @@ thread_local! {
     static LOG_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Result of keyed acceptance, which can also refuse a record for good.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Accepted {
-    /// The log handled the record as the protocol outcome says.
     Outcome(ApplyOutcome),
-    /// The record is authenticated but is not accepted, and no operation row of it was stored.
-    /// A permanent verdict, or a record of a member stream that forked.
     Rejected,
 }
 
-/// What persisting a freshly accepted operation did.
 enum Persisted {
-    /// The operation is stored and the log revision moves to this value.
     Stored(u64),
-    /// The operation was not stored; the caller undoes the in-place accept and reports this.
     Refused(Accepted),
 }
 
-/// One durable locally authored record that the transport must publish.
 pub struct OutboundRecord {
-    /// Monotonic catalog row cursor. Collection logs are append-only and are not vacuumed.
     pub cursor: u64,
-    /// Collection route authenticated when the operation was accepted.
     pub collection_id: Id,
-    /// Complete signed operation bytes.
     pub record: Vec<u8>,
 }
 
-/// Returns at most 64 locally authored records, including tombstones whose
-/// objects no longer exist. The host advances the cursor only after relay ACK.
 pub fn outbound_after(
     db: &CatalogDb,
     local_vault_id: &Id,
@@ -119,13 +104,11 @@ pub fn outbound_after(
     Ok(result)
 }
 
-/// One collection operation log rebuilt from authenticated durable rows.
 pub struct DurableCollectionOperationLog {
     log: CollectionOperationLog,
     revision: u64,
 }
 
-/// One validated log retained only while its decrypted catalog stays open.
 pub(crate) struct CachedCollectionLog {
     selector: Id,
     revision: u64,
@@ -133,7 +116,6 @@ pub(crate) struct CachedCollectionLog {
 }
 
 impl DurableCollectionOperationLog {
-    /// Starts and stores one empty collection epoch stream.
     pub fn provision(
         db: &mut CatalogDb,
         collection_id: Id,
@@ -150,7 +132,6 @@ impl DurableCollectionOperationLog {
         })
     }
 
-    /// Authors and persists the next signed operation in this collection stream.
     #[expect(
         clippy::too_many_arguments,
         reason = "the signed collection operation binds its author and both membership states"
@@ -196,7 +177,6 @@ impl DurableCollectionOperationLog {
         Ok(operation)
     }
 
-    /// Authors a lifecycle operation after its accepted content cause verifies.
     #[expect(
         clippy::too_many_arguments,
         reason = "the signed lifecycle operation binds its keys and both memberships"
@@ -244,7 +224,6 @@ impl DurableCollectionOperationLog {
         Ok(operation)
     }
 
-    /// Validates and stores one operation without advancing memory before SQL commits.
     pub fn accept(
         &mut self,
         db: &mut CatalogDb,
@@ -271,7 +250,6 @@ impl DurableCollectionOperationLog {
         }
     }
 
-    /// Accepts object lifecycle records only after their content cause verifies.
     #[expect(
         clippy::too_many_arguments,
         reason = "the signed record and membership evidence are explicit"
@@ -323,15 +301,12 @@ impl DurableCollectionOperationLog {
                 "object lifecycle requires content-cause validation"
             );
         }
-        // Keyless callers cannot report a refusal, so the log rejects the record below instead.
-        // The verdict is read only, so it runs before the log is touched.
         if keys.is_some()
             && let CollectionAuthorization::Forbidden(_) = collection_membership
                 .classify_collection_operation(operation, payload, issuer_membership)?
         {
             return Ok(Accepted::Rejected);
         }
-        // The log takes the operation in place and every refusal below gives it back with the exact inverse, so no whole-log clone runs per operation.
         let was_forked = self
             .log
             .fork(
@@ -429,8 +404,6 @@ impl DurableCollectionOperationLog {
                     return Err(persist_error);
                 }
                 self.revision = next_revision;
-                // A member's equivocation freezes only that member's stream, so the page goes on.
-                // A source device that forks still fails the page.
                 if keys.is_some()
                     && operation.issuer_identity_vault_id()
                         != collection_membership.source_vault_id()
@@ -443,7 +416,6 @@ impl DurableCollectionOperationLog {
         }
     }
 
-    /// Persists one operation the log has just taken in; a refusal means the caller must undo the in-place accept.
     fn persist_applied(
         &self,
         db: &mut CatalogDb,
@@ -496,14 +468,12 @@ impl DurableCollectionOperationLog {
         Ok(Persisted::Stored(next_revision))
     }
 
-    /// Latest accepted head for one participant.
     #[must_use]
     pub fn head(&self, identity_vault_id: &Id, device_id: &Id) -> Option<(u64, Commitment)> {
         self.log.head(identity_vault_id, device_id)
     }
 }
 
-/// Restores one current collection epoch from authenticated catalog rows.
 pub fn load(
     db: &CatalogDb,
     collection_id: Id,
@@ -620,10 +590,6 @@ pub fn load(
     Ok(DurableCollectionOperationLog { log, revision })
 }
 
-/// Reuses a validated chain until its durable accepted-row revision changes.
-///
-/// The cache is owned by `CatalogDb` and drops when the vault locks. A failed
-/// body leaves no cached state: a committed prefix can be replayed next time.
 #[expect(
     clippy::too_many_arguments,
     reason = "the log's authenticated epoch context is explicit"
@@ -654,7 +620,6 @@ pub fn with_cached_log<T>(
     result
 }
 
-/// Takes the session cache for an author that persists several operations.
 pub fn take_cached_log(
     db: &mut CatalogDb,
     collection_id: Id,
@@ -681,7 +646,6 @@ pub fn take_cached_log(
     Ok(log)
 }
 
-/// Stores only a successfully advanced log under its committed revision.
 pub fn store_cached_log(
     db: &mut CatalogDb,
     selector: Id,
@@ -711,7 +675,6 @@ fn stream_revision(db: &CatalogDb, selector: &Id) -> Result<u64> {
     })
 }
 
-/// Visits the durable local copy of one collection operation stream in order.
 pub fn visit_records(
     db: &CatalogDb,
     selector: &Id,
@@ -753,7 +716,6 @@ pub fn visit_records(
     Ok(())
 }
 
-/// Returns the durable local copy of one collection operation stream.
 pub fn records(db: &CatalogDb, selector: &Id) -> Result<Vec<CollectionOperation>> {
     let mut operations = Vec::new();
     visit_records(db, selector, |operation| {
@@ -763,12 +725,6 @@ pub fn records(db: &CatalogDb, selector: &Id) -> Result<Vec<CollectionOperation>
     Ok(operations)
 }
 
-/// Builds the v6 object index once from already accepted SQLCipher rows.
-///
-/// Old rows passed chain and signature validation when accepted. This replay
-/// checks their stored outer projection, encrypted payload, selector, and
-/// object identity. Issuer evidence is not available on an offline read, so
-/// it does not claim a new signature or causal-chain validation.
 pub fn ensure_object_index(db: &mut CatalogDb, selector: &Id, keys: &KeyDirectory) -> Result<()> {
     let ready: Option<i64> = db
         .connection()
@@ -919,7 +875,6 @@ pub fn ensure_object_index(db: &mut CatalogDb, selector: &Id, keys: &KeyDirector
     })
 }
 
-/// Visits only the signed events indexed for one object.
 pub fn visit_object_records(
     db: &CatalogDb,
     keys: &KeyDirectory,
@@ -986,7 +941,6 @@ pub fn visit_object_records(
     Ok(())
 }
 
-/// Returns a bounded queue of objects changed by accepted signed events.
 pub fn dirty_object_ids(db: &CatalogDb, selector: &Id, limit: usize) -> Result<Vec<(Id, u64)>> {
     ensure!(
         limit > 0 && limit <= 4096,
@@ -1026,7 +980,6 @@ pub fn dirty_object_ids(db: &CatalogDb, selector: &Id, limit: usize) -> Result<V
         .collect()
 }
 
-/// Clears only the revision that the recipient actually reconciled.
 pub fn mark_object_clean(
     db: &mut CatalogDb,
     selector: &Id,
@@ -1195,9 +1148,6 @@ fn insert_object_event(
     Ok(())
 }
 
-/// Hides a recipient copy in the same commit as its signed DeleteObject.
-/// Source default collections are excluded; RestoreObject remains visible only
-/// after the recipient checks and reconciles the full signed lifecycle.
 fn hide_accepted_shared_delete(
     transaction: &Transaction<'_>,
     payload: &OperationPayload,
@@ -1454,7 +1404,6 @@ mod tests {
             .expect("source"),
             ApplyOutcome::Applied
         );
-        // A failed SQL commit must leave the in-memory log exactly as it was.
         insert_operation_raw_v5(&db, &recipient);
         let refused = log.accept(
             &mut db,
@@ -1812,8 +1761,6 @@ mod tests {
                 params![selector.as_bytes().as_slice(), id(5).as_bytes().as_slice()],
             )
             .expect("v5 stream");
-        // v5 had already accepted these signed rows; backfill rechecks the
-        // stored projection and decrypted content, not unavailable issuer evidence.
         insert_operation_raw_v5(&db, &create);
         insert_operation_raw_v5(&db, &operation);
         schema::migrate_v5_to_v6(&mut db).expect("v6");
@@ -2094,7 +2041,6 @@ mod tests {
             container_commitment: [container; 32],
             object_key_commitment: [container; 32],
         };
-        // A Contribute member may not sign the source-only kinds, nor may a READ member sign any.
         let forged_cases = [
             (PermissionProfile::Contribute, create.clone()),
             (PermissionProfile::Contribute, commit(9)),
@@ -2175,7 +2121,6 @@ mod tests {
                 };
                 let source_create = seal(8, id(1), id(2), [0; 32], &create);
                 let source_commit = seal(9, id(1), id(2), source_create.0.digest(), &commit(2));
-                // The member signs a rival creation or commit of the source's object.
                 let forged = seal(10, id(3), id(4), [0; 32], forged_body);
                 let mut keys = KeyDirectory::new(&Key::new([32; 32]), &id(1)).expect("keys");
                 keys.insert(domain).expect("domain");
@@ -2221,7 +2166,6 @@ mod tests {
                     ]
                 };
                 assert_eq!(verdicts, expected);
-                // The rejected record is not stored, and the source's commit is the one planned.
                 let rows: Vec<Vec<u8>> = db
                     .connection()
                     .prepare("SELECT operation_id FROM sharing_operations ORDER BY device_sequence")
@@ -2342,13 +2286,11 @@ mod tests {
             accept(&mut db, &member_first).expect("first"),
             Accepted::Outcome(ApplyOutcome::Applied)
         );
-        // The rival freezes the member stream and is skipped once its evidence is durable.
         assert_eq!(
             accept(&mut db, &member_rival).expect("rival"),
             Accepted::Rejected
         );
         assert_eq!(forks(&db, 3), 1);
-        // Later records of the frozen stream, also on a later page, are skipped too.
         assert_eq!(
             accept(&mut db, &member_later).expect("later"),
             Accepted::Rejected
@@ -2358,12 +2300,10 @@ mod tests {
             Accepted::Rejected
         );
         assert_eq!(forks(&db, 3), 1);
-        // The source stream is unaffected by the member fork.
         assert_eq!(
             accept(&mut db, &source_first).expect("source"),
             Accepted::Outcome(ApplyOutcome::Applied)
         );
-        // A source device that forks still fails the page, after its evidence is stored.
         assert_eq!(
             accept(&mut db, &source_rival)
                 .expect_err("source fork")

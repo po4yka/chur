@@ -21,7 +21,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Exercise real FileProvider files and descriptors with deterministic lease scheduling. */
 @RunWith(AndroidJUnit4::class)
 class ExportShareLeaseTest {
     private val context = RecordingContext(InstrumentationRegistry.getInstrumentation().targetContext)
@@ -63,7 +62,6 @@ class ExportShareLeaseTest {
             assertFalse(context.revoked.contains(current))
             assertEquals(1, scratch().size)
             context.contentResolver.openInputStream(current)!!.use { assertArrayEquals(bytes, it.readBytes()) }
-            // An older hard timeout is harmless after its return lease expired.
             scheduled.first().second()
             assertEquals(listOf(previous), context.revoked)
         } finally {
@@ -123,7 +121,6 @@ class ExportShareLeaseTest {
         try {
             val uri = share()
             sink.cancelPending()
-            // The same file written again, as a previous process would have left it.
             File(context.cacheDir, "export-scratch/${uri.lastPathSegment}").writeBytes(bytes)
             refused(uri)
 
@@ -163,7 +160,6 @@ class ExportShareLeaseTest {
             context.contentResolver.query(uri, null, null, null, null)?.close()
             fail("the provider must refuse a query without a live lease")
         } catch (_: Exception) {
-            // A cross-process caller can receive the refusal as another exception type.
         }
     }
 

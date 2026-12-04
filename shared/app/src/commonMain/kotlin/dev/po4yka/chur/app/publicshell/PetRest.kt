@@ -1,6 +1,5 @@
 package dev.po4yka.chur.app.publicshell
 
-/** One public state record. Only a timed nap needs an exact time. */
 internal data class PetRest(val sleeping: Boolean = false, val wakeAtMs: Long? = null, val day: Long? = null) {
     init {
         require(wakeAtMs == null || sleeping && wakeAtMs > 0)

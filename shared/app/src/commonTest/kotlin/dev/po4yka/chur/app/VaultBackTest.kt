@@ -13,13 +13,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * System Back in the vault shell, `DESIGN.md` §22.1.
- *
- * Each press leaves the innermost level the user can see, and the Library root
- * declines, so the platform's back-to-home and the background lock stay where
- * they were.
- */
 class VaultBackTest {
     @Test
     fun back_leaves_selection_then_album_then_scope_then_tab_and_stops_at_library() {

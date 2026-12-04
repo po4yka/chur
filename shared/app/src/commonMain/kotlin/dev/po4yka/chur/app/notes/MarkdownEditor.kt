@@ -73,7 +73,6 @@ import org.intellij.markdown.parser.MarkdownParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Route-owned state only: the private caller supplies no saveable registry. */
 @Composable
 internal fun MarkdownEditor(
     body: String,
@@ -99,8 +98,6 @@ internal fun MarkdownEditor(
     var replacement by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(body) {
-        // The owner can receive more keystrokes before this effect runs.
-        // Read its current draft so a delayed update cannot undo newer input.
         val latest = currentBody() ?: return@LaunchedEffect
         if (value.text != latest) value = TextFieldValue(latest, TextRange(value.selection.start.coerceAtMost(latest.length)))
     }
@@ -117,11 +114,8 @@ internal fun MarkdownEditor(
         if (changed) onBodyChange(next.text)
     }
     fun command(command: MarkdownCommand) = publish(markdownEdit(value, command))
-    // Reading revision makes history button state observable without retaining a second document.
     @Suppress("UNUSED_VARIABLE") val observedRevision = revision
     BoxWithConstraints(modifier) {
-        // Find/outline controls may grow with accessibility text. Scroll them
-        // above a bounded document, instead of shrinking the document to zero.
         val documentHeight = if (maxHeight == Dp.Infinity) 320.dp else maxOf(240.dp, maxHeight - 72.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -207,15 +201,12 @@ internal fun toggleMarkdownTask(source: String, start: Int, end: Int): String? {
     if (start < 0 || end > source.length || end < start + 3) return null
     val token = source.substring(start, end)
     val marker = token.take(3)
-    // JetBrains CHECK_BOX nodes also cover trailing list indentation. Keep it byte-for-byte.
     if ((marker != "[ ]" && marker != "[x]" && marker != "[X]") || token.drop(3).any { !it.isWhitespace() }) return null
     return source.replaceRange(start + 1, start + 2, if (marker == "[ ]") "x" else " ")
 }
 
-/** The parsed source for this AST, which can differ from the next asynchronously parsed edit. */
 private val LocalRenderedMarkdownSource = staticCompositionLocalOf<String> { error("Markdown source is unavailable") }
 
-/** Inline component content is already the URL; its node describes the enclosing source block. */
 internal fun markdownInlineImageAlt(source: String, node: ASTNode, link: String,
     references: ReferenceLinkHandler): String? {
     val labels = mutableSetOf<String?>()
@@ -225,8 +216,6 @@ internal fun markdownInlineImageAlt(source: String, node: ASTNode, link: String,
         } else image.children.forEach(::visit)
     }
     visit(node)
-    // The upstream inline API deduplicates by URL and provides no placement identity.
-    // Different descriptions of that URL must not all inherit the first one's label.
     return labels.singleOrNull()
 }
 
@@ -260,7 +249,6 @@ internal fun MarkdownPreview(body: String, modifier: Modifier = Modifier, onTogg
                     else Text(utilityText("Image: $name (only managed attachments are loaded)", "Изображение: $name (показываются только вложения заметки)"))
                 },
                 inlineImage = { model ->
-                    // Renderer 0.46 passes a resolved URL here, unlike the block image component.
                     val id = noteAttachmentId(model.content)
                     val name = markdownInlineImageAlt(LocalRenderedMarkdownSource.current, model.node,
                         model.content, LocalReferenceLinkHandler.current) ?: utilityText("Image", "Изображение")

@@ -42,7 +42,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Uses a real blocking FIFO, so the child is inside a native source read. */
 @RunWith(AndroidJUnit4::class)
 class MediaDerivativeIsolationTest {
     @Test
@@ -96,7 +95,6 @@ class MediaDerivativeIsolationTest {
                     delayed.connected.await(5, TimeUnit.SECONDS)
                 })
                 work.cancel()
-                // Deliver the real Binder only after cancellation is already requested.
                 instrumentation.runOnMainSync { delayed.deliverConnection() }
                 work.join()
                 assertNoDecoderProcess()
@@ -114,7 +112,6 @@ class MediaDerivativeIsolationTest {
         val canary = File(context.filesDir, "decoder-isolation-canary-${System.nanoTime()}")
         canary.writeText("private")
         try {
-            // The app-UID OCR child opens the same file, so the probe itself works.
             var appChild = 0
             withChild(context, AndroidOcrService::class.java) { identity ->
                 val (uid, pid, _, opened) = identity(canary.name)
@@ -122,7 +119,6 @@ class MediaDerivativeIsolationTest {
                 assertEquals(1, opened)
                 appChild = pid
             }
-            // An app-UID child stays cached after unbind; the client kills it the same way.
             Process.killProcess(appChild)
             withChild(context, AndroidDerivativeService::class.java) { identity ->
                 val (uid, pid, isolated, opened) = identity(canary.name)
@@ -139,7 +135,6 @@ class MediaDerivativeIsolationTest {
         } finally { canary.delete() }
     }
 
-    /** Binds one child directly and asks it which UID it has and whether it opens [name]. */
     private fun withChild(context: Context, service: Class<*>, body: ((String) -> List<Int>) -> Unit) {
         val connected = CountDownLatch(1)
         var endpoint: IBinder? = null
@@ -154,7 +149,6 @@ class MediaDerivativeIsolationTest {
                 val request = Parcel.obtain()
                 val reply = Parcel.obtain()
                 try {
-                    // The child calls this back, so Binder, not the child, names its UID and PID.
                     var caller = -1 to -1
                     val callback = object : Binder() {
                         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -207,8 +201,6 @@ class MediaDerivativeIsolationTest {
     ) {
         val file = File(context.cacheDir, "blocked-codec-${System.nanoTime()}.fifo")
         Os.mkfifo(file.absolutePath, 384)
-        // Holding both ends makes reopening the FIFO succeed, but no pixels
-        // ever arrive. Native EXIF/decode must be stopped by process death.
         val descriptor = Os.open(file.absolutePath, OsConstants.O_RDWR or OsConstants.O_NONBLOCK, 0)
         val owner = try { ParcelFileDescriptor.dup(descriptor) } finally { Os.close(descriptor) }
         val source = PickedMedia(owner.fd, false, null, "image/jpeg", null, null,
@@ -246,11 +238,6 @@ class MediaDerivativeIsolationTest {
         assertTrue("no child can retain source data after derive returns: $livePids", livePids.isEmpty())
     }
 
-    /**
-     * The isolated decoder has its own UID, which this app cannot see in
-     * `/proc`; the shell sees every process. A zombie has exited and released
-     * all file descriptors and memory, so it cannot retain source bytes.
-     */
     private fun decoderProcesses(): List<Pair<Int, String>> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val names = listOf("media_decoder", "media_platform", "ocr").map { "${context.packageName}:$it" }

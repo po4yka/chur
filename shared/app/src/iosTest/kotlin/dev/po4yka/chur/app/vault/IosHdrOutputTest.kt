@@ -13,7 +13,6 @@ import platform.UIKit.UIView
 import platform.posix.getenv
 import kotlin.test.*
 
-/** Decoder color attachments and the native layer are separate from measured HDR display output. */
 class IosHdrOutputTest {
     @Test fun pq_encrypted_video_retains_10bit_pq_on_the_native_output_path() = check(
         IosVideoCase("hdr10-hvc1.mp4", 192, 96, durationMs = 1_200L..1_300L, seekSeconds = emptyList(), fixtureEnvironment = "CHUR_HEVC_MAIN10_FIXTURES"),

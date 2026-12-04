@@ -1,5 +1,3 @@
-//! Source-side collection publication and bounded ciphertext reads.
-
 use std::collections::BTreeMap;
 use std::fs::{File, Metadata};
 use std::io::Read;
@@ -21,7 +19,6 @@ const SNAPSHOT_MAX: usize = 8 * 1_024;
 
 const VERIFICATION_CACHE_MAX: usize = 1_024;
 
-/// Public ciphertext verification results owned by one unlocked session.
 #[doc(hidden)]
 pub struct VerificationCache {
     limit: usize,
@@ -43,8 +40,6 @@ impl VerificationCache {
     }
 }
 
-/// Uses only this session handle's public verification cache. The caller holds
-/// the session lock; this helper never acquires it a second time.
 pub(crate) fn cached_sha256(
     owner: Handle,
     session: &chur_catalog::vault::Session,
@@ -153,8 +148,6 @@ fn verified_hash(
     session: &chur_catalog::vault::Session,
     item: &Candidate,
 ) -> Result<[u8; 32]> {
-    // Recheck protected catalog state and key availability even on a cache hit.
-    // A cached public digest must not bypass deletion or a changed envelope.
     let db = session.catalog_ref()?;
     let collection = chur_catalog::store::object(db, &item.object_id)?.collection_id;
     let current = sharing_publication::candidate(db, &collection, &item.object_id)?;
@@ -211,8 +204,6 @@ fn verified_hash(
             ObjectCorrupt,
             "container changed during publication"
         );
-        // Stable admission avoids a sequential library scan evicting every
-        // prior result when the library is larger than the bounded cache.
         if hit.is_none() && cache.entries.len() < cache.limit {
             cache.entries.insert(
                 item.object_id,
@@ -232,11 +223,6 @@ std::thread_local! {
     static PUBLICATION_IO: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Returns the next 64 active source objects after `after_object_id`.
-///
-/// The all-zero cursor starts from the first object. This only lists and
-/// verifies ciphertext; no collection operation is authored before upload.
-///
 /// # Safety
 ///
 /// Input IDs each cover 16 readable bytes. `destination` covers `capacity`
@@ -329,11 +315,6 @@ pub unsafe extern "C" fn chur_sharing_publication(
     })
 }
 
-/// Authors one object's stable signed records after its ciphertext is uploaded.
-///
-/// The expected source identity and digest bind this call to the earlier
-/// snapshot. A retry returns the same durable CreateObject/CommitObject bytes.
-///
 /// # Safety
 ///
 /// Each ID covers 16 readable bytes, `expected_sha256` covers 32 readable
@@ -417,10 +398,6 @@ pub unsafe extern "C" fn chur_sharing_author(
     })
 }
 
-/// Reads at most 1 MiB from one active object's committed original ciphertext.
-///
-/// `range_sha256` is SHA-256 of exactly the returned bytes.
-///
 /// # Safety
 ///
 /// `object_id` covers 16 readable bytes; `destination` covers `capacity`
@@ -515,7 +492,6 @@ pub(crate) fn full_sha256(
     Ok(digest.finalize().into())
 }
 
-/// Reads at most 1 MiB from one active object's committed original ciphertext.
 pub(crate) fn object_range(
     session: &chur_catalog::vault::Session,
     object_id: &Id,
@@ -535,9 +511,6 @@ pub(crate) fn object_range(
         InvalidInput,
         "ciphertext offset is past the container"
     );
-    // Opening authenticates the manifest and the final commit, which reads only the
-    // container head and its fixed-size tail. The range is read from that same
-    // handle. The recipient verifies every chunk of the final committed container.
     let mut file = authenticated_container(session, &item)?.into_source();
     let take = u64::from(max_bytes).min(item.container_length - offset);
     file.read_at(

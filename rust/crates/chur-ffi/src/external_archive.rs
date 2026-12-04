@@ -1,4 +1,3 @@
-//! Encrypt host-owned sources into an independent CHURBAK1 archive.
 #![expect(unsafe_code, reason = "the bounded C ABI validates caller pointers")]
 
 use crate::{
@@ -263,7 +262,6 @@ impl Claim {
         Ok(())
     }
 }
-/// Sweep encrypted staging after a process exit; never sweep a live operation.
 pub(crate) fn sweep_staging(root: &Path) -> Result<()> {
     match Claim::take(root, false) {
         Ok(Some(claim)) => claim.sweep(),
@@ -338,7 +336,6 @@ fn run(
             let mut source_bytes = 0u64;
             loop {
                 check(shared)?;
-                // Fill full encrypted chunks even when a provider returns short reads.
                 let capacity = (INPUT_LIMIT - aggregate + 1).min(buffer.len() as u64) as usize;
                 let mut n = 0;
                 while n < capacity {
@@ -415,14 +412,11 @@ fn run(
         check(shared)?;
         Ok(None)
     })();
-    // Close SQLCipher before the staging guard removes its encrypted files.
     let locked = session.lock();
     drop(session);
     result.and_then(|value| locked.map(|()| value))
 }
 
-/// Encrypts external file descriptors without adding objects to an installed vault.
-///
 /// # Safety
 /// Request points to `length` readable bytes (at most 128 KiB), source_fds to
 /// `source_count` readable i32 values (1..32), and out to a writable handle.
@@ -705,7 +699,6 @@ mod tests {
         let output = File::create(&archive_path).unwrap();
         let (status, handle) = begin(runtime, &request, &fds, &output);
         assert_eq!(status, 0);
-        // Duplicates own the worker lifetime; caller descriptors can close after begin.
         drop(files);
         drop(output);
         let progress = join(handle);
@@ -828,7 +821,6 @@ mod tests {
                 .unwrap();
         });
         let closed = receive.recv_timeout(std::time::Duration::from_secs(3));
-        // Keep the provider open until after the timed result. Cleanup must not need EOF.
         drop(producer);
         closing.join().unwrap();
         assert_eq!(closed.unwrap(), 0);

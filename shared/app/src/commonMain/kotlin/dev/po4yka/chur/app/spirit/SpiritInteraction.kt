@@ -2,7 +2,6 @@ package dev.po4yka.chur.app.spirit
 
 import kotlin.math.sqrt
 
-/** Public artwork only. Never give a renderer a controller, repository or vault state. */
 data class SpiritRenderState(
     val clip: String = "idle_soft",
     val clipSerial: Int = 0,
@@ -14,7 +13,6 @@ data class SpiritRenderState(
     val lookY: Float = 0f,
 )
 
-/** Immutable, platform-free interaction reducer. Coordinates are pixels in the safe viewport. */
 data class SpiritInteraction(
     val x: Float = 16f,
     val y: Float = 16f,
@@ -48,7 +46,6 @@ data class SpiritInteraction(
         val ny = (originY + dy).coerceIn(0f, maxY)
         val elapsed = (timeMillis - eventMillis).coerceAtLeast(1L).toFloat()
         val unit = sizePixels.takeIf { it.isFinite() && it > 0f } ?: 144f
-        // Velocity in mascot-widths/second; independent of event rate and display density.
         val gain = 150f / (unit * elapsed)
         return copy(
             eventMillis = timeMillis, x = nx, y = ny, dragging = true,
@@ -61,7 +58,6 @@ data class SpiritInteraction(
         )
     }
 
-    /** Drive the body and tail from distance actually travelled, including stops at the scene edge. */
     fun glideTo(px: Float, py: Float, seconds: Float, size: Float): SpiritInteraction {
         val nx = px.coerceIn(0f, maxX)
         val ny = py.coerceIn(0f, maxY)
@@ -93,11 +89,9 @@ data class SpiritInteraction(
         dragX = if (reduced) 0f else render.dragX, dragY = if (reduced) 0f else render.dragY))
 }
 
-/** Shared scheduling gate, with host lifecycle observations supplied by native adapters. */
 fun shouldScheduleSpiritFrame(attached: Boolean, resumed: Boolean, visible: Boolean,
     dirty: Boolean, reducedMotion: Boolean): Boolean =
     attached && resumed && visible && (dirty || !reducedMotion)
 
-/** Cancel even when primary-up and secondary-down arrive in the same dispatch. */
 fun hasSecondarySpiritPointer(primary: Long, pressedIds: List<Long>): Boolean =
     pressedIds.any { it != primary }

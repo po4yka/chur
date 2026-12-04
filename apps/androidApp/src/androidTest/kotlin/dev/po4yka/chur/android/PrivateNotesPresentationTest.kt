@@ -46,7 +46,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public fictional state through the production renderer; no vault or screen-protection change. */
 @RunWith(AndroidJUnit4::class)
 class PrivateNotesPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -113,8 +112,6 @@ class PrivateNotesPresentationTest {
             f.tag("private-note-find")?.config?.getOrNull(SemanticsProperties.EditableText)?.text == "cat" &&
                 f.tag("private-note-replace")?.config?.getOrNull(SemanticsProperties.EditableText)?.text == "fox"
         })
-        // Both real callbacks come from the same composition: no frame or
-        // recomposition is allowed between Undo and Replace all.
         f.clickInSameTurn("Undo", "Replace all")
         assertEquals("fox", f.state.value.editor!!.body)
         assertTrue(f.await { f.tag("private-note-body")?.config?.getOrNull(SemanticsProperties.EditableText)?.text == "fox" })
@@ -358,8 +355,6 @@ class PrivateNotesPresentationTest {
                 val node = requireNotNull(tagOnMain("private-note-editor-scroll"))
                 assertTrue(node.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 20_000f) == true)
             }
-            // ScrollBy schedules a coroutine/animation. Looper idle alone can
-            // occur between its frames while the footer remains clipped.
             val settled = await {
                 var atEnd = false
                 main {

@@ -15,7 +15,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Exercises the actual native allocation used by the C ABI. No replacement buffer. */
 class ChurBufferIosTest {
     @Test
     fun bulk_copy_round_trips_all_byte_values_at_the_reader_window_size() {

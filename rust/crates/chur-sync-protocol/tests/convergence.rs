@@ -1,5 +1,3 @@
-//! Deterministic scalar convergence checks.
-
 #![allow(clippy::expect_used, clippy::panic)]
 
 use chur_core::Id;
@@ -258,8 +256,6 @@ fn restore_supersedes_the_tombstones_it_finds_and_both_orders_agree() {
         [0; 32],
         vec![ObservedHead::new(id(2), 1)],
     );
-    // The restoring device observed delete A only, so its signed restore
-    // names A's tombstone and cannot observe the concurrent branch B made.
     let restore = operation(
         &key_c,
         19,
@@ -286,10 +282,6 @@ fn restore_supersedes_the_tombstones_it_finds_and_both_orders_agree() {
     assert!(ordered.is_visible());
     assert_eq!(ordered.generation(), 2);
 
-    // The permuted delivery reaches the same visibility: the restore applies
-    // first and the concurrent delete of the superseded generation arrives
-    // late as Obsolete. Refusing the restore for the branch it could not
-    // observe instead froze the restoring device's chain forever.
     let mut permuted =
         ObjectLifecycle::new(1, CausalStamp::from_operation(&created)).expect("lifecycle");
     permuted
@@ -307,8 +299,6 @@ fn restore_supersedes_the_tombstones_it_finds_and_both_orders_agree() {
     assert!(permuted.is_visible());
     assert_eq!(permuted.generation(), 2);
 
-    // A restore still waits for the tombstone it names and for the missing
-    // middle generation instead of hard-erroring the receiver.
     let mut waiting =
         ObjectLifecycle::new(1, CausalStamp::from_operation(&created)).expect("lifecycle");
     assert!(

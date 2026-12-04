@@ -1,5 +1,3 @@
-//! Collection epoch rotation and eager object-key rewrap.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -18,7 +16,6 @@ struct Rotation {
     collection_envelope: CollectionKeyEnvelope,
 }
 
-/// In-memory rules for one collection's epoch transition.
 #[derive(Clone)]
 pub struct CollectionEpochState {
     vault_id: Id,
@@ -28,17 +25,13 @@ pub struct CollectionEpochState {
     rotation: Option<Rotation>,
 }
 
-/// Result of accepting a target-epoch object envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RewrapOutcome {
-    /// The old envelope was replaced.
     Applied,
-    /// An authenticated target-epoch envelope already existed.
     AlreadyApplied,
 }
 
 impl CollectionEpochState {
-    /// Builds state from the active objects of one completed epoch.
     pub fn new(
         vault_id: Id,
         collection_id: Id,
@@ -74,7 +67,6 @@ impl CollectionEpochState {
         })
     }
 
-    /// Rebuilds one unfinished rotation from authenticated catalog rows.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the durable rotation record and its owning state"
@@ -138,7 +130,6 @@ impl CollectionEpochState {
         })
     }
 
-    /// Activates the next epoch after authenticating its collection envelope.
     pub fn begin_rotation(
         &mut self,
         membership: &MembershipState,
@@ -184,7 +175,6 @@ impl CollectionEpochState {
         Ok(())
     }
 
-    /// Accepts one authenticated rewrap and preserves idempotency on retries.
     pub fn apply_rewrap(
         &mut self,
         membership: &MembershipState,
@@ -257,7 +247,6 @@ impl CollectionEpochState {
         Ok(RewrapOutcome::Applied)
     }
 
-    /// Smallest active object that still lacks an authenticated target envelope.
     #[must_use]
     pub fn next_missing_object(&self) -> Option<&Id> {
         self.rotation.as_ref()?;
@@ -266,13 +255,11 @@ impl CollectionEpochState {
         })
     }
 
-    /// Whether an active rotation has authenticated every active object envelope.
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.rotation.is_some() && self.next_missing_object().is_none()
     }
 
-    /// Closes an active rotation after every object reached the target epoch.
     pub fn finish_rotation(&mut self) -> Result<()> {
         ensure!(
             self.is_complete(),
@@ -283,13 +270,11 @@ impl CollectionEpochState {
         Ok(())
     }
 
-    /// Current envelope for one active object.
     #[must_use]
     pub fn envelope(&self, object_id: &Id) -> Option<&ObjectKeyEnvelope> {
         self.envelopes.get(object_id)
     }
 
-    /// Collection envelope that activated the current epoch.
     #[must_use]
     pub fn collection_envelope(&self) -> Option<&CollectionKeyEnvelope> {
         self.rotation
@@ -297,7 +282,6 @@ impl CollectionEpochState {
             .map(|rotation| &rotation.collection_envelope)
     }
 
-    /// Epoch used for all newly created objects and operations.
     #[must_use]
     pub const fn current_epoch(&self) -> u64 {
         self.current_epoch

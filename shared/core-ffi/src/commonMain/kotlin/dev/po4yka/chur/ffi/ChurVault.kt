@@ -2,28 +2,7 @@ package dev.po4yka.chur.ffi
 
 import dev.po4yka.chur.core.model.ChurStatus
 
-/**
- * The vault as a feature calls it.
- *
- * [ChurNative] is the C ABI transliterated; this is the half with Kotlin types,
- * exceptions instead of status codes, and out-parameters turned into return
- * values. Everything below is a thin composition over one export, so a reader
- * comparing this file with `docs/interop/FFI_CONTRACT.md` §6.2 and §6.5 sees
- * the same list.
- *
- * Nothing here is private state. A handle is an opaque `Long` the registry of
- * §3 owns, and this file holds no secret between calls: a recovery secret is
- * returned to the caller that asked for it and never kept.
- *
- * Calls block. §8 makes every native call synchronous, and the caller wraps
- * them on an I/O dispatcher.
- */
 object ChurVault {
-    // -----------------------------------------------------------------------
-    // Handshake, §2
-    // -----------------------------------------------------------------------
-
-    /** The ABI the loaded library answers. */
     fun handshake(): NativeHandshake =
         NativeHandshake(
             major = ChurNative.abiVersionMajor(),
@@ -36,32 +15,23 @@ object ChurVault {
             buildFlavor = ChurNative.buildFlavor(),
         )
 
-    /** Whether a status value is one this build allocates. */
     fun statusIsKnown(value: Int): Boolean = ChurNative.statusIsKnown(value)
 
-    // -----------------------------------------------------------------------
-    // Runtime and session
-    // -----------------------------------------------------------------------
-
-    /** Opens the one runtime of §14 over a storage root. */
     fun openRuntime(root: String): Long =
         handleOf("runtime open") { out ->
             ChurNative.runtimeOpen(root, out)
         }
 
-    /** Closes the runtime and every handle it owns. */
     fun closeRuntime(runtime: Long) {
         ChurFailure.check(ChurNative.runtimeClose(runtime), "runtime close")
     }
 
-    /** Whether the storage root holds a vault, `PROVISIONING.md` §2. */
     fun vaultPresent(runtime: Long): Boolean {
         val out = ByteArray(1)
         ChurFailure.check(ChurNative.vaultPresent(runtime, out), "vault present")
         return out[0].toInt() == 1
     }
 
-    /** Begins vault creation, `PROVISIONING.md` §3 steps 3 and 4. */
     fun beginCreation(
         runtime: Long,
         password: ByteArray,
@@ -70,41 +40,25 @@ object ChurVault {
             ChurNative.vaultCreateBegin(runtime, password, 0, 0, 0, out)
         }
 
-    /**
-     * Offers the recovery slot, step 5, and returns the phrase.
-     *
-     * The phrase is the caller's to present and clear. `RECOVERY.md` §2 shows
-     * it exactly once, and nothing here keeps a copy: a user who loses it
-     * rotates the slot under §8 there rather than asking for it again.
-     */
     fun creationAddRecoverySlot(creation: Long): String =
         phraseOf("creation recovery slot") { buffer, written ->
             ChurNative.vaultCreationAddRecoverySlot(creation, buffer, written)
         }
 
-    /** Reaches `ACTIVE` and opens the session, step 6. */
     fun activateCreation(creation: Long): Long =
         handleOf("vault activate") { out ->
             ChurNative.vaultCreationActivate(creation, out)
         }
 
-    /** Abandons a creation, leaving nothing openable. */
     fun abandonCreation(creation: Long) {
         ChurFailure.check(ChurNative.vaultCreationAbandon(creation), "vault abandon")
     }
 
-    /** Unlocks with a password, `KEY_SLOTS.md` §8. */
     fun unlockWithPassword(
         runtime: Long,
         password: ByteArray,
     ): Long = handleOf("unlock") { out -> ChurNative.vaultUnlock(runtime, FACTOR_PASSWORD, password, out) }
 
-    /**
-     * Unlocks with a recovery phrase, as UTF-8 bytes.
-     *
-     * The phrase arrives as bytes so the caller can zero them after the call,
-     * which a `String` does not allow.
-     */
     fun unlockWithRecovery(
         runtime: Long,
         phrase: ByteArray,
@@ -113,7 +67,6 @@ object ChurVault {
             ChurNative.vaultUnlock(runtime, FACTOR_RECOVERY, phrase, out)
         }
 
-    /** Unlocks with a `DeviceUnlockSecret` the platform keystore returned. */
     fun unlockWithDeviceSecret(
         runtime: Long,
         secret: ByteArray,
@@ -122,7 +75,6 @@ object ChurVault {
             ChurNative.vaultUnlock(runtime, FACTOR_DEVICE, secret, out)
         }
 
-    /** Locks a session, `PLAINTEXT_LIFECYCLE.md` §8. */
     fun lock(
         session: Long,
         reason: LockReason,
@@ -130,12 +82,10 @@ object ChurVault {
         ChurFailure.check(ChurNative.vaultLock(session, reason.code), "lock")
     }
 
-    /** Closes a session handle. */
     fun closeSession(session: Long) {
         ChurFailure.check(ChurNative.sessionClose(session), "session close")
     }
 
-    /** Provisions or returns this device's public collection-sharing identity. */
     fun sharingIdentity(session: Long): SharingIdentity =
         withChurBuffer(SHARING_IDENTITY_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -146,7 +96,6 @@ object ChurVault {
             decodeSharingIdentity(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Returns the default collection and its current active recipients. */
     fun sharingOverview(session: Long): SharingOverview =
         withChurBuffer(SHARING_OVERVIEW_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -154,7 +103,6 @@ object ChurVault {
             decodeSharingOverview(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Authenticates and previews a recipient's self-signed initial enrollment. */
     fun inspectEnrollment(enrollment: ByteArray): SharingRecipient =
         withChurBuffer(SHARING_RECIPIENT_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -165,7 +113,6 @@ object ChurVault {
             decodeSharingRecipient(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Prepares the membership and HPKE grant for one recipient device. */
     fun prepareShare(
         session: Long,
         collectionId: ByteArray,
@@ -190,7 +137,6 @@ object ChurVault {
             decodePreparedShare(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Prepares a grant for one device in an authenticated recipient vault. */
     fun prepareShareForDevice(
         session: Long,
         collectionId: ByteArray,
@@ -223,13 +169,11 @@ object ChurVault {
         }
     }
 
-    /** Authenticates relay evidence and atomically installs one recipient share. */
     fun acceptShare(
         session: Long,
         share: ShareAcceptance,
     ) = acceptSharePackage(session, encodeShareAcceptance(share))
 
-    /** Passes one complete opaque relay package to the native sharing verifier. */
     fun acceptSharePackage(
         session: Long,
         packageBytes: ByteArray,
@@ -243,7 +187,6 @@ object ChurVault {
         }
     }
 
-    /** Returns one ordered page of active source objects and stable signed records. */
     fun sharedSourcePage(
         session: Long,
         collectionId: ByteArray,
@@ -260,7 +203,6 @@ object ChurVault {
         }
     }
 
-    /** Authors one object's stable operations after its ciphertext is uploaded. */
     fun sharedSourceAuthor(session: Long, source: SharedSourceObject): SharedSourceObject {
         require(source.collectionId.size == 16 && source.objectId.size == 16 && source.storeId.size == 16)
         require(source.length <= Long.MAX_VALUE.toULong() && source.fullSha256.size == 32)
@@ -285,7 +227,6 @@ object ChurVault {
         }
     }
 
-    /** Returns null if the object key is ready, otherwise its signed one-use request. */
     fun objectKeyRequest(session: Long, collectionId: ByteArray, objectId: ByteArray): ByteArray? {
         require(collectionId.size == 16 && objectId.size == 16)
         val result = objectKeyCall(session, collectionId + objectId, ChurNative::objectKeyRequest)
@@ -325,7 +266,6 @@ object ChurVault {
         }
     }
 
-    /** Authenticates one collection-operation page and returns missing objects. */
     fun receiveSharedOperations(
         session: Long,
         packageBytes: ByteArray,
@@ -351,7 +291,6 @@ object ChurVault {
         }
     }
 
-    /** Returns the durable ciphertext prefix for a signed shared object. */
     fun sharedDownloadOffset(session: Long, collectionId: ByteArray, objectId: ByteArray): ULong {
         require(collectionId.size == 16 && objectId.size == 16) { "invalid shared download ID" }
         requireCurrentAbi()
@@ -364,7 +303,6 @@ object ChurVault {
         return out[0].toULong()
     }
 
-    /** Stages one bounded opaque ciphertext range for a signed shared object. */
     fun appendSharedDownload(
         session: Long,
         collectionId: ByteArray,
@@ -386,7 +324,6 @@ object ChurVault {
         }
     }
 
-    /** Verifies the complete container and activates its local catalog row. */
     fun finishSharedDownload(
         session: Long,
         collectionId: ByteArray,
@@ -401,7 +338,6 @@ object ChurVault {
         )
     }
 
-    /** Revokes one recipient and returns one resumable rotation batch. */
     fun revokeShare(
         session: Long,
         collectionId: ByteArray,
@@ -450,7 +386,6 @@ object ChurVault {
         return decodeSharedSourcePage(source.collectionId, bytes, bytes.size).single()
     }
 
-    /** Fixed output capacity prevents a mutating IO call from being repeated for sizing. */
     fun peerCall(session: Long, input: ByteArray): ByteArray =
         pairingCall(session, input, ChurNative::peerCall, when (input.firstOrNull()?.toInt()) {
             1 -> 34
@@ -515,7 +450,6 @@ object ChurVault {
         }
     }
 
-    /** Stages one opaque downloaded record without opening vault keys. */
     fun stageSync(
         runtime: Long,
         vaultId: ByteArray,
@@ -532,14 +466,12 @@ object ChurVault {
         }
     }
 
-    /** Validates and applies the retained inbox after unlock. */
     fun syncHeads(session: Long): List<SyncDeviceHead> = withChurBuffer(6 + 32 * 24) { buffer ->
         val written = IntArray(1)
         ChurFailure.check(ChurNative.syncHeads(session, buffer, written), "sync heads")
         decodeSyncHeads(buffer.copyOut(written[0]), written[0])
     }
 
-    /** Validates and applies the retained inbox after unlock. */
     fun processSync(
         session: Long,
         nowMs: Long,
@@ -550,53 +482,30 @@ object ChurVault {
         return SyncProcessReport(counts[0], counts[1], counts[2], counts[3], status[0])
     }
 
-    /**
-     * Counts the device chains the open vault holds a fork for, by state.
-     *
-     * `ROLLBACK_PROTECTION.md` §4 keeps the state in the catalog until it
-     * clears, while [processSync] reports a fork only in the pass that found
-     * it, so this is what tells the user again after a restart, §6.24 of
-     * `docs/interop/FFI_CONTRACT.md`.
-     */
     fun syncForkState(session: Long): SyncForkState {
         val counts = LongArray(2)
         ChurFailure.check(ChurNative.syncForkState(session, counts), "sync fork state")
         return SyncForkState(detected = counts[0], acknowledged = counts[1])
     }
 
-    /** Marks every detected fork as seen; each chain stays frozen, §6.24. */
     fun acknowledgeSyncForks(session: Long) {
         ChurFailure.check(ChurNative.syncForkAcknowledge(session), "sync fork acknowledge")
     }
 
-    // -----------------------------------------------------------------------
-    // Key slots
-    // -----------------------------------------------------------------------
-
-    /** Adds a recovery slot to an active vault and returns the phrase, §8. */
     fun addRecoverySlot(session: Long): String =
         phraseOf("add recovery slot") { buffer, written ->
             ChurNative.vaultAddRecoverySlot(session, buffer, written)
         }
 
-    /**
-     * Stages a recovery slot and returns its phrase, `RECOVERY.md` §8.
-     *
-     * Nothing is committed: [commitRecoverySlot] writes the slot once the user
-     * has confirmed the phrase, and a lock or a close before that discards it,
-     * §6.23 of `docs/interop/FFI_CONTRACT.md`.
-     */
     fun beginRecoverySlot(session: Long): String =
         phraseOf("recovery begin") { buffer, written ->
             ChurNative.vaultRecoveryBegin(session, buffer, written)
         }
 
-    /** Commits the slot [beginRecoverySlot] staged, `KEY_SLOTS.md` §9. */
     fun commitRecoverySlot(session: Long) {
         ChurFailure.check(ChurNative.vaultRecoveryCommit(session), "recovery commit")
     }
 
-    /** Adds the Apple Keychain slot, `KEY_SLOTS.md` §5. */
     fun addDeviceSlot(
         session: Long,
         keychainItemId: ByteArray,
@@ -605,13 +514,6 @@ object ChurVault {
             ChurNative.vaultAddDeviceSlot(session, keychainItemId, out)
         }
 
-    /**
-     * Begins the Android Keystore enrollment, `KEY_SLOTS.md` §4.
-     *
-     * The result carries the vault root, because the Keystore performs the
-     * AEAD. The caller wraps it, calls [commitKeystoreSlot], and clears the
-     * array; ADR-0041 records why the exception exists.
-     */
     fun beginKeystoreSlot(session: Long): KeystoreEnrollment =
         withChurBuffer(KEYSTORE_ENROLLMENT_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -622,7 +524,6 @@ object ChurVault {
             decodeKeystoreEnrollment(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Stores what the Keystore wrap returned, completing the slot. */
     fun commitKeystoreSlot(
         session: Long,
         gcmNonce: ByteArray,
@@ -634,7 +535,6 @@ object ChurVault {
         )
     }
 
-    /** What every enrolled Keystore slot needs for its unwrap, on a locked runtime. */
     fun keystoreMaterial(runtime: Long): List<KeystoreMaterial> =
         withChurBuffer(KEYSTORE_MATERIAL_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -645,7 +545,6 @@ object ChurVault {
             decodeKeystoreMaterial(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Unlocks with the root an Android Keystore unwrap returned. */
     fun unlockWithKeystoreRoot(
         runtime: Long,
         rootSecret: ByteArray,
@@ -654,7 +553,6 @@ object ChurVault {
             ChurNative.vaultUnlock(runtime, FACTOR_KEYSTORE, rootSecret, out)
         }
 
-    /** Removes one slot, `KEY_SLOTS.md` §9. */
     fun removeSlot(
         session: Long,
         slotId: ByteArray,
@@ -662,7 +560,6 @@ object ChurVault {
         ChurFailure.check(ChurNative.vaultRemoveSlot(session, slotId), "remove slot")
     }
 
-    /** Replaces the password slot. */
     fun changePassword(
         session: Long,
         password: ByteArray,
@@ -670,7 +567,6 @@ object ChurVault {
         ChurFailure.check(ChurNative.vaultChangePassword(session, password), "change password")
     }
 
-    /** The slots this vault carries. */
     fun slots(session: Long): List<SlotSummary> =
         withChurBuffer(SLOT_LIST_CAPACITY) { buffer ->
             val written = IntArray(1)
@@ -678,7 +574,6 @@ object ChurVault {
             decodeSlotList(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Public Keychain item ID or Keystore alias for a slot in this session. */
     fun platformSlotIdentifier(session: Long, slotId: ByteArray): ByteArray {
         require(slotId.size == 16) { "invalid slot ID" }
         requireCurrentAbi()
@@ -693,11 +588,6 @@ object ChurVault {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Library
-    // -----------------------------------------------------------------------
-
-    /** Reads local SQLCipher resume state bound to the original's content revision. */
     fun playbackPosition(session: Long, objectId: ByteArray): Long {
         require(objectId.size == ID_LENGTH)
         requirePlaybackPositionAbi()
@@ -706,7 +596,6 @@ object ChurVault {
         return output[0]
     }
 
-    /** Saves a bounded native observation; zero clears a saved position. */
     fun savePlaybackPosition(session: Long, objectId: ByteArray, positionMs: Long, durationMs: Long) {
         require(objectId.size == ID_LENGTH && positionMs >= 0 && durationMs in 1..14_400_000L && positionMs <= durationMs)
         requirePlaybackPositionAbi()
@@ -719,7 +608,6 @@ object ChurVault {
         }
     }
 
-    /** Reads one page of a scope, `CATALOG_SCHEMA_V1.md` §16.2. */
     fun query(
         session: Long,
         query: ObjectQuery,
@@ -747,7 +635,6 @@ object ChurVault {
         }
     }
 
-    /** One object's detail record, §6.5. */
     fun detail(
         session: Long,
         objectId: ByteArray,
@@ -761,7 +648,6 @@ object ChurVault {
             decodeObjectDetail(buffer.copyOut(written[0]), written[0])
         }
 
-    /** Sets or clears the favourite flag. */
     fun setFavorite(
         session: Long,
         objectId: ByteArray,
@@ -773,13 +659,11 @@ object ChurVault {
         )
     }
 
-    /** Sets the favourite state of the whole selection atomically. */
     fun setFavorites(session: Long, objectIds: List<ByteArray>, favorite: Boolean) {
         ChurFailure.check(ChurNative.favoritesSet(session, packSelection(objectIds), favorite),
             "set favourites")
     }
 
-    /** Moves an object into the thirty-day trash. */
     fun deleteObject(
         session: Long,
         objectId: ByteArray,
@@ -811,7 +695,6 @@ object ChurVault {
         ChurFailure.check(ChurNative.trashRestoreAll(session), "restore trash")
     }
 
-    /** Creates an album and returns its identifier. */
     fun createAlbum(
         session: Long,
         name: String,
@@ -845,7 +728,6 @@ object ChurVault {
         )
     }
 
-    /** Adds or removes one album membership. */
     fun setAlbumMembership(
         session: Long,
         albumId: ByteArray,
@@ -858,7 +740,6 @@ object ChurVault {
         )
     }
 
-    /** Removes a nonempty selection from one album in one transaction, retaining the files. */
     fun removeAlbumObjects(session: Long, albumId: ByteArray, objectIds: List<ByteArray>) {
         require(albumId.size == ID_LENGTH)
         require(objectIds.isNotEmpty() && objectIds.size <= 100_000)
@@ -868,7 +749,6 @@ object ChurVault {
         ChurFailure.check(ChurNative.albumRemoveObjects(session, albumId, packed), "remove album objects")
     }
 
-    /** Places a nonempty selection in one transaction, optionally creating its destination. */
     fun placeAlbumObjects(
         session: Long,
         targetId: ByteArray?,
@@ -894,7 +774,6 @@ object ChurVault {
         return output
     }
 
-    /** Every album, with its membership count. */
     fun albums(session: Long): List<AlbumSummary> {
         var capacity = ALBUM_LIST_CAPACITY
         while (true) {
@@ -913,13 +792,6 @@ object ChurVault {
         }
     }
 
-    /**
-     * Encrypts external sources into an independent portable archive without a session.
-     *
-     * The native worker duplicates descriptors before return. The caller retains provider
-     * leases and does not seek, close, or reuse the sources until the operation is terminal.
-     * The destination must be writable and seekable. Close the operation off the UI thread.
-     */
     fun beginExternalArchive(
         runtime: Long,
         files: List<ExternalArchiveFile>,
@@ -962,7 +834,6 @@ object ChurVault {
         return out[0]
     }
 
-    /** Local derived text stays in the encrypted catalog. The caller owns and clears [text]. */
     fun putContentIndex(session: Long, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) {
         require(candidate.objectId.size == ID_LENGTH && candidate.primaryStreamId.size == ID_LENGTH)
         if (text.size > CONTENT_INDEX_TEXT_MAX_BYTES) throw ChurFailure(ChurStatus.RESOURCE_LIMIT_EXCEEDED, "content index text exceeds its bound")
@@ -1298,7 +1169,6 @@ object ChurVault {
         return out[0]
     }
 
-    /** Creates a tag and returns its identifier. */
     fun createTag(
         session: Long,
         name: String,
@@ -1308,7 +1178,6 @@ object ChurVault {
         return out
     }
 
-    /** Every tag available to the private selection picker. */
     fun tags(session: Long): List<TagSummary> {
         var capacity = TAG_LIST_CAPACITY
         while (true) {
@@ -1327,7 +1196,6 @@ object ChurVault {
         }
     }
 
-    /** Applies or removes one tag on one object. */
     fun setObjectTag(
         session: Long,
         tagId: ByteArray,
@@ -1337,7 +1205,6 @@ object ChurVault {
         ChurFailure.check(ChurNative.objectSetTag(session, tagId, objectId, tagged), "set tag")
     }
 
-    /** Applies or removes a tag for the whole selection in one transaction. */
     fun applyTagSelection(session: Long, tagId: ByteArray?, newName: String,
                           objectIds: List<ByteArray>, tagged: Boolean): ByteArray {
         val output = ByteArray(ID_LENGTH)
@@ -1362,11 +1229,6 @@ object ChurVault {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Derived assets and reading
-    // -----------------------------------------------------------------------
-
-    /** Encrypts and records one derived asset the platform produced. */
     fun putDerived(
         session: Long,
         objectId: ByteArray,
@@ -1392,7 +1254,6 @@ object ChurVault {
         }
     }
 
-    /** Reads one derived asset, which the timeline does for every visible row. */
     fun readDerived(
         session: Long,
         objectId: ByteArray,
@@ -1407,7 +1268,6 @@ object ChurVault {
             buffer.copyOut(written[0])
         }
 
-    /** Opens a random-access reader on one stream. */
     fun openReader(
         session: Long,
         objectId: ByteArray,
@@ -1417,14 +1277,12 @@ object ChurVault {
             ChurNative.objectReaderOpen(session, objectId, kind.code, out)
         }
 
-    /** The authenticated plaintext size. */
     fun readerSize(reader: Long): Long {
         val out = LongArray(1)
         ChurFailure.check(ChurNative.objectReaderSize(reader, out), "reader size")
         return out[0]
     }
 
-    /** The content information a player needs before its first range request. */
     fun readerContentInfo(reader: Long): ContentInfo {
         val numbers = LongArray(4)
         val contentType = ByteArray(64)
@@ -1443,13 +1301,6 @@ object ChurVault {
         )
     }
 
-    /**
-     * Reads a range, looping until it has the bytes or reaches the end.
-     *
-     * §6.3 permits a short read at any offset, so the loop is the contract
-     * rather than a precaution: a caller that read once and trusted the count
-     * would silently truncate.
-     */
     fun readRange(
         reader: Long,
         offset: Long,
@@ -1459,8 +1310,6 @@ object ChurVault {
         try {
             fillRange(reader, offset, length, out)
         } catch (failure: Throwable) {
-            // A read that fails part way leaves plaintext in `out`, and the
-            // caller never receives it to wipe.
             out.fill(0)
             throw failure
         }
@@ -1482,18 +1331,11 @@ object ChurVault {
                     "read at",
                 )
                 if (written[0] == 0) break
-                // The reader fills up to the buffer's capacity, which is the
-                // whole range rather than what is left of it, so a read that
-                // starts part way through returns more than the caller still
-                // needs. Taking the surplus would run off the end of `out`; the
-                // next iteration re-reads from the authenticated container, so
-                // dropping it costs one chunk decrypt on the last step only.
                 val take = minOf(written[0], length - at)
                 val chunk = buffer.copyOut(take)
                 try {
                     chunk.copyInto(out, at)
                 } finally {
-                    // The intermediate copy is plaintext nothing else holds.
                     chunk.fill(0)
                 }
                 at += take
@@ -1504,16 +1346,6 @@ object ChurVault {
         }
     }
 
-    /**
-     * Fills [destination] with the plaintext from its start, looping as
-     * [readRange] does.
-     *
-     * Each read lands where the last one stopped, so the whole object ends up
-     * in the one native buffer and never in a Kotlin array: §6 forbids a
-     * whole-file `ByteArray`, and §7 lets Rust write straight into a buffer the
-     * host owns. The caller sizes the buffer to the object and clears it, which
-     * [withChurBuffer] does.
-     */
     fun readInto(
         reader: Long,
         destination: ChurBuffer,
@@ -1536,23 +1368,16 @@ object ChurVault {
         }
     }
 
-    /** Runs complete verification and returns the state it reached. */
     fun verifyComplete(reader: Long): Int {
         val out = IntArray(1)
         ChurFailure.check(ChurNative.objectReaderVerifyComplete(reader, out), "verify")
         return out[0]
     }
 
-    /** Closes a reader handle. */
     fun closeReader(reader: Long) {
         ChurFailure.check(ChurNative.objectReaderClose(reader), "reader close")
     }
 
-    // -----------------------------------------------------------------------
-    // Operations
-    // -----------------------------------------------------------------------
-
-    /** Starts an import from a file descriptor the platform opened. */
     fun beginImport(
         session: Long,
         sourceFd: Int,
@@ -1578,7 +1403,6 @@ object ChurVault {
         }
     }
 
-    /** Starts an export to a file descriptor the platform opened. */
     fun beginExport(
         session: Long,
         objectId: ByteArray,
@@ -1588,15 +1412,6 @@ object ChurVault {
             ChurNative.exportBegin(session, objectId, destinationFd, out)
         }
 
-    /**
-     * Starts writing a backup package to a descriptor, `FFI_CONTRACT.md` §6.7.
-     *
-     * The descriptor must be writable and seekable:
-     * `docs/format/BACKUP_FORMAT_V1.md` §7 writes the public preamble before
-     * the records and learns the record count only after the inventory pass, so
-     * a pipe is not a destination. An application that uploads a package writes
-     * it to a file and uploads that.
-     */
     fun beginBackup(
         session: Long,
         destinationFd: Int,
@@ -1605,14 +1420,6 @@ object ChurVault {
             ChurNative.backupCreate(session, destinationFd, out)
         }
 
-    /**
-     * Starts restoring a backup package, §6.7.
-     *
-     * It takes the runtime rather than a session, because a restore installs an
-     * identity: at the moment it runs there may be no session and no vault at
-     * all, and §8 obtains the credential from the package's own portable
-     * descriptor.
-     */
     fun beginRestore(
         runtime: Long,
         sourceFd: Int,
@@ -1622,7 +1429,6 @@ object ChurVault {
             ChurNative.backupRestore(runtime, sourceFd, password, out)
         }
 
-    /** Starts an integrity scan; a null identifier scans every object. */
     fun beginIntegrityScan(
         session: Long,
         objectId: ByteArray?,
@@ -1631,23 +1437,17 @@ object ChurVault {
             ChurNative.integrityScanBegin(session, objectId, out)
         }
 
-    /**
-     * Starts one re-encryption pass after a revocation, ADR-0069. The caller
-     * polls and cancels it like any operation; a lock cancels it.
-     */
     fun beginReencryption(session: Long): Long =
         handleOf("reencryption begin") { out ->
             ChurNative.reencryptionBegin(session, out)
         }
 
-    /** The objects still to re-encrypt and the objects that cannot be re-encrypted now. */
     fun reencryptionCounts(session: Long): ReencryptionCounts {
         val counts = LongArray(2)
         ChurFailure.check(ChurNative.reencryptionCounts(session, counts), "reencryption counts")
         return ReencryptionCounts(pending = counts[0], failed = counts[1])
     }
 
-    /** One progress snapshot, §10. */
     fun poll(operation: Long): OperationProgress {
         val counts = LongArray(2)
         val states = IntArray(4)
@@ -1664,17 +1464,13 @@ object ChurVault {
         )
     }
 
-    /** Asks an operation to stop, §9. */
     fun cancel(operation: Long) {
         ChurFailure.check(ChurNative.operationCancel(operation), "cancel")
     }
 
-    /** Closes an operation handle, waiting for its worker. */
     fun closeOperation(operation: Long) {
         ChurFailure.check(ChurNative.operationClose(operation), "operation close")
     }
-
-    // -----------------------------------------------------------------------
 
     private inline fun handleOf(
         where: String,
@@ -1685,13 +1481,6 @@ object ChurVault {
         return out[0]
     }
 
-    /**
-     * Runs a call whose result is a recovery phrase.
-     *
-     * The buffer is cleared before it is released, so the phrase exists in
-     * native memory only for the call and in the returned string until the
-     * caller drops it.
-     */
     private inline fun phraseOf(
         where: String,
         body: (ChurBuffer, IntArray) -> Int,
@@ -1715,60 +1504,41 @@ object ChurVault {
         return out
     }
 
-    /** `CHUR_FACTOR_PASSWORD`. */
     private const val FACTOR_PASSWORD = 1
 
-    /** `CHUR_FACTOR_RECOVERY`. */
     private const val FACTOR_RECOVERY = 2
 
-    /** `CHUR_FACTOR_APPLE_KEYCHAIN`. */
     private const val FACTOR_DEVICE = 3
 
-    /** The Android Keystore factor, whose secret is the unwrapped root. */
     private const val FACTOR_KEYSTORE = 4
 
-    /** A length-prefixed alias and AAD and a 32-byte root, §6.6. */
     private const val KEYSTORE_ENROLLMENT_CAPACITY = 4 + 64 + 4 + 160 + 32
 
-    /** A count and two entries, which is every identity the registry admits. */
     private const val KEYSTORE_MATERIAL_CAPACITY = 4 + 2 * (4 + 64 + 4 + 160 + 12 + 48)
 
-    /** The bounded public identity, enrollment, and initial operation record. */
     private const val SHARING_IDENTITY_CAPACITY = 4 * 1024
 
-    /** Four thousand active members with identifiers and fingerprints. */
     private const val SHARING_OVERVIEW_CAPACITY = 512 * 1024
 
     private const val SHARING_RECIPIENT_CAPACITY = 128
 
-    /** Four bounded sharing records; current v1 output is below two KiB. */
     private const val PREPARED_SHARE_CAPACITY = 16 * 1024
 
-    /** The exact response bound required before a revocation changes state. */
     private const val SHARING_BUNDLE_CAPACITY = 16 * 1024 * 1024
 
-    /** The default page size of §16.2. */
     private const val DEFAULT_PAGE_LIMIT = 200
 
-    /** Sixteen slots at 25 bytes each plus the count, §13 of the descriptor. */
     private const val SLOT_LIST_CAPACITY = 4 + 16 * 25
 
-    /** Ten thousand albums is the §21 bound; the buffer holds a realistic page
-     *  of them and a longer list is `RESOURCE_LIMIT_EXCEEDED`, which the caller
-     *  surfaces rather than truncating. */
     private const val ALBUM_LIST_CAPACITY = 64 * 1024
 
-    /** The picker reports an explicit limit error instead of truncating a long list. */
     private const val TAG_LIST_CAPACITY = 64 * 1024
 
-    /** A detail record is bounded by §12's metadata bounds. */
     private const val DETAIL_CAPACITY = 96 * 1024
 
-    /** A screen preview at 2048 px is the largest derivative §12 allows. */
     private const val DERIVED_CAPACITY = 8 * 1024 * 1024
 }
 
-/** Opaque record families accepted by the locked sync inbox. */
 enum class SyncRecordKind(
     internal val code: Int,
 ) {
@@ -1777,13 +1547,6 @@ enum class SyncRecordKind(
     OPERATION_PAGE(3),
 }
 
-/**
- * Counts from one unlocked inbox pass.
- *
- * [firstRejection] is zero or the status of the first rejected record, except
- * that a fork or rollback verdict replaces an earlier status of another kind
- * (`FFI_CONTRACT.md` §6.8).
- */
 data class SyncProcessReport(
     val applied: Long,
     val duplicates: Long,
@@ -1792,17 +1555,11 @@ data class SyncProcessReport(
     val firstRejection: Int,
 )
 
-/**
- * How many device chains the catalog holds a fork for, by the state of
- * `ROLLBACK_PROTECTION.md` §4: [detected] ones the user has not seen yet, and
- * [acknowledged] ones they have. Both stay frozen until the state clears.
- */
 data class SyncForkState(
     val detected: Long,
     val acknowledged: Long,
 )
 
-/** The handshake facts of §2. */
 data class NativeHandshake(
     val major: Int,
     val minor: Int,
@@ -1814,7 +1571,6 @@ data class NativeHandshake(
     val buildFlavor: Int,
 )
 
-/** The content information of §6.1. */
 data class ContentInfo(
     val plaintextSize: Long,
     val contentType: String,
@@ -1823,14 +1579,6 @@ data class ContentInfo(
     val complete: Boolean,
 )
 
-/**
- * One progress snapshot, §10.
- *
- * [objectId] is the object a terminal successful import activated, and zero
- * for every other kind, stage, and outcome. [importedObjectId] is how a
- * caller reads it, because a zeroed array means "no identifier" and no caller
- * should compare raw bytes against that convention itself.
- */
 data class OperationProgress(
     val processed: Long,
     val total: Long,
@@ -1840,7 +1588,6 @@ data class OperationProgress(
     val status: Int,
     val objectId: ByteArray = ByteArray(16),
 ) {
-    /** The object a terminal successful import activated, or `null`. */
     fun importedObjectId(): ByteArray? = objectId.takeIf { id -> id.any { byte -> byte != 0.toByte() } }
 
     override fun equals(other: Any?): Boolean =
@@ -1858,99 +1605,66 @@ data class OperationProgress(
             terminal.hashCode() * 31 + status * 31 + objectId.contentHashCode()
 }
 
-/** The reason a session locked, which reaches no private state. */
 enum class LockReason(
     val code: Int,
 ) {
-    /** The user asked. */
     USER(1),
 
-    /** The idle timer expired. */
     TIMEOUT(2),
 
-    /** The application went to the background. */
     BACKGROUND(3),
 
-    /** The panic gesture, `DESIGN.md` §14. */
     PANIC(4),
 }
 
-/** The query scopes of §16.2. */
 enum class QueryScope(
     val code: Int,
 ) {
-    /** Every listable object. */
     TIMELINE(1),
 
-    /** The members of one album. */
     ALBUM(2),
 
-    /** Every favourite. */
     FAVORITES(3),
 
-    /** Every object carrying one tag. */
     TAG(4),
 
-    /** The FTS5 query of §16.4. */
     SEARCH(5),
 
-    /** The objects §16.2 keeps out of the ordinary library. */
     QUARANTINE(6),
-    /** Recoverable deleted media. */
     TRASH(7),
 }
 
-/** The sorts of §16.2. */
 enum class QuerySort(
     val code: Int,
 ) {
-    /** Capture time descending, the default. */
     CAPTURE_DESC(1),
 
-    /** Capture time ascending. */
     CAPTURE_ASC(2),
 
-    /** Import time descending. */
     IMPORT_DESC(3),
-    /** The user-controlled order within one album. */
     ALBUM_MANUAL(4),
 }
 
-/** The stream kinds of `CANONICAL_ENCODING_V1.md` §15.4. */
 enum class StreamKind(
     val code: Int,
 ) {
-    /** The imported bytes as received. */
     ORIGINAL(1),
 
-    /** The small thumbnail the timeline reads. */
     THUMBNAIL(2),
 
-    /** The grid preview. */
     GRID_PREVIEW(3),
 
-    /** The screen preview the viewer reads. */
     SCREEN_PREVIEW(4),
 
-    /** A video poster frame. */
     VIDEO_POSTER(5),
 
-    /**
-     * An audio waveform, `docs/interop/MEDIA_PIPELINE.md` §6.1.
-     *
-     * Unlike every kind above it, this one is not a picture. Its bytes are the
-     * peak-envelope record that section defines, which shared code draws.
-     */
     AUDIO_WAVEFORM(6),
 
-    /** Explicit H.264/AAC SDR viewing copy; original export stays unchanged. */
     COMPATIBLE_VIDEO(10),
 
-    /** Twelve seek previews in one encrypted JPEG atlas. */
     VIDEO_STORYBOARD(11),
 }
 
-/** One page request. */
 data class ObjectQuery(
     val scope: QueryScope = QueryScope.TIMELINE,
     val sort: QuerySort = QuerySort.CAPTURE_DESC,
@@ -1967,7 +1681,6 @@ data class ObjectQuery(
     override fun hashCode(): Int = scope.hashCode() * 31 + (terms?.hashCode() ?: 0)
 }
 
-/** What the platform reports about an import source, `MEDIA_PIPELINE.md` §3. */
 data class ImportRequest(
     val contentType: String,
     val seekable: Boolean,
@@ -1981,10 +1694,7 @@ data class ImportRequest(
     val requestedObjectId: ByteArray? = null,
 )
 
-/** Re-encryption state after a revocation, ADR-0069. */
 data class ReencryptionCounts(
-    /** Objects still under a key that a removed member may hold. */
     val pending: Long,
-    /** Objects that cannot be re-encrypted now. */
     val failed: Long,
 )

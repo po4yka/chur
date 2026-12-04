@@ -1,5 +1,3 @@
-//! Locked staging to unlocked catalog acceptance.
-
 #![allow(clippy::expect_used)]
 
 use chur_catalog::db::{CatalogKey, CatalogLocation};
@@ -125,12 +123,6 @@ fn unlocked_processing_removes_validated_records_and_reports_rejections() {
     std::fs::remove_dir_all(path).expect("cleanup");
 }
 
-/// `ROLLBACK_PROTECTION.md` §4: junk staged ahead of a forked record cannot
-/// hide the verdict.
-///
-/// Records are processed by staging time, so the malformed record is rejected
-/// first. The engine then freezes the chain and drops the forked record, so the
-/// report of this pass is the only place the fork can surface.
 #[test]
 fn a_fork_verdict_outranks_an_earlier_rejection() {
     let vault_id = id(1);
@@ -183,7 +175,6 @@ fn a_fork_verdict_outranks_an_earlier_rejection() {
     )
     .expect("payload")
     .encode();
-    // A second signed record at the sequence the device already used.
     let fork = Operation::seal(
         id(21),
         vault_id,
@@ -232,12 +223,6 @@ fn a_fork_verdict_outranks_an_earlier_rejection() {
     std::fs::remove_dir_all(path).expect("cleanup");
 }
 
-/// `REVOCATION.md` §7: a lagging receiver still takes a revoked peer's tail.
-///
-/// The receiver holds no operation of the peer, so nothing places the first
-/// operation on the branch the revocation point pins until the operation at the
-/// point has been offered. The inbox retains both across passes, which is the
-/// only reason the tail is not held for ever.
 #[test]
 fn a_revoked_peer_tail_applies_from_the_retained_inbox() {
     let vault_id = id(1);

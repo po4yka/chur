@@ -34,7 +34,6 @@ class SelectiveExportRequestTest {
         assertFailsWith<IllegalArgumentException> { SelectiveExportRequest(1, objectIds = List(1_001) { ByteArray(16) }) }
         assertFailsWith<IllegalArgumentException> { SelectiveExportRequest(1, albumIds = listOf(byteArrayOf(1))) }
         assertFailsWith<IllegalArgumentException> { SelectiveExportRequest(1, notes = listOf(PrivateNoteSelection(ByteArray(16), 0))) }
-        // An empty album is still a valid scope: native resolves its contents.
         assertEquals(1, SelectiveExportRequest(1, albumIds = listOf(ByteArray(16) { 1 })).albumIds.size)
     }
 

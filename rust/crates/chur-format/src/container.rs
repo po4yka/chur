@@ -1,21 +1,3 @@
-//! `ChurObjectV1`, the immutable encrypted object container.
-//!
-//! `docs/format/OBJECT_CONTAINER_V1.md` freezes the public byte layout, the v1
-//! constants, the commitment constructions, and the sealed-record plaintext
-//! schemas. This module is that format: a 28-byte preamble, one sealed
-//! manifest record, a sequence of chunk records, and one sealed final commit.
-//!
-//! Two properties shape the code. A reader dispatches on `record_type` before
-//! it reads any other field, so a final commit is never parsed with the chunk
-//! header. And every non-final chunk carries exactly `chunk_size` plaintext,
-//! which gives one plaintext under one chunk size exactly one valid chunking
-//! and makes the §12 seek a computation rather than a scan.
-//!
-//! Version 2 of ADR-0066 keeps every v1 byte layout and adds bucket padding:
-//! the chunk stream carries zero bytes after the object up to the bucket of
-//! [`padded_length`], and the final commit keeps the true object length. A
-//! reader accepts both versions; a writer produces [`ContainerVersion::CURRENT`].
-
 use std::io::Write;
 
 use zeroize::Zeroizing;
@@ -36,47 +18,27 @@ use crate::constants::{
     RECORD_VERSION_V1, RESERVED_V1, SUITE_V1, StreamKind,
 };
 
-/// Length of the per-stream-revision chunk nonce prefix, §7.
 pub const NONCE_PREFIX_LEN: usize = 16;
 
-/// Offset of the first byte after the preamble.
 const AFTER_PREAMBLE: u64 = bounds::PREAMBLE_LEN as u64;
 
 fn corrupt(context: &'static str) -> Error {
     Error::new(ChurStatus::ObjectCorrupt, context)
 }
 
-/// An identifier read from a sealed record.
-///
-/// [`Id::new`] reports the reserved all-zero value as `INVALID_INPUT`, the
-/// status of a bad caller argument. Inside a sealed record the value is a
-/// malformed field, so every decoder here reports it as `OBJECT_CORRUPT`.
 fn record_id(bytes: [u8; ID_LEN]) -> Result<Id> {
     Id::new(bytes).map_err(|_| corrupt("a sealed record carries the reserved all-zero identifier"))
 }
 
-// ---------------------------------------------------------------------------
-// Container versions and bucket padding
-// ---------------------------------------------------------------------------
-
-/// The `container_version` values this build reads.
-///
-/// Both versions share every record layout. Version 2 adds the bucket padding
-/// of ADR-0066, and every chunk AAD binds the version, so a chunk sealed under
-/// one version never opens under the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContainerVersion {
-    /// `0x0001`: the chunk stream ends with the last object byte.
     V1,
-    /// `0x0002`: the chunk stream carries zero padding up to the bucket.
     V2,
 }
 
 impl ContainerVersion {
-    /// The version every writer produces.
     pub const CURRENT: Self = Self::V2;
 
-    /// The `container_version` value.
     #[must_use]
     pub const fn value(self) -> u16 {
         match self {
@@ -85,7 +47,6 @@ impl ContainerVersion {
         }
     }
 
-    /// The version a `container_version` value names, if this build reads it.
     #[must_use]
     pub const fn from_value(value: u16) -> Option<Self> {
         match value {
@@ -95,36 +56,16 @@ impl ContainerVersion {
         }
     }
 
-    /// Whether the chunk stream is padded to the bucket of [`padded_length`].
     #[must_use]
     pub const fn is_padded(self) -> bool {
         matches!(self, Self::V2)
     }
 }
 
-/// The smallest non-empty bucket, 4 KiB.
 pub const PADDING_BUCKET_MIN: u64 = 4_096;
 
-/// Buckets up to this length are powers of two, 1 MiB.
 pub const PADDING_POWER_LIMIT: u64 = 1_048_576;
 
-/// The stored length of an object of `plaintext_length` bytes in a v2
-/// container, ADR-0066.
-///
-/// With `e` the smallest exponent such that `2^e >= plaintext_length`:
-///
-/// ```text
-/// 0                     -> 0
-/// 1 ..= 1 MiB           -> max(4 KiB, 2^e)
-/// above 1 MiB           -> plaintext_length rounded up to a multiple of
-///                          2^max(20, e - 5)
-/// ```
-///
-/// Below 1 MiB a bucket is a power of two. From 1 MiB to 32 MiB a bucket is a
-/// whole number of MiB, and above 32 MiB each power-of-two interval holds 16
-/// buckets, so the padding is less than 1 MiB or less than one sixteenth of
-/// the object. No bucket passes the next power of two, so an object inside a
-/// power-of-two bound of §16 stays inside it when padded.
 #[must_use]
 pub const fn padded_length(plaintext_length: u64) -> u64 {
     if plaintext_length == 0 {
@@ -147,23 +88,11 @@ pub const fn padded_length(plaintext_length: u64) -> u64 {
     plaintext_length.div_ceil(step).saturating_mul(step)
 }
 
-/// The number of chunk records a v2 stream of an object of `plaintext_length`
-/// bytes takes under `chunk_size`.
-///
-/// §16 bounds the record count of the padded stream, and with a chunk size
-/// that is not a power of two the bucket can pass that bound while the object
-/// does not, so a writer compares this value rather than the object length.
 #[must_use]
 pub const fn padded_chunk_count(plaintext_length: u64, chunk_size: u32) -> u64 {
     padded_length(plaintext_length).div_ceil(chunk_size as u64)
 }
 
-/// Checks that the bytes of a chunk past the object are the canonical zero
-/// padding, and returns how many leading bytes belong to the object.
-///
-/// `chunk_start` is the stream offset of the chunk and `object_length` the
-/// authenticated object length. In a v1 container the object fills every
-/// chunk, so the check passes over no byte.
 fn check_padding(plaintext: &[u8], chunk_start: u64, object_length: u64) -> Result<usize> {
     let object_bytes = usize::try_from(object_length.saturating_sub(chunk_start))
         .map_or(plaintext.len(), |value| value.min(plaintext.len()));
@@ -176,7 +105,6 @@ fn check_padding(plaintext: &[u8], chunk_start: u64, object_length: u64) -> Resu
     Ok(object_bytes)
 }
 
-/// The stream length a final commit declares through its chunk fields.
 fn stored_length(commit: &CanonicalFinalCommit, chunk_size: u32) -> Result<u64> {
     if commit.chunk_count == 0 {
         return Ok(0);
@@ -187,14 +115,6 @@ fn stored_length(commit: &CanonicalFinalCommit, chunk_size: u32) -> Result<u64> 
         .ok_or_else(|| corrupt("stored stream length overflows u64"))
 }
 
-// ---------------------------------------------------------------------------
-// Public preamble
-// ---------------------------------------------------------------------------
-
-/// `PublicPreambleV1`, the 28 bytes at file offset 0.
-///
-/// Every field except `container_version` and `manifest_record_length` is a
-/// constant compared byte for byte, so the struct carries only those two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PublicPreamble {
     container_version: ContainerVersion,
@@ -202,15 +122,8 @@ pub struct PublicPreamble {
 }
 
 impl PublicPreamble {
-    /// Exact encoded length.
     pub const LEN: usize = bounds::PREAMBLE_LEN;
 
-    /// Builds a preamble.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the length is outside the 40
-    /// to 65536 bound of §3.
     pub fn new(container_version: ContainerVersion, manifest_record_length: u32) -> Result<Self> {
         ensure!(
             (bounds::MANIFEST_RECORD_MIN..=bounds::MANIFEST_RECORD_MAX)
@@ -224,19 +137,16 @@ impl PublicPreamble {
         })
     }
 
-    /// The declared container version.
     #[must_use]
     pub const fn container_version(&self) -> ContainerVersion {
         self.container_version
     }
 
-    /// The declared manifest record length.
     #[must_use]
     pub const fn manifest_record_length(&self) -> u32 {
         self.manifest_record_length
     }
 
-    /// Encodes the 28 bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -254,16 +164,6 @@ impl PublicPreamble {
         writer.finish()
     }
 
-    /// Decodes the 28 bytes.
-    ///
-    /// An unknown version, profile, or suite fails as `UNSUPPORTED_*`. A fixed
-    /// field holding any other value fails as `OBJECT_CORRUPT` and is never
-    /// ignored. Trailing bytes fail as `NON_CANONICAL_ENCODING`, like every
-    /// decoder of authenticated bytes.
-    ///
-    /// # Errors
-    ///
-    /// As described above.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
         reader.constant(
@@ -313,15 +213,6 @@ impl PublicPreamble {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Manifest
-// ---------------------------------------------------------------------------
-
-/// `MediaPropertiesV1`, the closed 17-byte field list of §5.1.
-///
-/// These are the only properties the encoded bytes of a stream fix. Filename,
-/// MIME type, codec name, capture time, EXIF, GPS, rating, caption, and album
-/// membership are mutable private metadata and belong to the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MediaProperties {
     media_class: MediaClass,
@@ -331,15 +222,8 @@ pub struct MediaProperties {
 }
 
 impl MediaProperties {
-    /// Exact encoded length.
     pub const LEN: usize = 17;
 
-    /// Builds media properties and checks the zero rules of §5.1.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when a dimension is non-zero for a
-    /// class that has none, or a duration is non-zero for a class that has none.
     pub fn new(
         media_class: MediaClass,
         pixel_width: u32,
@@ -368,7 +252,6 @@ impl MediaProperties {
         })
     }
 
-    /// An opaque stream with no decodable media dimensions.
     #[must_use]
     pub const fn opaque() -> Self {
         Self {
@@ -379,25 +262,21 @@ impl MediaProperties {
         }
     }
 
-    /// The media class.
     #[must_use]
     pub const fn media_class(&self) -> MediaClass {
         self.media_class
     }
 
-    /// The pixel width, zero when the class carries none.
     #[must_use]
     pub const fn pixel_width(&self) -> u32 {
         self.pixel_width
     }
 
-    /// The pixel height, zero when the class carries none.
     #[must_use]
     pub const fn pixel_height(&self) -> u32 {
         self.pixel_height
     }
 
-    /// The duration in milliseconds, zero when the class carries none.
     #[must_use]
     pub const fn duration_ms(&self) -> u64 {
         self.duration_ms
@@ -421,15 +300,6 @@ impl MediaProperties {
     }
 }
 
-/// `CanonicalManifest`, the sealed plaintext of the manifest record.
-///
-/// It is exactly 85 bytes for an original stream and 89 for a derived one,
-/// because `source_content_revision` is present exactly when `stream_kind` is
-/// not [`StreamKind::Original`]. One logical stream therefore has exactly one
-/// manifest encoding.
-///
-/// The manifest never contains the wrapped `ObjectKey`, which is what avoids a
-/// circular dependency between the container and its envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalManifest {
     object_id: Id,
@@ -444,34 +314,14 @@ pub struct CanonicalManifest {
 }
 
 impl CanonicalManifest {
-    /// Encoded length of a manifest for an original stream.
     pub const LEN_ORIGINAL: usize = bounds::CANONICAL_MANIFEST_ORIGINAL_LEN;
-    /// Encoded length of a manifest for a derived stream.
     pub const LEN_DERIVED: usize = bounds::CANONICAL_MANIFEST_DERIVED_LEN;
 
-    /// The length of the manifest record a manifest of this shape produces.
-    ///
-    /// It is the 24-byte nonce, the sealed plaintext, and the 16-byte tag. The
-    /// import journal records this value when the transaction opens, and
-    /// §14.1's journaled-length formula reads it back, so it must be derivable
-    /// before the record is written.
     #[must_use]
     pub const fn record_length(&self) -> u32 {
         (NONCE_LEN + self.len() + TAG_LEN) as u32
     }
 
-    /// Builds a manifest.
-    ///
-    /// The four identity fields arrive as one [`StreamIdentity`], which is the
-    /// same value a reader must supply to open the container, so a writer and a
-    /// reader name the stream the same way.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when `source_content_revision` is
-    /// not present exactly for a derived kind, when `stream_revision` is zero,
-    /// or when `chunk_size` is outside the §16 range or is not a whole multiple
-    /// of 4096.
     pub fn new(
         identity: StreamIdentity,
         source_content_revision: Option<u32>,
@@ -504,7 +354,6 @@ impl CanonicalManifest {
         })
     }
 
-    /// The encoded length of this manifest: 85 or 89 bytes.
     #[must_use]
     pub const fn len(&self) -> usize {
         if self.stream_kind.is_derived() {
@@ -514,13 +363,11 @@ impl CanonicalManifest {
         }
     }
 
-    /// Always false: a manifest is never empty.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         false
     }
 
-    /// Encodes the sealed plaintext.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(self.len());
@@ -547,14 +394,6 @@ impl CanonicalManifest {
         writer.finish()
     }
 
-    /// Decodes the sealed plaintext.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] for any field that violates §5,
-    /// including a reserved all-zero identifier, and
-    /// [`ChurStatus::NonCanonicalEncoding`] for a bad presence byte or trailing
-    /// bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
         let object_id = record_id(reader.fixed()?)?;
@@ -592,61 +431,51 @@ impl CanonicalManifest {
         )
     }
 
-    /// The object this stream belongs to.
     #[must_use]
     pub const fn object_id(&self) -> &Id {
         &self.object_id
     }
 
-    /// The stream identifier.
     #[must_use]
     pub const fn stream_id(&self) -> &Id {
         &self.stream_id
     }
 
-    /// The stream kind.
     #[must_use]
     pub const fn stream_kind(&self) -> StreamKind {
         self.stream_kind
     }
 
-    /// The stream revision.
     #[must_use]
     pub const fn stream_revision(&self) -> u32 {
         self.stream_revision
     }
 
-    /// The source content revision, present exactly for a derived kind.
     #[must_use]
     pub const fn source_content_revision(&self) -> Option<u32> {
         self.source_content_revision
     }
 
-    /// The chunk size of this stream revision.
     #[must_use]
     pub const fn chunk_size(&self) -> u32 {
         self.chunk_size
     }
 
-    /// The nonce prefix of this stream revision.
     #[must_use]
     pub const fn nonce_prefix(&self) -> &[u8; NONCE_PREFIX_LEN] {
         &self.nonce_prefix
     }
 
-    /// The manifest generation.
     #[must_use]
     pub const fn manifest_generation(&self) -> u64 {
         self.manifest_generation
     }
 
-    /// The immutable media properties.
     #[must_use]
     pub const fn media_properties(&self) -> &MediaProperties {
         &self.media_properties
     }
 
-    /// The §32 manifest AAD, exactly 66 bytes.
     #[must_use]
     pub fn aad(&self) -> Vec<u8> {
         Tuple::new(tag::OBJECT_MANIFEST_AAD)
@@ -658,7 +487,6 @@ impl CanonicalManifest {
             .finish()
     }
 
-    /// The HKDF context every object-domain key of this stream takes.
     #[must_use]
     pub fn key_context(&self) -> Context {
         Context::container_stream(
@@ -684,12 +512,6 @@ fn check_chunk_size(chunk_size: u32) -> Result<()> {
     Ok(())
 }
 
-/// The BLAKE3-256 commitment over a sealed manifest record, §5.
-///
-/// It covers the sealed record, so it is computable before any key is
-/// available, which is what lets a locked object be structurally verified. It
-/// is public and is not evidence of authenticity: a substituted manifest record
-/// carries its own matching commitment.
 #[must_use]
 pub fn manifest_commitment(manifest_nonce: &Nonce, ciphertext_and_tag: &[u8]) -> Commitment {
     commit::commit(
@@ -698,11 +520,6 @@ pub fn manifest_commitment(manifest_nonce: &Nonce, ciphertext_and_tag: &[u8]) ->
     )
 }
 
-// ---------------------------------------------------------------------------
-// Chunk records
-// ---------------------------------------------------------------------------
-
-/// The 20-byte `ChunkRecordV1` header of §8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChunkHeader {
     chunk_index: u64,
@@ -711,15 +528,8 @@ pub struct ChunkHeader {
 }
 
 impl ChunkHeader {
-    /// Exact encoded length.
     pub const LEN: usize = bounds::CHUNK_HEADER_LEN;
 
-    /// Builds a header for one chunk.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the ciphertext length is not
-    /// the plaintext length plus one tag.
     pub fn new(chunk_index: u64, plaintext_length: u32) -> Result<Self> {
         let ciphertext_length = plaintext_length
             .checked_add(TAG_LEN as u32)
@@ -731,31 +541,26 @@ impl ChunkHeader {
         })
     }
 
-    /// The chunk index.
     #[must_use]
     pub const fn chunk_index(&self) -> u64 {
         self.chunk_index
     }
 
-    /// The plaintext length.
     #[must_use]
     pub const fn plaintext_length(&self) -> u32 {
         self.plaintext_length
     }
 
-    /// The ciphertext length, including the tag.
     #[must_use]
     pub const fn ciphertext_length(&self) -> u32 {
         self.ciphertext_length
     }
 
-    /// The whole record length: header plus ciphertext.
     #[must_use]
     pub const fn record_length(&self) -> u64 {
         Self::LEN as u64 + self.ciphertext_length as u64
     }
 
-    /// Encodes the header.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -771,7 +576,6 @@ impl ChunkHeader {
     }
 }
 
-/// The 32-byte `FinalCommitRecordV1` header of §11.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FinalCommitHeader {
     commit_ciphertext_length: u32,
@@ -794,14 +598,6 @@ impl FinalCommitHeader {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Final commit
-// ---------------------------------------------------------------------------
-
-/// `CanonicalFinalCommit`, the sealed plaintext of the final commit record.
-///
-/// It has no optional field, so it is exactly 128 bytes and
-/// `commit_ciphertext_length` is 144 for suite `0x0001`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalFinalCommit {
     object_id: Id,
@@ -816,22 +612,18 @@ pub struct CanonicalFinalCommit {
 }
 
 impl CanonicalFinalCommit {
-    /// Exact encoded length.
     pub const LEN: usize = bounds::CANONICAL_FINAL_COMMIT_LEN;
 
-    /// The encoded length, always [`CanonicalFinalCommit::LEN`].
     #[must_use]
     pub const fn len(&self) -> usize {
         Self::LEN
     }
 
-    /// Always false: a final commit is never empty.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         false
     }
 
-    /// Encodes the sealed plaintext.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -849,13 +641,6 @@ impl CanonicalFinalCommit {
         writer.finish()
     }
 
-    /// Decodes the sealed plaintext.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] for a bound violation or a reserved
-    /// all-zero identifier, and [`ChurStatus::NonCanonicalEncoding`] for
-    /// trailing bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
         let object_id = record_id(reader.fixed()?)?;
@@ -891,37 +676,31 @@ impl CanonicalFinalCommit {
         })
     }
 
-    /// The number of chunk records.
     #[must_use]
     pub const fn chunk_count(&self) -> u64 {
         self.chunk_count
     }
 
-    /// The total plaintext length of the stream.
     #[must_use]
     pub const fn total_plaintext_length(&self) -> u64 {
         self.total_plaintext_length
     }
 
-    /// The plaintext length of the last chunk, zero for an empty object.
     #[must_use]
     pub const fn last_chunk_plaintext_length(&self) -> u32 {
         self.last_chunk_plaintext_length
     }
 
-    /// The manifest commitment this commit is bound to.
     #[must_use]
     pub const fn manifest_commitment(&self) -> &Commitment {
         &self.manifest_commitment
     }
 
-    /// The ordered chunk commitment.
     #[must_use]
     pub const fn ordered_chunk_commitment(&self) -> &Commitment {
         &self.ordered_chunk_commitment
     }
 
-    /// The commit generation.
     #[must_use]
     pub const fn commit_generation(&self) -> u64 {
         self.commit_generation
@@ -965,10 +744,6 @@ fn chunk_aad(
         .finish()
 }
 
-/// The three record keys of one container stream.
-///
-/// They derive from the object key under the three container labels, each
-/// bound to the object, the stream, its kind, and its revision.
 pub struct StreamKeys {
     manifest: Key,
     content: Key,
@@ -976,11 +751,6 @@ pub struct StreamKeys {
 }
 
 impl StreamKeys {
-    /// Derives the three keys.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error only if a derivation itself fails.
     pub fn derive(object_key: &Key, manifest: &CanonicalManifest) -> Result<Self> {
         let context = manifest.key_context();
         Ok(Self {
@@ -991,22 +761,6 @@ impl StreamKeys {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Writer
-// ---------------------------------------------------------------------------
-
-/// Streams one container to a sink.
-///
-/// The writer holds one chunk of plaintext at a time and never the whole
-/// container, so a multi-gigabyte object stays bounded in memory. It computes
-/// the ordered chunk commitment incrementally, over the exact wire bytes it
-/// emits.
-///
-/// A v2 writer pads the stream to the bucket of [`padded_length`]. A short
-/// chunk ends the object, so the writer pads that chunk itself; the padding
-/// chunks after it are separate records that the caller writes through
-/// [`ContainerWriter::write_padding_chunk`], one index at a time, so the
-/// import journal reserves each of them as it reserves an object chunk.
 pub struct ContainerWriter<W: Write> {
     sink: W,
     version: ContainerVersion,
@@ -1023,13 +777,6 @@ pub struct ContainerWriter<W: Write> {
 }
 
 impl<W: Write> ContainerWriter<W> {
-    /// Writes the preamble and the sealed manifest record, and returns a writer
-    /// positioned at chunk index 0.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::IoFailure`] when the sink rejects a write, and an
-    /// AEAD or derivation error otherwise.
     pub fn start(
         sink: W,
         object_key: &Key,
@@ -1045,14 +792,6 @@ impl<W: Write> ContainerWriter<W> {
         )
     }
 
-    /// As [`ContainerWriter::start`], for a named container version.
-    ///
-    /// Only vectors and compatibility tests write v1; every production writer
-    /// goes through [`ContainerWriter::start`].
-    ///
-    /// # Errors
-    ///
-    /// As [`ContainerWriter::start`].
     pub fn start_with_version(
         mut sink: W,
         object_key: &Key,
@@ -1090,72 +829,39 @@ impl<W: Write> ContainerWriter<W> {
         })
     }
 
-    /// Takes the sink back without finishing the container.
-    ///
-    /// It is the abandonment path of §14.4: the transaction is dead, so the
-    /// bytes written so far are discarded rather than committed, and the caller
-    /// needs the handle to delete them.
     pub fn into_sink(self) -> W {
         self.sink
     }
 
-    /// The sink, so a caller that owns durability can act between records.
-    ///
-    /// `docs/format/OBJECT_CONTAINER_V1.md` §14.2 requires an fsync of the
-    /// container between chunk records, and the writer cannot perform it: a
-    /// `Write` sink has no durability operation. The importer therefore reaches
-    /// the sink here rather than reimplementing the record encoders.
     pub fn sink_mut(&mut self) -> &mut W {
         &mut self.sink
     }
 
-    /// The number of chunk records written so far.
     #[must_use]
     pub const fn chunk_count(&self) -> u64 {
         self.chunk_count
     }
 
-    /// The object length written so far, without padding.
     #[must_use]
     pub const fn total_plaintext_length(&self) -> u64 {
         self.total_plaintext_length
     }
 
-    /// The container version this writer produces.
     #[must_use]
     pub const fn version(&self) -> ContainerVersion {
         self.version
     }
 
-    /// Whether the stream still needs a padding chunk before
-    /// [`ContainerWriter::finish`], on the assumption that the object ends
-    /// with the bytes written so far.
     #[must_use]
     pub const fn padding_pending(&self) -> bool {
         self.version.is_padded() && padded_length(self.total_plaintext_length) > self.stored_length
     }
 
-    /// The stored length of the last chunk written, zero before the first.
     #[must_use]
     pub const fn last_chunk_plaintext_length(&self) -> u32 {
         self.last_chunk_plaintext_length
     }
 
-    /// Seals and writes one chunk.
-    ///
-    /// Every chunk except the last carries exactly `chunk_size` plaintext, so
-    /// the caller feeds full chunks and one shorter final chunk. A short chunk
-    /// followed by another chunk is rejected here rather than producing a
-    /// container no reader accepts. In a v2 container a short chunk is padded
-    /// with zero bytes up to `chunk_size` or up to the bucket, whichever is
-    /// less.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for an empty chunk, a chunk longer
-    /// than `chunk_size`, or a chunk after a short one; and
-    /// [`ChurStatus::ResourceLimitExceeded`] when a bound of §16 would be
-    /// exceeded.
     pub fn write_chunk(&mut self, plaintext: &[u8]) -> Result<()> {
         ensure!(
             !self.finished,
@@ -1189,9 +895,6 @@ impl<W: Write> ContainerWriter<W> {
             ResourceLimitExceeded,
             "total plaintext length would exceed the v1 maximum"
         );
-        // The bucket of the object so far only grows, so a stream whose
-        // padding cannot fit the §16 record bound fails at this chunk rather
-        // than after the whole object is encrypted.
         ensure!(
             !self.version.is_padded()
                 || padded_chunk_count(total, chunk_size) <= bounds::CHUNK_COUNT_MAX,
@@ -1216,17 +919,6 @@ impl<W: Write> ContainerWriter<W> {
         Ok(())
     }
 
-    /// Seals and writes the next zero padding chunk of a v2 stream.
-    ///
-    /// It ends the object at the bytes written so far. The caller reserves the
-    /// index in the import journal first, exactly as for an object chunk, and
-    /// calls this while [`ContainerWriter::padding_pending`] answers true.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when the stream already fills its
-    /// bucket, and [`ChurStatus::ResourceLimitExceeded`] when a bound of §16
-    /// would be exceeded.
     pub fn write_padding_chunk(&mut self) -> Result<()> {
         ensure!(
             !self.finished,
@@ -1245,7 +937,6 @@ impl<W: Write> ContainerWriter<W> {
         self.seal_chunk(&vec![0u8; stored])
     }
 
-    /// Seals and writes one chunk record exactly as given.
     fn seal_chunk(&mut self, plaintext: &[u8]) -> Result<()> {
         ensure!(
             self.chunk_count < bounds::CHUNK_COUNT_MAX,
@@ -1287,13 +978,6 @@ impl<W: Write> ContainerWriter<W> {
         Ok(())
     }
 
-    /// Seals and writes the final commit, closing the container.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] while a padding chunk is pending,
-    /// [`ChurStatus::IoFailure`] when the sink rejects a write, and an AEAD
-    /// error otherwise.
     pub fn finish(self, commit_nonce: Nonce, commit_generation: u64) -> Result<W> {
         ensure!(
             !self.padding_pending(),
@@ -1344,7 +1028,6 @@ impl<W: Write> ContainerWriter<W> {
         Ok(self.sink)
     }
 
-    /// The commitment over the manifest record this container carries.
     #[must_use]
     pub const fn manifest_commitment(&self) -> &Commitment {
         &self.manifest_commitment
@@ -1356,15 +1039,6 @@ fn write_all<W: Write>(sink: &mut W, bytes: &[u8]) -> Result<()> {
         .map_err(|_| Error::new(ChurStatus::IoFailure, "container sink rejected a write"))
 }
 
-/// Encodes a whole container into a byte vector.
-///
-/// It exists for vectors and tests. Production import streams to a file
-/// through [`ContainerWriter`] under the journal ordering of §14.2.
-///
-/// # Errors
-///
-/// As [`ContainerWriter::start`], [`ContainerWriter::write_chunk`], and
-/// [`ContainerWriter::finish`].
 pub fn encode_container(
     object_key: &Key,
     manifest: CanonicalManifest,
@@ -1384,11 +1058,6 @@ pub fn encode_container(
     )
 }
 
-/// As [`encode_container`], for a named container version.
-///
-/// # Errors
-///
-/// As [`encode_container`].
 pub fn encode_container_with_version(
     object_key: &Key,
     manifest: CanonicalManifest,
@@ -1415,27 +1084,13 @@ pub fn encode_container_with_version(
     writer.finish(commit_nonce, commit_generation)
 }
 
-/// A departure from canonical bucket padding, for negative vectors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaddingDeviation {
-    /// The last stored byte holds this value rather than zero.
     PaddingByte(u8),
-    /// The stream stops one byte short of the bucket.
     ShortOfBucket,
-    /// The stream carries one zero byte past the bucket.
     PastBucket,
 }
 
-/// Encodes a v2 container whose padding departs from the canonical rule.
-///
-/// Every record is sealed and committed correctly, so only the padding rule
-/// of ADR-0066 can refuse the result. It exists for negative vectors and tests
-/// and is never a production path.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::InvalidInput`] when the deviation cannot apply to
-/// this plaintext, and the errors of [`encode_container`] otherwise.
 pub fn encode_deviant_container(
     object_key: &Key,
     manifest: CanonicalManifest,
@@ -1475,38 +1130,15 @@ pub fn encode_deviant_container(
     writer.finish_unchecked(commit_nonce, 1)
 }
 
-// ---------------------------------------------------------------------------
-// Reader
-// ---------------------------------------------------------------------------
-
-/// The identity of the stream a reader expects to find.
-///
-/// `ManifestKey` binds the object, the stream, its kind, and its revision
-/// through the HKDF context of [ADR-0034], and the manifest AAD binds the same
-/// four values. Those fields are inside the sealed manifest, so they are not
-/// recoverable from container bytes: a reader supplies them from the catalog
-/// row and the object-key envelope that sent it to this file.
-///
-/// That is a property rather than a limitation. A container substituted for
-/// another stream authenticates under neither the key nor the AAD of the stream
-/// the caller asked for, so a swap in the object store is caught by the first
-/// AEAD rather than by a later consistency check.
-///
-/// [ADR-0034]: https://github.com/po4yka/Chur/blob/main/docs/adr/0034-freeze-the-hkdf-context-element-lists.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamIdentity {
-    /// The object the stream belongs to.
     pub object_id: Id,
-    /// The stream identifier.
     pub stream_id: Id,
-    /// The stream kind.
     pub stream_kind: StreamKind,
-    /// The stream revision.
     pub stream_revision: u32,
 }
 
 impl StreamIdentity {
-    /// The identity a manifest declares.
     #[must_use]
     pub fn of(manifest: &CanonicalManifest) -> Self {
         Self {
@@ -1537,11 +1169,6 @@ impl StreamIdentity {
     }
 }
 
-/// Where each record of a container begins.
-///
-/// Building it validates every header without decrypting anything and without
-/// hashing any body, which is what §3 and §8 mean by structural checks that
-/// need no key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     container_version: ContainerVersion,
@@ -1555,12 +1182,6 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Walks the record sequence and validates every header.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] for a malformed preamble or
-    /// record, and `UNSUPPORTED_*` for an unknown version, profile, or suite.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let preamble = PublicPreamble::decode(
             bytes
@@ -1635,60 +1256,41 @@ impl Layout {
         })
     }
 
-    /// The declared manifest record length.
     #[must_use]
     pub const fn manifest_record_length(&self) -> u32 {
         self.manifest_record_length
     }
 
-    /// The declared container version.
     #[must_use]
     pub const fn container_version(&self) -> ContainerVersion {
         self.container_version
     }
 
-    /// The offset of chunk record 0.
     #[must_use]
     pub const fn first_chunk_offset(&self) -> u64 {
         self.first_chunk_offset
     }
 
-    /// The number of chunk records found.
     #[must_use]
     pub const fn chunk_count(&self) -> u64 {
         self.chunk_count
     }
 
-    /// The sum of the plaintext lengths the chunk headers declare.
-    ///
-    /// In a v2 container it includes the bucket padding, so it is the stored
-    /// stream length and never the object size; only the final commit carries
-    /// the object size.
     #[must_use]
     pub const fn declared_plaintext_length(&self) -> u64 {
         self.declared_plaintext_length
     }
 
-    /// The plaintext length of the last chunk record, zero when there is none.
     #[must_use]
     pub const fn last_chunk_plaintext_length(&self) -> u32 {
         self.last_chunk_plaintext_length
     }
 
-    /// Whether a well-formed final commit record closes the file.
     #[must_use]
     pub const fn has_final_commit(&self) -> bool {
         self.final_commit_offset.is_some()
     }
 
-    /// The ordered chunk commitment over the records as written, §10.
-    ///
-    /// The final commit record is never fed to the hasher. For a zero-chunk
-    /// object the value is BLAKE3-256 of the domain tag alone.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when a record does not fit.
     pub fn ordered_chunk_commitment(&self, bytes: &[u8]) -> Result<Commitment> {
         let mut committer = Committer::new(tag::OBJECT_ORDERED_COMMITMENT);
         let mut position = self.first_chunk_offset;
@@ -1702,16 +1304,6 @@ impl Layout {
     }
 }
 
-/// Reads one container from a byte slice.
-///
-/// Opening authenticates the manifest, so every later operation works from
-/// trusted structure. Nothing here returns plaintext whose tag has not verified.
-///
-/// Opening does not authenticate the final commit, so a single chunk read
-/// cannot detect a truncated container. The chunk read is therefore internal,
-/// and a caller outside this crate reads through [`ContainerReader::read_range`]
-/// or [`ContainerReader::verify_complete`], which check the final commit first:
-///
 /// ```compile_fail
 /// fn chunk(reader: &chur_format::container::ContainerReader<'_>) {
 ///     let _ = reader.read_chunk(0);
@@ -1726,17 +1318,6 @@ pub struct ContainerReader<'a> {
 }
 
 impl<'a> ContainerReader<'a> {
-    /// Opens a container and authenticates its manifest.
-    ///
-    /// `identity` is what the catalog says this file holds. The manifest key
-    /// and the manifest AAD both derive from it, so a container written for
-    /// another stream fails here rather than later.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the manifest does not
-    /// authenticate, when the file is malformed, or when the sealed manifest
-    /// contradicts the identity it was opened under.
     pub fn open(bytes: &'a [u8], object_key: &Key, identity: &StreamIdentity) -> Result<Self> {
         let layout = Layout::parse(bytes)?;
         let manifest_record = slice_at(bytes, AFTER_PREAMBLE, layout.first_chunk_offset)?;
@@ -1772,34 +1353,21 @@ impl<'a> ContainerReader<'a> {
         })
     }
 
-    /// The authenticated manifest.
     #[must_use]
     pub const fn manifest(&self) -> &CanonicalManifest {
         &self.manifest
     }
 
-    /// The commitment over this container's manifest record.
     #[must_use]
     pub const fn manifest_commitment(&self) -> &Commitment {
         &self.manifest_commitment
     }
 
-    /// The validated record layout.
     #[must_use]
     pub const fn layout(&self) -> &Layout {
         &self.layout
     }
 
-    /// The offset of chunk record `chunk_index`, by the §12 formula.
-    ///
-    /// It is a computation rather than a scan because §8 fixes every non-final
-    /// chunk at `chunk_size`. It is defined for an index below the chunk count;
-    /// the final commit record does not sit at the offset this returns for the
-    /// count itself, because the last chunk may be short.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the arithmetic overflows.
     pub fn record_offset(&self, chunk_index: u64) -> Result<u64> {
         let stride =
             u64::from(self.manifest.chunk_size()) + ChunkHeader::LEN as u64 + TAG_LEN as u64;
@@ -1809,15 +1377,6 @@ impl<'a> ContainerReader<'a> {
             .ok_or_else(|| corrupt("chunk record offset overflows u64"))
     }
 
-    /// Reads and authenticates one chunk.
-    ///
-    /// It does not check the final commit, so it cannot detect truncation. Only
-    /// the readers in this module call it, after they have checked the commit.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectIncomplete`] when the record is absent and
-    /// [`ChurStatus::ObjectCorrupt`] when it is malformed or does not verify.
     pub(crate) fn read_chunk(&self, chunk_index: u64) -> Result<Zeroizing<Vec<u8>>> {
         ensure!(
             chunk_index < self.layout.chunk_count,
@@ -1843,13 +1402,6 @@ impl<'a> ContainerReader<'a> {
         aead::open(&self.keys.content, &nonce, body, &aad)
     }
 
-    /// Reads and authenticates the final commit.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectIncomplete`] when no final commit record is
-    /// present, and [`ChurStatus::ObjectCorrupt`] when it is malformed, does
-    /// not authenticate, or disagrees with the manifest.
     pub fn read_final_commit(&self) -> Result<CanonicalFinalCommit> {
         let offset = self.layout.final_commit_offset.ok_or_else(|| {
             Error::new(
@@ -1887,15 +1439,6 @@ impl<'a> ContainerReader<'a> {
         Ok(commit)
     }
 
-    /// Authenticates the manifest, every chunk, both commitments, the bucket
-    /// padding, and the final commit, and returns the authenticated object
-    /// length.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectIncomplete`] for a missing final commit and
-    /// [`ChurStatus::ObjectCorrupt`] for any authentication, commitment, or
-    /// canonical-chunking failure.
     pub fn verify_complete(&self) -> Result<u64> {
         let commit = self.read_final_commit()?;
         ensure!(
@@ -1942,16 +1485,6 @@ impl<'a> ContainerReader<'a> {
         Ok(commit.total_plaintext_length)
     }
 
-    /// Reads an authenticated plaintext range.
-    ///
-    /// Every chunk the range touches is authenticated in full before any byte
-    /// is copied, so no unverified plaintext is ever returned.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when the range extends past the
-    /// authenticated object length, and [`ChurStatus::ObjectCorrupt`] for an
-    /// authentication failure.
     pub fn read_range(&self, offset: u64, length: u64) -> Result<Zeroizing<Vec<u8>>> {
         let commit = self.read_final_commit()?;
         let end = offset
@@ -1984,8 +1517,6 @@ impl<'a> ContainerReader<'a> {
                 ObjectCorrupt,
                 "range slice is outside an authenticated chunk"
             );
-            // A chunk longer than the canonical chunking would overrun the
-            // reservation and regrow the buffer.
             ensure!(
                 out.len() + (to - from) <= capacity,
                 ObjectCorrupt,
@@ -1997,11 +1528,6 @@ impl<'a> ContainerReader<'a> {
     }
 }
 
-/// Reserves a range buffer before any plaintext enters it.
-///
-/// A vector that grew while it was filled would release each smaller buffer,
-/// with plaintext in it, without a wipe. A reservation the allocator refuses
-/// is a resource failure, not an abort.
 fn reserve_range(length: u64) -> Result<Zeroizing<Vec<u8>>> {
     let capacity = usize::try_from(length)
         .map_err(|_| Error::new(ChurStatus::ResourceLimitExceeded, "range exceeds a usize"))?;
@@ -2034,10 +1560,6 @@ fn slice_at(bytes: &[u8], start: u64, end: u64) -> Result<&[u8]> {
         .ok_or_else(|| corrupt("container ended inside a record"))
 }
 
-/// The §11 rules a final commit must satisfy against its own manifest.
-///
-/// Both readers apply it, so a container that one accepts and the other refuses
-/// is impossible by construction rather than by review.
 fn check_final_commit(
     commit: &CanonicalFinalCommit,
     manifest: &CanonicalManifest,
@@ -2071,8 +1593,6 @@ fn check_final_commit(
         );
         let stored = stored_length(commit, manifest.chunk_size())?;
         if version.is_padded() {
-            // ADR-0066: the stream is exactly the bucket of the object, so a
-            // missing padding byte and an extra one both fail here.
             ensure!(
                 commit.total_plaintext_length >= 1
                     && padded_length(commit.total_plaintext_length) == stored,
@@ -2090,7 +1610,6 @@ fn check_final_commit(
     Ok(())
 }
 
-/// Decodes a chunk record header from exactly its 20 bytes.
 fn decode_chunk_header(bytes: &[u8], expected_index: u64) -> Result<ChunkHeader> {
     let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
     ensure!(
@@ -2133,7 +1652,6 @@ fn decode_chunk_header(bytes: &[u8], expected_index: u64) -> Result<ChunkHeader>
     })
 }
 
-/// Decodes a final commit record header from exactly its 32 bytes.
 fn decode_final_commit_header(bytes: &[u8]) -> Result<FinalCommitHeader> {
     let mut reader = Reader::new(bytes, ChurStatus::ObjectCorrupt);
     ensure!(
@@ -2252,29 +1770,12 @@ const _: () = assert!(FinalCommitHeader::LEN == 1 + 1 + 2 + 4 + NONCE_LEN);
 const _: () = assert!(CanonicalFinalCommit::LEN == 16 + 16 + 4 + 32 + 8 + 8 + 4 + 32 + 8);
 const _: () = assert!(ID_LEN == 16);
 
-// ---------------------------------------------------------------------------
-// Random-access reader over a source that is not in memory
-// ---------------------------------------------------------------------------
-
-/// A source that can read a byte range without loading the whole file.
 pub trait ReadAt {
-    /// The byte length of the source.
     fn length(&self) -> u64;
 
-    /// Reads exactly `buffer.len()` bytes at `offset`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectIncomplete`] when the source ends before the
-    /// range, and [`ChurStatus::IoFailure`] otherwise.
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<()>;
 }
 
-/// A borrowed source reads exactly as the source does.
-///
-/// [`StreamReader::open`] takes its source by value, so a caller that must keep
-/// the source afterwards, as an import does when it renames the file it just
-/// verified, lends it instead of surrendering it.
 impl<R: ReadAt + ?Sized> ReadAt for &mut R {
     fn length(&self) -> u64 {
         (**self).length()
@@ -2285,12 +1786,6 @@ impl<R: ReadAt + ?Sized> ReadAt for &mut R {
     }
 }
 
-/// The record length of a v1 final commit.
-///
-/// §11 fixes `CanonicalFinalCommit` at exactly 128 bytes, so its sealed length
-/// is exactly 144 and the record is exactly 176 bytes in every v1 container.
-/// Locating the record from the file length depends on that, and the assertions
-/// below are what make the dependence checked rather than assumed.
 pub const FINAL_COMMIT_RECORD_LEN: u64 =
     bounds::COMMIT_HEADER_LEN as u64 + bounds::CANONICAL_FINAL_COMMIT_LEN as u64 + TAG_LEN as u64;
 
@@ -2300,12 +1795,6 @@ const _: () =
 const _: () =
     assert!((bounds::CANONICAL_FINAL_COMMIT_LEN + TAG_LEN) as u32 <= bounds::COMMIT_CIPHERTEXT_MAX);
 
-/// The record layout of one container, computed rather than walked.
-///
-/// §12 makes the computation possible: every non-final chunk carries exactly
-/// `chunk_size` plaintext, so the whole layout follows from the file length,
-/// the manifest record length, and the chunk size. [`Layout`] walks instead,
-/// which suits a container already in memory; this suits one that is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
     first_chunk_offset: u64,
@@ -2317,28 +1806,6 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    /// Derives the layout from the file length and the manifest.
-    ///
-    /// With `H` the first chunk offset, `C` the full chunk record stride, `F`
-    /// the final commit record length, `n` the chunk count, and `last` the last
-    /// chunk's plaintext length in `1..=chunk_size`:
-    ///
-    /// ```text
-    /// file_length = H + (n - 1) * C + (36 + last) + F
-    /// ```
-    ///
-    /// so with `body = file_length - H - F`, `body - 37 = (n - 1) * C + (last - 1)`
-    /// and `last - 1` lies in `0..C`, which makes `n - 1` exactly `(body - 37) / C`.
-    ///
-    /// A zero-byte stream is the `n = 0` case: §13 puts the final commit record
-    /// directly after the manifest record, so `body` is zero and no chunk field
-    /// is derived.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectIncomplete`] when the file is shorter than
-    /// one record sequence and [`ChurStatus::ObjectCorrupt`] when its length is
-    /// not a whole one.
     pub fn derive(file_length: u64, manifest_record_length: u32, chunk_size: u32) -> Result<Self> {
         check_chunk_size(chunk_size)?;
         let first_chunk_offset = AFTER_PREAMBLE + u64::from(manifest_record_length);
@@ -2354,9 +1821,6 @@ impl Geometry {
                 )
             })?;
         if body == 0 {
-            // §13 zero-byte stream: the final commit record follows the manifest
-            // record directly, with chunk count, total plaintext length, and
-            // last chunk length all zero.
             return Ok(Self {
                 first_chunk_offset,
                 chunk_size,
@@ -2404,34 +1868,21 @@ impl Geometry {
         })
     }
 
-    /// The number of chunk records.
     #[must_use]
     pub const fn chunk_count(&self) -> u64 {
         self.chunk_count
     }
 
-    /// The stored stream length the layout implies.
-    ///
-    /// It is a computation over the file length, so it stays a claim until the
-    /// final commit record authenticates the same value. In a v2 container it
-    /// is the padding bucket, not the object size: the object size comes only
-    /// from the final commit, through [`StreamReader::size`].
     #[must_use]
     pub const fn stored_length(&self) -> u64 {
         self.stored_length
     }
 
-    /// The plaintext length of the last chunk record, zero when there is none.
     #[must_use]
     pub const fn last_chunk_plaintext_length(&self) -> u32 {
         self.last_chunk_plaintext_length
     }
 
-    /// The plaintext length of chunk `index`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for an index past the container.
     pub fn chunk_plaintext_length(&self, index: u64) -> Result<u32> {
         ensure!(
             index < self.chunk_count,
@@ -2445,11 +1896,6 @@ impl Geometry {
         })
     }
 
-    /// The offset of chunk record `index`, by the §12 formula.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for an index past the container.
     pub fn chunk_record_offset(&self, index: u64) -> Result<u64> {
         ensure!(
             index < self.chunk_count,
@@ -2462,20 +1908,11 @@ impl Geometry {
             .ok_or_else(|| corrupt("the record offset overflows u64"))
     }
 
-    /// The byte length of chunk record `index`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] for an index past the container.
     pub fn chunk_record_length(&self, index: u64) -> Result<usize> {
         Ok(ChunkHeader::LEN + self.chunk_plaintext_length(index)? as usize + TAG_LEN)
     }
 }
 
-/// A reader over a container held in a source rather than in memory.
-///
-/// It holds one chunk at a time, so complete verification of a 1 TiB object
-/// costs one chunk of memory rather than a terabyte.
 pub struct StreamReader<R: ReadAt> {
     source: R,
     version: ContainerVersion,
@@ -2488,15 +1925,6 @@ pub struct StreamReader<R: ReadAt> {
 }
 
 impl<R: ReadAt> StreamReader<R> {
-    /// Opens a container, authenticating its manifest and its final commit.
-    ///
-    /// `identity` is what the catalog says the file holds, which §4 requires.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when a record does not
-    /// authenticate or the final commit disagrees with the layout, and
-    /// [`ChurStatus::ObjectIncomplete`] when a record is absent.
     pub fn open(mut source: R, object_key: &Key, identity: &StreamIdentity) -> Result<Self> {
         let mut preamble_bytes = [0u8; PublicPreamble::LEN];
         source.read_at(0, &mut preamble_bytes)?;
@@ -2543,9 +1971,6 @@ impl<R: ReadAt> StreamReader<R> {
             geometry,
             size: 0,
         };
-        // The final commit is authenticated here, so a reader that exists has a
-        // size that came from a verified record rather than from the file
-        // length that suggested it.
         let commit = reader.read_final_commit()?;
         ensure!(
             commit.chunk_count == geometry.chunk_count
@@ -2557,54 +1982,36 @@ impl<R: ReadAt> StreamReader<R> {
         Ok(reader)
     }
 
-    /// The authenticated object size, without padding.
     #[must_use]
     pub const fn size(&self) -> u64 {
         self.size
     }
 
-    /// Returns the source whose manifest and final commit this reader authenticated,
-    /// so a caller reads raw ciphertext from the same handle.
     #[must_use]
     pub fn into_source(self) -> R {
         self.source
     }
 
-    /// The container version of the preamble.
     #[must_use]
     pub const fn version(&self) -> ContainerVersion {
         self.version
     }
 
-    /// The computed layout.
     #[must_use]
     pub const fn geometry(&self) -> &Geometry {
         &self.geometry
     }
 
-    /// The identity this container was opened under.
     #[must_use]
     pub const fn identity(&self) -> &StreamIdentity {
         &self.identity
     }
 
-    /// The authenticated manifest.
     #[must_use]
     pub const fn manifest(&self) -> &CanonicalManifest {
         &self.manifest
     }
 
-    /// Reads and authenticates one chunk, and returns its object bytes.
-    ///
-    /// The bucket padding of a v2 container is checked and removed, so the
-    /// result is shorter than the record for the chunk that holds the end of
-    /// the object, and empty for a chunk that holds only padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::ObjectCorrupt`] when the record does not verify
-    /// or its padding is not canonical, and [`ChurStatus::ObjectIncomplete`]
-    /// when it is absent or short.
     pub fn read_chunk(&mut self, index: u64) -> Result<Zeroizing<Vec<u8>>> {
         let offset = self.geometry.chunk_record_offset(index)?;
         let length = self.geometry.chunk_record_length(index)?;
@@ -2619,11 +2026,6 @@ impl<R: ReadAt> StreamReader<R> {
         Ok(plaintext)
     }
 
-    /// Reads and authenticates the final commit record.
-    ///
-    /// # Errors
-    ///
-    /// As [`ContainerReader::read_final_commit`].
     pub fn read_final_commit(&mut self) -> Result<CanonicalFinalCommit> {
         let mut record = vec![0u8; FINAL_COMMIT_RECORD_LEN as usize];
         self.source
@@ -2658,12 +2060,6 @@ impl<R: ReadAt> StreamReader<R> {
         Ok(commit)
     }
 
-    /// Reads a plaintext range, loading one chunk at a time.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::InvalidInput`] when the range is past the
-    /// authenticated plaintext, and the record errors otherwise.
     pub fn read_range(&mut self, offset: u64, length: u64) -> Result<Zeroizing<Vec<u8>>> {
         ensure!(
             offset
@@ -2689,29 +2085,10 @@ impl<R: ReadAt> StreamReader<R> {
         Ok(out)
     }
 
-    /// Authenticates every record and the ordered commitment, §13.
-    ///
-    /// # Errors
-    ///
-    /// As [`ContainerReader::verify_complete`].
     pub fn verify_complete(&mut self) -> Result<u64> {
         self.verify_complete_with(&|| false)
     }
 
-    /// Authenticates every record, stopping when `cancelled` answers true.
-    ///
-    /// A whole-object verification of a multi-gigabyte container runs for
-    /// minutes, and `docs/interop/FFI_CONTRACT.md` §9 requires an operation to
-    /// observe cancellation without waiting for its own completion. The probe
-    /// is read once per chunk record, which is the same granularity the import
-    /// journal uses.
-    ///
-    /// # Errors
-    ///
-    /// As [`ContainerReader::verify_complete`], plus [`ChurStatus::Cancelled`]
-    /// when the probe answers true. A cancelled verification records no
-    /// verdict: it did not prove the container good, and it did not prove it
-    /// bad either.
     pub fn verify_complete_with(&mut self, cancelled: &dyn Fn() -> bool) -> Result<u64> {
         let mut committer = Committer::new(tag::OBJECT_ORDERED_COMMITMENT);
         for index in 0..self.geometry.chunk_count {
@@ -2725,9 +2102,6 @@ impl<R: ReadAt> StreamReader<R> {
             let length = self.geometry.chunk_record_length(index)?;
             let mut record = vec![0u8; length];
             self.source.read_at(offset, &mut record)?;
-            // Authenticating before committing is the point: the commitment
-            // must cover records that verify, not whatever bytes are at the
-            // offsets.
             let plaintext = self.open_record(&record, index)?;
             check_padding(
                 &plaintext,
@@ -2815,8 +2189,6 @@ mod tests {
         Key::new([0x44; 32])
     }
 
-    /// A v1 container: the frozen-layout tests below fix v1 bytes, and every
-    /// v1 container already written must keep reading.
     fn build(plaintext: &[u8]) -> Vec<u8> {
         build_version(plaintext, ContainerVersion::V1)
     }
@@ -2864,8 +2236,6 @@ mod tests {
             Ok(())
         }
     }
-
-    // -- frozen lengths ----------------------------------------------------
 
     #[test]
     fn the_manifest_record_length_is_125_or_129() {
@@ -2946,9 +2316,6 @@ mod tests {
 
     #[test]
     fn the_preamble_rejects_trailing_bytes() {
-        // §11: a decoder for authenticated bytes rejects trailing bytes, and
-        // the preamble is the one container decoder every other record walks
-        // past, so a longer slice must not silently parse as its prefix.
         let bytes = build(b"");
         assert!(PublicPreamble::decode(&bytes[..PublicPreamble::LEN]).is_ok());
         let mut padded = bytes[..PublicPreamble::LEN + 1].to_vec();
@@ -2958,8 +2325,6 @@ mod tests {
             ChurStatus::NonCanonicalEncoding
         );
     }
-
-    // -- the three §13 shapes ---------------------------------------------
 
     #[test]
     fn a_zero_byte_stream_has_no_chunk_records() {
@@ -2985,9 +2350,6 @@ mod tests {
 
     #[test]
     fn the_derived_geometry_and_the_stream_reader_accept_a_zero_byte_stream() {
-        // §13 defines the zero-byte stream and the walked `ContainerReader`
-        // accepts it; the computed `Geometry` behind `StreamReader` must
-        // therefore derive a zero-chunk layout from the same bytes.
         let bytes = build(b"");
         let preamble = PublicPreamble::decode(&bytes[..PublicPreamble::LEN]).unwrap();
         let geometry =
@@ -3047,8 +2409,6 @@ mod tests {
         );
     }
 
-    // -- random access -----------------------------------------------------
-
     #[test]
     fn the_seek_formula_matches_the_walked_record_offsets() {
         let bytes = build(&pattern(3 * CHUNK as usize + 5));
@@ -3087,8 +2447,6 @@ mod tests {
                 &plaintext[from..to],
                 "range {offset}+{length}"
             );
-            // One allocation of the exact size: a regrowth would have released
-            // a smaller plaintext buffer without a wipe.
             assert_eq!(read.capacity(), to - from, "range {offset}+{length}");
         }
     }
@@ -3112,8 +2470,6 @@ mod tests {
             ChurStatus::InvalidInput
         );
     }
-
-    // -- preamble rejection ------------------------------------------------
 
     #[test]
     fn a_wrong_magic_is_object_corrupt() {
@@ -3153,7 +2509,6 @@ mod tests {
             (0x19, ChurStatus::UnsupportedVersion),
         ] {
             let mut bytes = build(b"");
-            // 0x0002 is the v2 container version, so the probe uses 0x0003.
             bytes[offset] = 0x03;
             assert_eq!(
                 Layout::parse(&bytes).unwrap_err().status(),
@@ -3175,8 +2530,6 @@ mod tests {
             );
         }
     }
-
-    // -- record rejection --------------------------------------------------
 
     #[test]
     fn a_missing_final_commit_is_object_incomplete() {
@@ -3224,7 +2577,6 @@ mod tests {
     fn a_forged_chunk_header_is_rejected_without_a_key() {
         let bytes = build(&pattern(100));
         let offset = usize::try_from(Layout::parse(&bytes).unwrap().first_chunk_offset()).unwrap();
-        // record_version, reserved, chunk_index, and the length relationship.
         let cases: [(usize, &[u8]); 4] = [
             (offset + 1, &[0x02]),
             (offset + 2, &[0x00, 0x01]),
@@ -3256,8 +2608,6 @@ mod tests {
             );
         }
     }
-
-    // -- authentication ----------------------------------------------------
 
     #[test]
     fn opening_under_another_identity_fails() {
@@ -3300,7 +2650,6 @@ mod tests {
         let stride = (CHUNK + 20 + 16) as usize;
         let first = usize::try_from(Layout::parse(&bytes).unwrap().first_chunk_offset()).unwrap();
         let mut damaged = bytes.clone();
-        // Copy record 1's ciphertext over record 0's, keeping record 0's header.
         let (body0, body1) = (first + 20, first + stride + 20);
         let borrowed = bytes[body1..body1 + CHUNK as usize + 16].to_vec();
         damaged[body0..body0 + CHUNK as usize + 16].copy_from_slice(&borrowed);
@@ -3323,8 +2672,6 @@ mod tests {
             1,
         )
         .unwrap();
-        // The two manifests differ only in nonce, so the spliced record opens,
-        // but its commitment differs and every chunk AAD then fails.
         let mut spliced = mine.clone();
         spliced[28..28 + 125].copy_from_slice(&other[28..28 + 125]);
         let reader = open(&spliced);
@@ -3355,8 +2702,6 @@ mod tests {
             assert!(caught, "a flipped bit at byte {index} was not caught");
         }
     }
-
-    // -- writer rules ------------------------------------------------------
 
     #[test]
     fn a_short_chunk_must_be_the_last_chunk() {
@@ -3395,8 +2740,6 @@ mod tests {
             ChurStatus::InvalidInput
         );
     }
-
-    // -- manifest rules ----------------------------------------------------
 
     #[test]
     fn a_chunk_size_outside_the_range_or_off_the_multiple_is_refused() {
@@ -3492,11 +2835,6 @@ mod tests {
         );
     }
 
-    /// §5 marks `object_id` and `stream_id` "never all zero", and §11 requires
-    /// the final commit to repeat the manifest values. The codec
-    /// reports the reserved value as `INVALID_INPUT`, the status of a bad
-    /// caller argument. Inside a sealed record it is a malformed field, and
-    /// both decoders document `OBJECT_CORRUPT` for that.
     #[test]
     fn a_reserved_identifier_in_a_sealed_record_is_object_corrupt() {
         let manifest = manifest().encode();
@@ -3536,8 +2874,6 @@ mod tests {
             ChurStatus::NonCanonicalEncoding
         );
     }
-
-    // -- v2 bucket padding, ADR-0066 -----------------------------------------
 
     fn build_v2(plaintext: &[u8]) -> Vec<u8> {
         build_version(plaintext, ContainerVersion::V2)
@@ -3582,8 +2918,6 @@ mod tests {
         for (length, bucket) in cases {
             assert_eq!(padded_length(length), bucket, "length {length}");
         }
-        // The cost bound of ADR-0066: under 1 MiB of padding, or under one
-        // sixteenth of the object.
         for length in [MIB + 1, 5 * MIB + 3, 33 * MIB, 100 * MIB + 7, 3 << 30] {
             let padding = padded_length(length) - length;
             assert!(padding < MIB || padding < length / 16, "length {length}");
@@ -3592,8 +2926,6 @@ mod tests {
 
     #[test]
     fn the_padded_chunk_count_can_pass_the_bound_the_object_meets() {
-        // 33 * 4096 is not a power of two, so 2^20 records of it end between
-        // two 8 GiB-step buckets.
         let chunk_size = 33 * 4_096;
         let capacity = u64::from(chunk_size) * bounds::CHUNK_COUNT_MAX;
         let object = capacity - 1;
@@ -3612,8 +2944,6 @@ mod tests {
 
     #[test]
     fn a_v2_container_round_trips_at_the_bucket_edges() {
-        // 4096 fills the smallest bucket exactly, 4097 opens the next one, and
-        // CHUNK + 1 needs a padding-only record after a padded chunk.
         for length in [
             1usize,
             1000,
@@ -3682,7 +3012,6 @@ mod tests {
             .map(|length| build_v2(&pattern(*length)).len())
             .collect();
         assert!(small.windows(2).all(|pair| pair[0] == pair[1]), "{small:?}");
-        // The next bucket is a different length.
         assert_ne!(build_v2(&pattern(4_097)).len(), small[0]);
     }
 
@@ -3730,8 +3059,6 @@ mod tests {
 
     #[test]
     fn a_padding_only_chunk_with_a_non_zero_byte_is_refused() {
-        // The object fills chunk 0 exactly and the bad byte sits in the
-        // padding-only chunk 1, which no range read touches.
         let bytes = deviant(
             &pattern(CHUNK as usize + 1),
             PaddingDeviation::PaddingByte(0x80),
@@ -3771,7 +3098,6 @@ mod tests {
     #[test]
     fn a_truncated_or_extended_v2_container_is_refused() {
         let bytes = build_v2(&pattern(CHUNK as usize + 1));
-        // Cut the padding-only record and its final commit.
         let cut = Layout::parse(&bytes).unwrap().first_chunk_offset() as usize
             + ChunkHeader::LEN
             + CHUNK as usize
@@ -3795,8 +3121,6 @@ mod tests {
             (build_v2(&pattern(4_096)), 1u8),
             (build(&pattern(4_096)), 2u8),
         ] {
-            // 4096 bytes fill their bucket, so both labels agree on every
-            // length and only the chunk AAD tells them apart.
             let mut relabelled = bytes;
             relabelled[0x09] = version;
             let reader = open(&relabelled);
@@ -3816,8 +3140,6 @@ mod tests {
             Nonce::new([1; NONCE_LEN]),
         )
         .unwrap();
-        // Three full chunks fill 192 KiB of a 256 KiB bucket, so one
-        // padding-only record follows.
         for _ in 0..3 {
             writer.write_chunk(&pattern(CHUNK as usize)).unwrap();
         }

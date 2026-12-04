@@ -1,5 +1,3 @@
-//! The canonical encrypted plaintext of `docs/sync/OPERATION_PAYLOAD_V1.md`.
-
 use chur_core::limits::{COMMITMENT_LEN, envelope as envelope_bounds, sync as sync_bounds};
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_format::codec::{Reader, Writer};
@@ -20,19 +18,13 @@ const TOKEN_COUNT_MAX: usize = 256;
 const ENROLLMENT_LEN: usize = 270;
 const REVOCATION_LEN: usize = 194;
 
-/// One allocated metadata field identifier.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u16)]
 pub enum MetadataFieldId {
-    /// Original import filename.
     OriginalFilename = 0x0001,
-    /// Lowercase ASCII MIME type.
     MediaType = 0x0002,
-    /// Big-endian capture time in milliseconds.
     CaptureTime = 0x0003,
-    /// User caption.
     Caption = 0x0004,
-    /// Rating from zero through five.
     Rating = 0x0005,
 }
 
@@ -52,7 +44,6 @@ impl MetadataFieldId {
     }
 }
 
-/// One bounded canonical metadata value.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MetadataField {
     id: MetadataFieldId,
@@ -60,179 +51,107 @@ pub struct MetadataField {
 }
 
 impl MetadataField {
-    /// Builds and validates one metadata field.
     pub fn new(id: MetadataFieldId, value: Vec<u8>) -> Result<Self> {
         validate_metadata_value(id, &value)?;
         Ok(Self { id, value })
     }
 
-    /// Allocated field identifier.
     #[must_use]
     pub const fn id(&self) -> MetadataFieldId {
         self.id
     }
 
-    /// Canonical field value bytes.
     #[must_use]
     pub fn value(&self) -> &[u8] {
         &self.value
     }
 }
 
-/// The exact body selected by `operation_kind`.
 #[derive(Clone, PartialEq, Eq)]
 pub enum PayloadBody {
-    /// Starts an object that is not presentable until committed.
     CreateObject {
-        /// Object identifier.
         object_id: Id,
-        /// Object generation.
         object_generation: u64,
-        /// Opaque remote store identifier.
         store_id: Id,
-        /// Primary original stream identifier required to open the sealed manifest.
         stream_id: Id,
-        /// Sorted initial metadata.
         metadata_fields: Vec<MetadataField>,
     },
-    /// Commits one authenticated immutable object.
     CommitObject {
-        /// Object identifier.
         object_id: Id,
-        /// Object generation.
         object_generation: u64,
-        /// Opaque remote store identifier.
         store_id: Id,
-        /// Encoded container length.
         container_length: u64,
-        /// Container final commitment.
         container_commitment: [u8; COMMITMENT_LEN],
-        /// Commitment to the object key; the key is delivered by a disposable grant.
         object_key_commitment: [u8; 32],
     },
-    /// Replaces one scalar metadata value.
     UpdateMetadata {
-        /// Object identifier.
         object_id: Id,
-        /// Object generation.
         object_generation: u64,
-        /// Changed field.
         field: MetadataField,
     },
-    /// Creates one logical album.
     CreateAlbum {
-        /// Album identifier.
         album_id: Id,
-        /// Private album name.
         name: String,
     },
-    /// Renames one logical album.
     RenameAlbum {
-        /// Album identifier.
         album_id: Id,
-        /// Private album name.
         name: String,
     },
-    /// Adds an object to an album using the outer operation identifier as token.
     AddAlbumMembership {
-        /// Album identifier.
         album_id: Id,
-        /// Object identifier.
         object_id: Id,
     },
-    /// Removes observed album-membership add tokens.
     RemoveAlbumMembership {
-        /// Album identifier.
         album_id: Id,
-        /// Object identifier.
         object_id: Id,
-        /// Sorted observed add tokens.
         removed_tokens: Vec<Id>,
     },
-    /// Adds or removes favorite tokens.
     SetFavorite {
-        /// Object identifier.
         object_id: Id,
-        /// `true` adds the outer operation token; `false` removes listed tokens.
         favorite: bool,
-        /// Sorted observed add tokens.
         removed_tokens: Vec<Id>,
     },
-    /// Adds one tag token to an object.
     AddTag {
-        /// Tag identifier.
         tag_id: Id,
-        /// Object identifier.
         object_id: Id,
-        /// Private tag name.
         name: String,
     },
-    /// Removes observed tag add tokens.
     RemoveTag {
-        /// Tag identifier.
         tag_id: Id,
-        /// Object identifier.
         object_id: Id,
-        /// Sorted observed add tokens.
         removed_tokens: Vec<Id>,
     },
-    /// Creates a durable object tombstone.
     DeleteObject {
-        /// Object identifier.
         object_id: Id,
-        /// Deleted object generation.
         object_generation: u64,
-        /// Signed retention hint in Unix milliseconds.
         authored_at_ms: u64,
     },
-    /// Permanently removes content keys and prevents every later restore.
     PurgeObject {
-        /// Object identifier.
         object_id: Id,
-        /// Observed object generation.
         object_generation: u64,
-        /// Signed deletion time in Unix milliseconds.
         authored_at_ms: u64,
     },
-    /// Explicitly restores the currently visible tombstone.
     RestoreObject {
-        /// Object identifier.
         object_id: Id,
-        /// Outer operation identifier of the tombstone.
         tombstone_operation_id: Id,
-        /// Next object generation.
         new_object_generation: u64,
     },
-    /// Carries a signed device enrollment.
     AddDevice(EnrollmentRecord),
-    /// Starts an enrolled ordinary device's own signed chain without changing content.
     DeviceReady,
-    /// Makes one vault-owned metadata key discoverable through the root domain.
     DeclareCollection {
-        /// Root-wrapped collection metadata key, never an object content key.
         collection_key_envelope: CollectionKeyEnvelope,
     },
-    /// Carries a signed device revocation.
     RevokeDevice(RevocationRecord),
-    /// Creates the next collection epoch.
     CreateCollectionEpoch {
-        /// Epoch whose key encrypted this operation.
         previous_collection_epoch: u64,
-        /// Membership generation authorizing the epoch.
         membership_generation: u64,
-        /// Root-wrapped new collection key.
         collection_key_envelope: CollectionKeyEnvelope,
     },
-    /// Rewraps one object key into the current collection epoch.
     RewrapObjectKey {
-        /// Object identifier.
         object_id: Id,
-        /// Commitment to the unchanged object key.
         object_key_commitment: [u8; 32],
     },
-    /// Changes one recipient-device membership entry.
     ChangeCollectionMembership(CollectionMembershipRecord),
-    /// Issues one signed HPKE collection grant.
     IssueCollectionGrant(CollectionGrant),
 }
 
@@ -264,7 +183,6 @@ impl PayloadBody {
     }
 }
 
-/// One validated private operation payload.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OperationPayload {
     collection_id: Id,
@@ -273,7 +191,6 @@ pub struct OperationPayload {
 }
 
 impl OperationPayload {
-    /// Builds a payload and validates its kind-local invariants.
     pub fn new(collection_id: Id, collection_epoch: u64, body: PayloadBody) -> Result<Self> {
         let payload = Self {
             collection_id,
@@ -284,25 +201,21 @@ impl OperationPayload {
         Ok(payload)
     }
 
-    /// Collection named inside the encrypted payload.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// Collection epoch named inside the encrypted payload.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// Validated logical body.
     #[must_use]
     pub const fn body(&self) -> &PayloadBody {
         &self.body
     }
 
-    /// Encodes the canonical plaintext.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(HEADER_LEN + 128);
@@ -315,7 +228,6 @@ impl OperationPayload {
         writer.finish()
     }
 
-    /// Decodes and validates one canonical plaintext.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() <= sync_bounds::PAYLOAD_PLAINTEXT_MAX,
@@ -336,7 +248,6 @@ impl OperationPayload {
         Self::new(collection_id, collection_epoch, body)
     }
 
-    /// Opens, decodes, and binds a payload to its resolved outer selector.
     pub fn open_for_operation(operation: &Operation, keys: &KeyDirectory) -> Result<Self> {
         let domain = keys.domain(operation.key_selector())?;
         let plaintext = operation.open_payload(domain.operation_key())?;
@@ -349,7 +260,6 @@ impl OperationPayload {
         Ok(payload)
     }
 
-    /// Opens and binds a payload from a shared-collection operation stream.
     pub fn open_for_collection_operation(
         operation: &CollectionOperation,
         keys: &KeyDirectory,
@@ -362,7 +272,6 @@ impl OperationPayload {
         Ok(payload)
     }
 
-    /// Validates the payload kind and collection epoch for a shared stream.
     pub fn validate_for_collection_operation(
         &self,
         selected_collection_id: &Id,
@@ -398,7 +307,6 @@ impl OperationPayload {
         Ok(())
     }
 
-    /// Validates the private payload against its authenticated outer operation.
     pub fn validate_for_operation(
         &self,
         operation: &Operation,

@@ -1,5 +1,3 @@
-//! Outbound collection-sharing orchestration over durable protocol primitives.
-
 use std::collections::BTreeMap;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -25,25 +23,18 @@ use crate::{
     schema, sharing, store, sync_keys, sync_log, sync_membership, sync_receive, sync_rotation,
 };
 
-/// One canonical record in an issuer identity-membership chain.
 #[derive(Clone)]
 pub enum IssuerMembershipRecord {
-    /// Device enrollment or key rotation.
     Enrollment(EnrollmentRecord),
-    /// Device revocation and accepted operation head.
     Revocation(RevocationRecord),
 }
 
-/// Complete public evidence needed to authenticate one sharing issuer.
 #[derive(Clone, Copy)]
 pub struct IssuerEvidence<'a> {
-    /// Canonical membership chain from generation one.
     pub membership: &'a [IssuerMembershipRecord],
-    /// Complete operation prefixes for every referenced issuer device.
     pub operations: &'a [Operation],
 }
 
-/// Canonical records the sender uploads to the sharing relay, in dependency order.
 pub struct PreparedShare {
     membership: CollectionMembershipRecord,
     membership_operation: Operation,
@@ -52,32 +43,27 @@ pub struct PreparedShare {
 }
 
 impl PreparedShare {
-    /// Collection membership change or exact replay needed by the recipient.
     #[must_use]
     pub const fn membership(&self) -> &CollectionMembershipRecord {
         &self.membership
     }
 
-    /// Authenticated source-vault operation that carries the membership change.
     #[must_use]
     pub const fn membership_operation(&self) -> &Operation {
         &self.membership_operation
     }
 
-    /// HPKE grant addressed to the recipient device.
     #[must_use]
     pub const fn grant(&self) -> &CollectionGrant {
         &self.grant
     }
 
-    /// Authenticated source-vault operation that carries the grant.
     #[must_use]
     pub const fn grant_operation(&self) -> &Operation {
         &self.grant_operation
     }
 }
 
-/// Durable records produced by one complete forward-only member revocation.
 pub struct PreparedShareRevocation {
     membership: CollectionMembershipRecord,
     membership_operation: Operation,
@@ -87,40 +73,32 @@ pub struct PreparedShareRevocation {
 }
 
 impl PreparedShareRevocation {
-    /// Signed recipient revocation.
     #[must_use]
     pub const fn membership(&self) -> &CollectionMembershipRecord {
         &self.membership
     }
 
-    /// Outer source-vault operation for the revocation.
     #[must_use]
     pub const fn membership_operation(&self) -> &Operation {
         &self.membership_operation
     }
 
-    /// Newly authored epoch and object-key rewrap operations.
     #[must_use]
     pub fn rotation_operations(&self) -> &[Operation] {
         &self.rotation_operations
     }
 
-    /// Current-epoch grants for every remaining active recipient device.
     #[must_use]
     pub fn grants(&self) -> &[(CollectionGrant, Operation)] {
         &self.grants
     }
 
-    /// Whether eager object-key rewrap reached the end.
     #[must_use]
     pub const fn rotation_complete(&self) -> bool {
         self.rotation_complete
     }
 }
 
-/// Adds or updates one recipient and issues its current collection-key grant.
-///
-/// A retry returns the accepted records instead of advancing either chain.
 pub fn prepare_share(
     db: &mut CatalogDb,
     root: &Key,
@@ -148,7 +126,6 @@ pub fn prepare_share(
     )
 }
 
-/// Authenticates a recipient vault history and shares to one active device.
 #[expect(
     clippy::too_many_arguments,
     reason = "the request names the source, recipient evidence, target device, and policy"
@@ -254,14 +231,6 @@ fn prepare_share_to_device(
         Some(state) => state,
         None => sharing::provision(db, source_vault_id, collection_id, collection.current_epoch)?,
     };
-    // The membership record and the grant declare the epoch the sharing state
-    // holds, so the key they carry must be that epoch's key. `sharing::load`
-    // admits the sharing state being one epoch ahead of the collections row
-    // while a rotation is settling; sealing the collections row's key under
-    // the new epoch's grant would hand the recipient the previous epoch's key
-    // labeled as the current one, and `install_share` would store it as the
-    // collection key of that epoch. Loading the declared epoch's envelope
-    // fails closed when a rotation has not produced it yet.
     let collection_epoch = sharing_state.collection_epoch();
     let collection_key =
         sync_keys::collection_key(db, root, source_vault_id, collection_id, collection_epoch)?;
@@ -290,8 +259,6 @@ fn prepare_share_to_device(
             let changed = pin.signing_public_key() != &recipient_signing_public_key
                 || pin.hpke_public_key() != &recipient_hpke_public_key;
             if changed {
-                // Keep the new pin in memory until author_sharing_operation
-                // writes it with the membership record in one transaction.
                 if fingerprint_verified {
                     sharing_state.verify_recipient_keys(
                         recipient_vault_id,
@@ -433,8 +400,6 @@ fn prepare_share_to_device(
     })
 }
 
-/// Revokes one recipient, rotates the collection, eagerly rewraps every active
-/// object key, and issues current grants to all remaining recipients.
 #[expect(
     clippy::too_many_arguments,
     reason = "the request names the source, target recipient, time, and batch bound"
@@ -485,19 +450,6 @@ pub fn prepare_share_revocation(
     let target_signing_key = *target.signing_public_key();
     let target_hpke_key = *target.hpke_public_key();
     if target.is_active() {
-        // A new revocation mints the next epoch, and `sync_rotation::project_begin`
-        // refuses to start a second rotation while one is unfinished. Refusing
-        // there is too late: the `Revoke` record below commits in its own
-        // transaction and has already moved the sharing epoch by the time the
-        // rotation is attempted, which leaves the sharing epoch ahead of
-        // `collections.current_epoch` with a rotation nothing can finish — a
-        // state every later call, for either recipient, re-enters and fails in
-        // the same way.
-        //
-        // The guard is on `is_active` rather than on the whole function because
-        // §3.1 of `docs/sync/REVOCATION.md` resumes an unfinished walk by
-        // calling this again for the recipient already revoked, and that call
-        // must still be admitted.
         ensure!(
             sync_rotation::load(db, source_vault_id, collection_id, &source_membership, root)?
                 .is_complete(),
@@ -764,37 +716,23 @@ pub fn prepare_share_revocation(
     })
 }
 
-/// The operations one source-device-loss epoch rotation publishes.
 pub struct PreparedCollectionEpochRotation {
     operations: Vec<Operation>,
     complete: bool,
 }
 
 impl PreparedCollectionEpochRotation {
-    /// Newly authored epoch and object-key rewrap operations.
     #[must_use]
     pub fn operations(&self) -> &[Operation] {
         &self.operations
     }
 
-    /// Whether eager object-key rewrap reached the end.
     #[must_use]
     pub const fn complete(&self) -> bool {
         self.complete
     }
 }
 
-/// Rotates one shared collection after a device of the source vault was lost.
-///
-/// [`REVOCATION.md`](../../../docs/sync/REVOCATION.md) §2 rotates affected
-/// collection epochs when a vault device is revoked, and
-/// [`COLLECTION_MEMBERSHIP.md`](../../../docs/sync/COLLECTION_MEMBERSHIP.md) §2
-/// names the authenticated `CreateCollectionEpoch` operation that carries the
-/// advance without changing collection membership generation. A recipient
-/// revocation advances the epoch through its own revocation record; a lost
-/// source device has no record of its own, so the caller invokes this once per
-/// shared collection when the vault observes the loss, and the operations
-/// publish like any other authored operation.
 pub fn prepare_collection_epoch_rotation_after_device_loss(
     db: &mut CatalogDb,
     root: &Key,
@@ -956,11 +894,6 @@ pub fn prepare_collection_epoch_rotation_after_device_loss(
     })
 }
 
-/// Authenticates and installs one current grant for the local recipient device.
-///
-/// Issuer operation logs are checked in memory and are not mixed into the local
-/// identity-vault log. The accepted sharing state and wrapped collection key
-/// commit in one catalog transaction.
 pub fn accept_share(
     db: &mut CatalogDb,
     root: &Key,
@@ -1059,11 +992,6 @@ pub fn accept_share(
                 "collection grant sender has no authenticated membership",
             )
         })?;
-    // An honest grant stays valid under newer evidence, so a source that has
-    // since enrolled a device or shared another collection keeps syncing this
-    // one. The grant verifies against the state at its own generation, the
-    // sender must still be active in the newest supplied state, and the newest
-    // supplied state may not end below a generation already accepted.
     ensure!(
         grant.sender_membership_generation() <= current_sender_generation,
         AuthenticationFailed,
@@ -1155,7 +1083,6 @@ pub fn accept_share(
     Ok(collection_state)
 }
 
-/// Rejects issuer evidence whose chain ends below a generation already relied on.
 pub(crate) fn ensure_not_below_accepted_issuer(
     db: &CatalogDb,
     issuer_vault_id: &Id,
@@ -2191,10 +2118,6 @@ mod tests {
         assert!(!revoked.rotation_complete());
         assert_eq!(revoked.rotation_operations().len(), 1);
         assert!(revoked.grants().is_empty());
-        // A second recipient cannot be revoked while the first rewrap is
-        // unfinished, and the refusal writes nothing: the `Revoke` record used
-        // to commit before the rotation was attempted, which left the sharing
-        // epoch ahead of the collection's with a rotation nothing could finish.
         let Err(conflict) = prepare_share_revocation(
             &mut db,
             &root,
@@ -2215,8 +2138,6 @@ mod tests {
                 .collection_epoch(),
             2
         );
-        // The pending rotation is still resumable, which the rest of this test
-        // then proves by finishing it.
         let continued = prepare_share_revocation(
             &mut db,
             &root,
@@ -2433,10 +2354,6 @@ mod tests {
             collection_key.expose()
         );
 
-        // The window `sharing::load` admits: a projected revocation advanced
-        // the sharing state's epoch, while the rotation operation that carries
-        // the new epoch's envelope has not landed, so the collections row and
-        // the envelope store are still at epoch 1.
         db.connection()
             .execute(
                 "UPDATE sharing_collections SET current_epoch = 2 WHERE collection_id = ?1",
@@ -2444,10 +2361,6 @@ mod tests {
             )
             .expect("pending rotation window");
 
-        // A share prepared in that window must fail closed. The previous code
-        // sealed the collections row's epoch-1 key under the new epoch's
-        // grant; a recipient would have installed the epoch-1 key as the
-        // collection key of epoch 2 (`install_share`).
         let second_device = id(11);
         let second_recipient = DeviceIdentity::from_seeds([12; 32], [13; 32]);
         let second_enrollment = EnrollmentRecord::initial(
@@ -2757,8 +2670,6 @@ mod tests {
             false,
         )
         .expect("prepare rotated share");
-        // The same device also shares another collection while the source is
-        // still at generation 1.
         let other = prepare_share_for_device(
             &mut source,
             &source_root,
@@ -2827,8 +2738,6 @@ mod tests {
         )
         .expect("accept other collection at generation 1");
 
-        // The second recipient receives a grant while the sender is active,
-        // but does not open it until the sender device has been revoked.
         let late_vault = id(28);
         let late_root = Key::new([29; 32]);
         let late_catalog_key = CatalogKey::derive(&late_root, &late_vault).expect("late key");
@@ -2892,9 +2801,6 @@ mod tests {
             PayloadBody::AddDevice(replacement_enrollment.clone()),
         )
         .expect("enroll replacement");
-        // The sender device is still active at generation 2, so it issues a
-        // fresh grant (new permissions force a new membership record). Accepting
-        // it makes generation 2 the high-water mark.
         let fresh = prepare_share_for_device(
             &mut source,
             &source_root,
@@ -2941,8 +2847,6 @@ mod tests {
             fresh.grant_operation(),
         )
         .expect("accept grant at generation 2");
-        // The relay now withholds the generation 2 enrollment and replays the
-        // generation 1 share of the other collection with a generation 1 chain.
         let Err(error) = accept_share(
             &mut recipient,
             &recipient_root,
@@ -2961,8 +2865,6 @@ mod tests {
             sharing::issuer_membership_high_water(&recipient, &source_vault).expect("high water"),
             2
         );
-        // The honest source supplies current evidence with the same generation 1
-        // grant: the other collection keeps syncing after the mark moved.
         accept_share(
             &mut recipient,
             &recipient_root,
@@ -2975,8 +2877,6 @@ mod tests {
             other.grant_operation(),
         )
         .expect("generation 1 grant replays under generation 2 evidence");
-        // Object key grants are held to the same mark: one signed under the
-        // truncated generation 1 chain is refused before any object is looked up.
         let object_id = id(80);
         let prekey = ObjectPrekey::sign(
             id(81),
@@ -3017,8 +2917,6 @@ mod tests {
         };
         assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
         assert!(error.to_string().contains("below an accepted generation"));
-        // The fresh share added operations after `log` was loaded; the
-        // revocation must pin the true head so they stay below its point.
         let (final_sequence, final_digest) = sync_log::load(&source, &source_membership)
             .expect("reloaded source log")
             .head(&source_device)

@@ -47,7 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Public fictional state through the shared renderer. Native capture/storage has separate tests. */
 @RunWith(AndroidJUnit4::class)
 class PublicShellPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -85,7 +84,7 @@ class PublicShellPresentationTest {
                 memory += android.os.Debug.getPss()
             }
             f.main { f.activity.moveTaskToBack(true) }
-            SystemClock.sleep(400) // Drain frames submitted before the lifecycle transition.
+            SystemClock.sleep(400)
             val backgroundStart = frames.get()
             SystemClock.sleep(1100)
             assertEquals("No native frames in the background", backgroundStart, frames.get())
@@ -104,7 +103,6 @@ class PublicShellPresentationTest {
             assertTrue(f.await { f.has("Put toy away") && !f.has("Firefly") })
             f.click("Put toy away")
             assertTrue(f.await { f.has("Firefly") })
-            // Touch the waiting firefly after its 900 ms flight, using its actual on-screen bounds.
             SystemClock.sleep(1_000)
             f.gesture("Firefly", 40f, 70f, 300)
             assertTrue(f.await { f.has("Put toy away") && !f.has("Firefly") })
@@ -633,7 +631,6 @@ class PublicShellPresentationTest {
                 }
                 val context = ContextThemeWrapper(activity, activity.theme).apply { applyOverrideConfiguration(config) }
                 f.view = ComposeView(context).apply {
-                    // TextureView requires the same hardware composition as the production host.
                     if (!nativeSurface) setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     setContent {
                         val rememberStore = androidx.compose.runtime.remember { dev.po4yka.chur.app.publicshell.PublicUtilityStore().apply { setAppearance(if (dark) "dark" else "light") } }
@@ -699,7 +696,6 @@ class PublicShellPresentationTest {
                 main { frame = textures().singleOrNull()?.getBitmap(100, 100) }
                 val bitmap = frame ?: return@await false
                 try {
-                    // The front view has two separate eye regions. The texture excludes the poster and app UI.
                     hasIvory(bitmap, 31..38, 39..50) && hasIvory(bitmap, 40..49, 45..56)
                 } finally { bitmap.recycle() }
             })
@@ -715,7 +711,6 @@ class PublicShellPresentationTest {
         }
         fun assertSolidPetBackground() {
             frames()
-            // Sample this window before system transitions and overlays are composited on top.
             val decor = activity.window.decorView
             val screen = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
             try {
@@ -744,7 +739,6 @@ class PublicShellPresentationTest {
                 try {
                     val canvas = screen.getPixel(region.left.toInt() + 2, region.center.y.toInt())
                     var visible = 0
-                    // Ignore the guide border: only count the character inside the target.
                     val inset = region.width * .2f
                     for (y in (region.top + inset).toInt() until (region.bottom - inset).toInt() step 4) {
                         for (x in (region.left + inset).toInt() until (region.right - inset).toInt() step 4) {
@@ -861,8 +855,6 @@ class PublicShellPresentationTest {
                     "widthOverflow=${layout.didOverflowWidth}, heightOverflow=${layout.didOverflowHeight}, " +
                     "font=${layout.layoutInput.style.fontSize}, scale=${layout.layoutInput.density.fontScale}"
                 assertEquals("actual font scale; $metrics", 2f, layout.layoutInput.density.fontScale, 0.01f)
-                // ui-text can retain a paragraph constraint wider than its wrapped Text node.
-                // Compare visible lines and glyphs with the node, as DocumentPresentationTest does.
                 assertEquals("every character must remain visible; $metrics", label.length,
                     layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
                 for (line in 0 until layout.lineCount) {
@@ -904,8 +896,6 @@ class PublicShellPresentationTest {
                 val point = IntArray(2); target.getLocationOnScreen(point)
                 bounds.set(point[0], point[1], point[0] + target.width, point[1] + target.height)
             }
-            // A dismissed Android dialog can keep its compositor surface during the window
-            // animation after Compose is idle. Require stable public pixels, not a fixed delay.
             val deadline = SystemClock.uptimeMillis() + 5_000
             var previous: Bitmap? = null
             var unchangedSince = 0L
@@ -921,7 +911,6 @@ class PublicShellPresentationTest {
                         screen.recycle()
                         throw error
                     }
-                    // createBitmap can return the same bitmap for a full-screen crop.
                     if (current !== screen) screen.recycle()
                     val now = SystemClock.uptimeMillis()
                     if (previous?.sameAs(current) == true) {

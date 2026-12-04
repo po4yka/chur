@@ -27,7 +27,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real MP4 parser and decoder selection; no replacement codec selector. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class PlaybackDiagnosticsAndroidTest {

@@ -7,7 +7,6 @@ import platform.UIKit.UIPasteboard
 import platform.UIKit.UIPasteboardOptionExpirationDate
 import platform.UIKit.UIPasteboardOptionLocalOnly
 
-/** iOS has no sensitive mark: the clip stays on this device and expires after two minutes. */
 @Composable
 internal actual fun rememberSensitiveCopy(): (label: String, text: String) -> Unit = { _, text ->
     UIPasteboard.generalPasteboard.setItems(

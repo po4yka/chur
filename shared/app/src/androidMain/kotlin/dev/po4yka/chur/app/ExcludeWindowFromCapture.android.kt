@@ -15,7 +15,6 @@ internal actual fun ExcludeWindowFromCapture() {
     }
 }
 
-/** Marks [root], the root view of one window, and all its descendants. */
 internal fun excludeFromCapture(root: View) {
     root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     if (Build.VERSION.SDK_INT >= 30) {

@@ -10,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Calls all four JPEG XL JNI methods against the real native library. */
 class JpegXlDecoderHostTest {
     private fun fixture(name: String): File = File(
         checkNotNull(System.getenv("CHUR_JPEG_XL_FIXTURES")) { "CHUR_JPEG_XL_FIXTURES is required" }, name,
@@ -41,7 +40,6 @@ class JpegXlDecoderHostTest {
         withChurBuffer(bytes.size) { input ->
             input.copyIn(bytes)
             val decoder = JpegXlDecoder.open(input)
-            // The decoder owns its state and retains no input pointer.
             input.clear()
             try {
                 val frame = decoder.renderFrame(0, 96)

@@ -32,7 +32,6 @@ if stdlib is None:
 if not (filament / 'gltfio/math.h').is_file():
     sys.exit('Filament headers are missing: run apps/iosApp/SpiritRenderer/prepare-filament.sh first.')
 
-# Unknown names must fall back identically on both sides.
 clips = ['idle_soft', 'notice', 'tap_react', 'hold_enter', 'hold_loop', 'release_settle', 'sleep_enter', 'sleep_loop', 'wake', 'unknown_clip']
 
 
@@ -56,7 +55,6 @@ def trs(t, axis, angle, s):
 poses = [
     (trs([0, 0, 0], [0, 0, 1], 0.0, [1, 1, 1]), trs([0.5, -0.25, 1], [0, 1, 0], 1.2, [1, 1, 1])),
     (trs([1, 2, -1], [1, 1, 0], 0.4, [0.5, 1.5, 2]), trs([-1, 0, 0.5], [0, 1, 1], -2.1, [2, 0.75, 1])),
-    # More than half a turn apart: the shorter arc needs the quaternion sign flip.
     (trs([0, 0, 0], [0, 0, 1], 0.1, [1, 1, 1]), trs([0, 0, 0], [0, 0, 1], 3.0, [1, 1, 1])),
 ]
 alphas = [0.0, 0.25, 0.5, 0.75, 1.0]

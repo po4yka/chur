@@ -6,25 +6,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The Kotlin side of the vector suite.
- *
- * `docs/format/TEST_VECTORS.md` section 7 requires the same set to run in Rust,
- * the CLI, Android, and iOS. These tests run on every Kotlin target against the
- * bytes the build embedded from `test-vectors/v1`, so an Android unit test, an
- * iOS test, and `cargo test` are reading one set rather than three copies.
- *
- * They check the index, not the cryptography. A Kotlin implementation that
- * decoded a private record would be the alternate canonical encoder section 13
- * of the encoding profile forbids.
- */
 class VectorSuiteTest {
     private val manifest = VectorManifest.parse(VectorFixtures.MANIFEST_JSON)
 
     @Test
     fun the_manifest_parses_with_no_unknown_field() {
-        // The reader rejects an unknown key, so parsing at all is the assertion
-        // that the layout has not drifted.
         assertEquals(1, manifest.manifestVersion)
         assertTrue(manifest.vectors.isNotEmpty())
     }
@@ -149,8 +135,6 @@ class VectorSuiteTest {
 
     @Test
     fun every_hkdf_label_and_every_key_slot_family_has_a_vector() {
-        // TEST_VECTORS.md section 4 requires both. The counts are what the
-        // registries hold: 31 labels, 4 slot families.
         val derivations = manifest.vectors.count { it.formatWord == "key-derivation" }
         assertEquals(31, derivations, "the label registry has 31 entries")
         for (family in listOf("password-slot", "recovery-slot", "keystore-slot", "keychain-slot")) {
@@ -163,8 +147,6 @@ class VectorSuiteTest {
 
     @Test
     fun a_superseded_vector_names_a_current_vector() {
-        // TEST_VECTORS.md section 8 keeps a historical vector's bytes and marks
-        // the vector that replaces it; that vector must exist and be current.
         val byId = manifest.vectors.associateBy { it.vectorId }
         for (entry in manifest.vectors) {
             val target = entry.supersededBy ?: continue

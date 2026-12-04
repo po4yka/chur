@@ -334,8 +334,6 @@ def import_manifest(paths, heartbeat=None):
         absolute = Path(os.path.abspath(path))
         if absolute.is_symlink():
             raise ValueError(f"symlink path is not imported: {path}")
-        # Resolve the explicitly selected parent (macOS /var and /tmp are aliases),
-        # then reject symlinks inside the selected tree rather than following them.
         absolute = absolute.parent.resolve() / absolute.name
         visit(absolute, None)
     return {"directories": directories, "files": files}
@@ -393,8 +391,6 @@ def run_import(connection, args, vault_id):
     def catalog_heartbeat():
         checked(connection, {"op": "list", "scope": "timeline", "sort": "capture_desc", "limit": 1})
 
-    # Validate and hash the entire selection before mutating the vault while
-    # keeping the authenticated session alive for arbitrarily large trees.
     state_path, state = prepare_import(args, vault_id, catalog_heartbeat)
     print(f"Transfer checkpoint: {state_path}", file=sys.stderr)
     albums = state["albums"]
@@ -457,12 +453,10 @@ def run_import(connection, args, vault_id):
 def safe_component(name, identifier):
     if re.fullmatch(r"[0-9a-f]{32}", identifier) is None:
         raise ValueError("invalid catalog identity")
-    # Device names are untrusted, including macOS separators and Unicode controls.
     name = re.sub(r'[\\/:\x00-\x1f\x7f]', "_", str(name))
     name = "".join(char for char in name if char.isprintable()).strip(" .")
     if not name or name in (".", ".."):
         name = "item"
-    # Bound UTF-8 bytes; identifiers disambiguate case-insensitive/normalizing filesystems.
     while len(name.encode("utf-8")) > 170:
         name = name[:-1]
     return f"{name}--{identifier}"
@@ -474,7 +468,6 @@ def run_export_album(connection, args):
     if args.album not in by_id:
         raise ValueError("album not found")
     destination = args.destination
-    # An existing destination is never reused, including symlinks.
     destination.mkdir(mode=0o700)
     visited = set()
 
@@ -528,7 +521,6 @@ def note_content(connection, note_id):
 
 
 def write_private_file(destination, content):
-    # Exclusive creation prevents both overwrites and following destination symlinks.
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as output:
         output.write(content)

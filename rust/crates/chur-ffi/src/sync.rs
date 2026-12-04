@@ -1,5 +1,3 @@
-//! Phase 3 locked staging and unlocked validation C ABI.
-
 use chur_catalog::sync_engine::{self, ProcessReport, StagedKind};
 use chur_catalog::sync_staging::LockedStaging;
 use chur_catalog::{sync_log, sync_membership};
@@ -11,30 +9,17 @@ use crate::api::{Status, borrow_bytes_mut, borrow_large, write_out};
 use crate::panic::guard_status_for;
 use crate::registry::{self, Entry, Handle, Kind};
 
-/// Caller-owned summary written by [`chur_sync_process`].
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct ChurSyncReportV1 {
-    /// Records accepted into durable catalog state.
     pub applied: u64,
-    /// Exact replays or unchanged checkpoints.
     pub duplicates: u64,
-    /// Records retained for missing causal predecessors.
     pub pending: u64,
-    /// Invalid records rejected after unlocked validation.
     pub rejected: u64,
-    /// First stable rejection status, or zero. A fork or rollback verdict
-    /// replaces an earlier status of another kind.
     pub first_rejection: i32,
-    /// Reserved and zero in ABI 1.4.
     pub reserved: [u8; 4],
 }
 
-/// Writes authenticated active device heads from the unlocked catalog.
-///
-/// The record is version:u16, count:u32, then count*(device_id:16, sequence:u64).
-/// All integers are big-endian. A known device with no accepted operation has sequence zero.
-///
 /// # Safety
 ///
 /// `destination` covers `capacity` writable bytes and `bytes_written` is writable and aligned.
@@ -97,8 +82,6 @@ pub unsafe extern "C" fn chur_sync_heads(
     })
 }
 
-/// Stages one opaque operation or checkpoint while its vault may be locked.
-///
 /// # Safety
 ///
 /// `vault_id` points to 16 readable bytes. `record` points to `record_length`
@@ -188,8 +171,6 @@ pub(crate) fn operation_page(mut bytes: &[u8]) -> Result<Vec<&[u8]>> {
     Ok(records)
 }
 
-/// Validates and applies the current vault's locked inbox after unlock.
-///
 /// # Safety
 ///
 /// `out_report` points to one writable, aligned [`ChurSyncReportV1`].
@@ -226,12 +207,6 @@ pub unsafe extern "C" fn chur_sync_process(
     })
 }
 
-/// Counts the chains the open vault holds a fork for, by state, §6.24.
-///
-/// `ROLLBACK_PROTECTION.md` §4 persists the fork state until it clears, and
-/// the pass that found the fork reports it once, so this is how a host that
-/// restarted still tells the user.
-///
 /// # Safety
 ///
 /// `out_detected` and `out_acknowledged` each point to one writable, aligned
@@ -268,7 +243,6 @@ pub unsafe extern "C" fn chur_sync_fork_state(
     })
 }
 
-/// Marks every detected fork as seen, §6.24. Every chain stays frozen.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,

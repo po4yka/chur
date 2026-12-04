@@ -19,7 +19,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** Cache logic only. Real raster checks run on iOS and Android devices. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ThumbnailCacheTest {
     @Test
@@ -237,7 +236,6 @@ class ThumbnailCacheTest {
         assertEquals(2, reads)
     }
 
-    /** No platform bitmap calls: this is a token for cache identity checks. */
     private class CacheImage : ImageBitmap {
         override val width = 1
         override val height = 1

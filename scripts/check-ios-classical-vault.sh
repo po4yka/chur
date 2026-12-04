@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build the ordinary Release test bundle. By default also read the fixture through its UI.
 set -euo pipefail
 if [[ $# -gt 1 || ($# -eq 1 && $1 != --build-only) ]]; then
     echo "Usage: $0 [--build-only]" >&2

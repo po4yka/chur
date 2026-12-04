@@ -27,7 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Android software canvas coverage for both public effect entry points. */
 @RunWith(AndroidJUnit4::class)
 class MosaicRenderingTest {
     @Test
@@ -39,7 +38,6 @@ class MosaicRenderingTest {
         ) as MainActivity
         val color = mutableStateOf(Color.Red)
         val drawRightHalf = mutableStateOf(false)
-        // Keep this exact Modifier instance attached while its layout size and draw content change.
         val effect = Modifier.fillMaxSize()
             .mosaic(minBlockSize = 8.dp, maxBlockSize = 8.dp, featherEdges = false)
             .drawBehind {
@@ -75,7 +73,6 @@ class MosaicRenderingTest {
             assertEquals(192, view.width)
             assertEquals(64, view.height)
             assertEquals(0, rectangle.getPixel(8, 8))
-            // This point exceeds the old 128 px width and requires a resized raster buffer.
             assertEquals(android.graphics.Color.BLUE, rectangle.getPixel(184, 8))
             assertEquals(0, rectangle.getPixel(8, 80))
             assertEquals(0, rectangle.getPixel(200, 8))

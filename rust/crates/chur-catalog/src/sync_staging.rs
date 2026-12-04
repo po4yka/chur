@@ -1,5 +1,3 @@
-//! Bounded opaque sync staging while a vault is locked.
-
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -32,7 +30,6 @@ impl Drop for TemporaryFile {
     }
 }
 
-/// One opaque staged record returned for full validation after unlock.
 pub struct StagedRecord {
     id: Id,
     staged_at_ms: u64,
@@ -40,32 +37,27 @@ pub struct StagedRecord {
 }
 
 impl StagedRecord {
-    /// Stable opaque record identifier.
     #[must_use]
     pub const fn id(&self) -> &Id {
         &self.id
     }
 
-    /// Local arrival time used only for bounded retention.
     #[must_use]
     pub const fn staged_at_ms(&self) -> u64 {
         self.staged_at_ms
     }
 
-    /// Untrusted bytes that must be validated from the start after unlock.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 }
 
-/// App-private disposable storage for ciphertext and signed opaque bytes.
 pub struct LockedStaging {
     directory: PathBuf,
 }
 
 impl LockedStaging {
-    /// Opens or creates one vault's staging directory.
     pub fn open(directory: impl Into<PathBuf>) -> Result<Self> {
         let directory = directory.into();
         std::fs::create_dir_all(&directory)
@@ -73,13 +65,10 @@ impl LockedStaging {
         Ok(Self { directory })
     }
 
-    /// Durably stages one unacknowledged record, evicting oldest records first.
     pub fn stage(&mut self, id: Id, staged_at_ms: u64, bytes: &[u8]) -> Result<()> {
         self.stage_many(staged_at_ms, [(id, bytes)])
     }
 
-    /// Stages a page with one scan of the retained metadata. Each installed
-    /// record is durable and the queue returns within bounds before the next.
     pub fn stage_many<B: AsRef<[u8]>>(
         &mut self,
         staged_at_ms: u64,
@@ -128,8 +117,6 @@ impl LockedStaging {
                 }
             };
 
-            // A crash after install and before eviction can leave one extra
-            // record, but cannot discard an old record without its replacement.
             self.install(&id, staged_at_ms, payload_len, bytes)?;
             *total = total.checked_add(payload_len).ok_or_else(|| {
                 Error::new(
@@ -157,7 +144,6 @@ impl LockedStaging {
         Ok(())
     }
 
-    /// Writes one record under its temporary name, then renames it into place.
     fn install(&self, id: &Id, staged_at_ms: u64, payload_len: u64, bytes: &[u8]) -> Result<()> {
         let temporary = self.temporary_path(id);
         let installed = self.record_path(id);
@@ -197,7 +183,6 @@ impl LockedStaging {
         sync_directory(&self.directory)
     }
 
-    /// Returns the oldest retained record without acknowledging or deleting it.
     pub fn next(&mut self, now_ms: u64) -> Result<Option<StagedRecord>> {
         let Some(entry) = self.scan(now_ms)?.into_iter().next() else {
             return Ok(None);
@@ -205,7 +190,6 @@ impl LockedStaging {
         self.read_record(&entry).map(Some)
     }
 
-    /// Reads retained records one at a time in stable oldest-first order.
     pub fn records(
         &self,
         now_ms: u64,
@@ -218,7 +202,6 @@ impl LockedStaging {
         }))
     }
 
-    /// Returns one retained record without acknowledging or deleting it.
     pub fn record(&self, id: &Id, now_ms: u64) -> Result<Option<StagedRecord>> {
         let name = format!("{}{SUFFIX}", id.to_hex());
         let path = self.directory.join(&name);
@@ -248,12 +231,10 @@ impl LockedStaging {
         Ok(None)
     }
 
-    /// Number of non-expired staged records.
     pub fn len(&mut self, now_ms: u64) -> Result<usize> {
         self.scan(now_ms).map(|entries| entries.len())
     }
 
-    /// Removes a record only after its caller has fully validated or rejected it.
     pub fn remove(&self, id: &Id) -> Result<()> {
         match std::fs::remove_file(self.record_path(id)) {
             Ok(()) => sync_directory(&self.directory),
@@ -494,8 +475,6 @@ mod tests {
         let oldest = random::id().expect("id");
         area.stage(oldest, 1, &vec![1u8; size]).expect("oldest");
 
-        // A death after the install and before the eviction: both records
-        // stay readable, and the area is one record over its byte bound.
         let survivor = random::id().expect("id");
         area.install(&survivor, 2, size as u64, &vec![2u8; size])
             .expect("install");
@@ -506,7 +485,6 @@ mod tests {
             .collect();
         assert_eq!(ids, vec![oldest, survivor]);
 
-        // The next stage restores the bound and keeps the newer records.
         let reopened = LockedStaging::open(&path).expect("reopen");
         let mut area = reopened;
         let newest = random::id().expect("id");

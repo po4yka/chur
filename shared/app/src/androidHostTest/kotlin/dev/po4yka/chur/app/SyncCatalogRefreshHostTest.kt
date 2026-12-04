@@ -25,7 +25,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** The production sync completion effect reads real native catalog edits into the current UI scope. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SyncCatalogRefreshHostTest {
     @Test
@@ -41,7 +40,6 @@ class SyncCatalogRefreshHostTest {
             controller.page.first { it.totalCount == 1L }
         }
         val generation = generation(controller)
-        // The receive path commits into this same native repository; no controller action loads it.
         val completed = controller.withSyncCatalogRefresh(generation) {
             controller.vault.renameAlbum(album, "After receive")
             controller.vault.removeAlbumObjects(album, listOf(first))

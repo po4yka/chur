@@ -10,7 +10,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Real JNI pagination must filter before paging and keep each cursor bound to its query. */
 class ScopedSearchHostTest {
     @Test
     fun album_terms_filter_before_paging_and_cursors_reject_other_terms_or_albums() {

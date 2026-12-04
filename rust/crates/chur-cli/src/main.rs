@@ -1,15 +1,3 @@
-//! Chur command-line foundation.
-//!
-//! `docs/ARCHITECTURE.md` §9 makes the CLI a first-class component: the storage
-//! format must be testable and recoverable independently of Android and iOS UI
-//! code. It never prints a plaintext secret by default; the vector generator is
-//! the one place that writes key material, and everything it writes is a fixed
-//! test-only constant under `test-vectors/`.
-//!
-//! Subcommands land with their owning format crates. Today the binary can
-//! generate and verify the deterministic vector set, inspect a container
-//! structurally with no key, and answer the ABI handshake.
-
 mod backup;
 mod bench;
 mod manifest;
@@ -27,7 +15,6 @@ use chur_format::container::{Layout, PublicPreamble};
 
 use crate::manifest::{Generator, Manifest, Outcome, Vector};
 
-/// The default vector directory, relative to the repository root.
 const DEFAULT_VECTOR_DIR: &str = "test-vectors/v1";
 
 #[derive(Parser)]
@@ -44,48 +31,46 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Generate or verify the deterministic test-vector set.
+    #[command(about = "Generate or verify the deterministic test-vector set")]
     Vectors {
         #[command(subcommand)]
         action: VectorAction,
     },
-    /// Inspect an object container.
+    #[command(about = "Inspect an object container")]
     Object {
         #[command(subcommand)]
         action: ObjectAction,
     },
-    /// Print the ABI handshake this build answers.
+    #[command(about = "Print the ABI handshake this build answers")]
     Abi,
-    /// Measure a Phase 0 candidate set.
+    #[command(about = "Measure a Phase 0 candidate set")]
     Bench {
         #[command(subcommand)]
         action: BenchAction,
     },
-    /// Create and restore a portable backup package.
-    ///
-    /// `docs/format/BACKUP_FORMAT_V1.md` §1 makes the package portable across
-    /// Android, iOS, and this binary, so a package written here restores on a
-    /// phone and one written on a phone restores here.
+    #[command(about = "Create and restore a portable backup package")]
+    #[command(long_about = "Create and restore a portable backup package.
+
+`docs/format/BACKUP_FORMAT_V1.md` §1 makes the package portable across Android, iOS, and this binary, so a package written here restores on a phone and one written on a phone restores here.")]
     Backup {
-        /// The storage root.
+        #[arg(help = "The storage root")]
         #[arg(long, global = true)]
         root: Option<PathBuf>,
-        /// A file holding the password, when `CHUR_PASSWORD` is not set.
+        #[arg(help = "A file holding the password, when `CHUR_PASSWORD` is not set")]
         #[arg(long, global = true)]
         password_file: Option<PathBuf>,
         #[command(subcommand)]
         action: BackupAction,
     },
-    /// Create, unlock, and operate a vault.
-    ///
-    /// A password is read from `CHUR_PASSWORD` or `--password-file`, never from
-    /// an argument: an argument is in `/proc`, in the shell history, and in
-    /// `ps` output for every user on the machine.
+    #[command(about = "Create, unlock, and operate a vault")]
+    #[command(long_about = "Create, unlock, and operate a vault.
+
+A password is read from `CHUR_PASSWORD` or `--password-file`, never from an argument: an argument is in `/proc`, in the shell history, and in `ps` output for every user on the machine.")]
     Vault {
-        /// The storage root.
+        #[arg(help = "The storage root")]
         #[arg(long, global = true)]
         root: Option<PathBuf>,
-        /// A file holding the password, when `CHUR_PASSWORD` is not set.
+        #[arg(help = "A file holding the password, when `CHUR_PASSWORD` is not set")]
         #[arg(long, global = true)]
         password_file: Option<PathBuf>,
         #[command(subcommand)]
@@ -95,155 +80,159 @@ enum Command {
 
 #[derive(Subcommand)]
 enum BackupAction {
-    /// Write a full package of the vault in the storage root.
+    #[command(about = "Write a full package of the vault in the storage root")]
     Create {
-        /// Where to write the package. It must not already exist.
+        #[arg(help = "Where to write the package. It must not already exist")]
         package: PathBuf,
     },
-    /// Restore a package into the storage root.
-    ///
-    /// The root is not unlocked first: a restore installs an identity rather
-    /// than operating one. Set CHUR_RECOVERY_PHRASE to restore with a phrase;
-    /// otherwise the password opens the package's portable descriptor.
+    #[command(about = "Restore a package into the storage root")]
+    #[command(long_about = "Restore a package into the storage root.
+
+The root is not unlocked first: a restore installs an identity rather than operating one. Set CHUR_RECOVERY_PHRASE to restore with a phrase; otherwise the password opens the package's portable descriptor.")]
     Restore {
-        /// The package to read.
+        #[arg(help = "The package to read")]
         package: PathBuf,
     },
-    /// Print what a package says about itself without opening it.
-    ///
-    /// Only the public preamble is read, so this needs no credential and
-    /// reveals nothing the file does not already reveal to anyone holding it.
+    #[command(about = "Print what a package says about itself without opening it")]
+    #[command(
+        long_about = "Print what a package says about itself without opening it.
+
+Only the public preamble is read, so this needs no credential and reveals nothing the file does not already reveal to anyone holding it."
+    )]
     Inspect {
-        /// The package to read.
+        #[arg(help = "The package to read")]
         package: PathBuf,
     },
 }
 
 #[derive(Subcommand)]
 enum VaultAction {
-    /// Create a vault, `docs/security/PROVISIONING.md` §3.
+    #[command(about = "Create a vault, `docs/security/PROVISIONING.md` §3")]
     Create {
-        /// Offer the recovery slot and print the phrase once.
+        #[arg(help = "Offer the recovery slot and print the phrase once")]
         #[arg(long)]
         recovery: bool,
     },
-    /// Report whether the root holds a vault.
+    #[command(about = "Report whether the root holds a vault")]
     Status,
-    /// Import one file.
+    #[command(about = "Import one file")]
     Import {
-        /// The file to import.
+        #[arg(help = "The file to import")]
         path: PathBuf,
-        /// The IANA media type to record.
+        #[arg(help = "The IANA media type to record")]
         #[arg(long, default_value = "application/octet-stream")]
         content_type: String,
     },
-    /// List one query scope, `docs/format/CATALOG_SCHEMA_V1.md` §16.2.
+    #[command(about = "List one query scope, `docs/format/CATALOG_SCHEMA_V1.md` §16.2")]
     List {
-        /// timeline, favorites, quarantine, trash, album, tag, or search.
+        #[arg(help = "timeline, favorites, quarantine, trash, album, tag, or search")]
         #[arg(long, default_value = "timeline")]
         scope: String,
-        /// The album or tag identifier, for those scopes.
+        #[arg(help = "The album or tag identifier, for those scopes")]
         #[arg(long)]
         id: Option<String>,
-        /// Optional literal text within the selected scope; required for search, unavailable in Trash.
+        #[arg(
+            help = "Optional literal text within the selected scope; required for search, unavailable in Trash"
+        )]
         #[arg(long)]
         terms: Option<String>,
-        /// capture-desc, capture-asc, or import-desc.
+        #[arg(help = "capture-desc, capture-asc, or import-desc")]
         #[arg(long, default_value = "capture-desc")]
         sort: String,
-        /// The page size, 1 to 500.
+        #[arg(help = "The page size, 1 to 500")]
         #[arg(long, default_value_t = 0)]
         limit: u32,
     },
-    /// Print one object's detail record.
+    #[command(about = "Print one object's detail record")]
     Show {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
     },
-    /// Write one object's plaintext to a file.
+    #[command(about = "Write one object's plaintext to a file")]
     Export {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
-        /// A new destination path. An existing file is preserved.
+        #[arg(help = "A new destination path. An existing file is preserved")]
         destination: PathBuf,
     },
-    /// Write a plaintext range to standard output.
+    #[command(about = "Write a plaintext range to standard output")]
     Read {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
-        /// The offset in bytes.
+        #[arg(help = "The offset in bytes")]
         #[arg(long, default_value_t = 0)]
         offset: u64,
-        /// The length in bytes.
+        #[arg(help = "The length in bytes")]
         #[arg(long)]
         length: u64,
     },
-    /// Set or clear the favourite flag.
+    #[command(about = "Set or clear the favourite flag")]
     Favorite {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
-        /// Clear the flag instead of setting it.
+        #[arg(help = "Clear the flag instead of setting it")]
         #[arg(long)]
         clear: bool,
     },
-    /// Move one object to the thirty-day trash.
+    #[command(about = "Move one object to the thirty-day trash")]
     Delete {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
     },
-    /// Restore one object from trash.
+    #[command(about = "Restore one object from trash")]
     Restore {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
     },
-    /// Restore every unexpired object from trash.
+    #[command(about = "Restore every unexpired object from trash")]
     RestoreAll,
-    /// Permanently erase one object from trash.
+    #[command(about = "Permanently erase one object from trash")]
     Purge {
-        /// The object identifier.
+        #[arg(help = "The object identifier")]
         object: String,
     },
-    /// Permanently erase every object in trash.
+    #[command(about = "Permanently erase every object in trash")]
     EmptyTrash,
-    /// Check active-library originals and report known corrupt objects.
+    #[command(about = "Check active-library originals and report known corrupt objects")]
     Verify,
-    /// Unlock with the recovery phrase in `CHUR_RECOVERY_PHRASE` and set a new
-    /// password, `docs/security/RECOVERY.md`.
+    #[command(
+        about = "Unlock with the recovery phrase in `CHUR_RECOVERY_PHRASE` and set a new password, `docs/security/RECOVERY.md`"
+    )]
     Recover,
 }
 
 #[derive(Subcommand)]
 enum BenchAction {
-    /// Time the object-container chunk-size candidates.
+    #[command(about = "Time the object-container chunk-size candidates")]
     ChunkSizes {
-        /// Object plaintext length in bytes.
+        #[arg(help = "Object plaintext length in bytes")]
         #[arg(long, default_value_t = 16 * 1024 * 1024)]
         object_bytes: usize,
-        /// Samples per candidate.
+        #[arg(help = "Samples per candidate")]
         #[arg(long, default_value_t = 8)]
         samples: usize,
     },
-    /// Time the Argon2id profiles against the interactive target.
+    #[command(about = "Time the Argon2id profiles against the interactive target")]
     Argon2 {
-        /// Samples per profile.
+        #[arg(help = "Samples per profile")]
         #[arg(long, default_value_t = 8)]
         samples: usize,
     },
-    /// Measure the random-seek cost a player's data source pays.
+    #[command(about = "Measure the random-seek cost a player's data source pays")]
     RandomSeek {
-        /// The synthetic object's plaintext length.
+        #[arg(help = "The synthetic object's plaintext length")]
         #[arg(long, default_value_t = 16 * 1024 * 1024)]
         object_bytes: usize,
-        /// How many seeks to time.
+        #[arg(help = "How many seeks to time")]
         #[arg(long, default_value_t = 32)]
         samples: usize,
-        /// The range one seek asks for.
+        #[arg(help = "The range one seek asks for")]
         #[arg(long, default_value_t = 64 * 1024)]
         range_bytes: usize,
     },
-    /// Measure the native half of a lock.
+    #[command(about = "Measure the native half of a lock")]
     LockInvalidation {
-        /// How many locks to time.
+        #[arg(help = "How many locks to time")]
         #[arg(long, default_value_t = 8)]
         samples: usize,
     },
@@ -251,27 +240,27 @@ enum BenchAction {
 
 #[derive(Subcommand)]
 enum VectorAction {
-    /// Write the vector set, refusing to overwrite unless `--force` is given.
+    #[command(about = "Write the vector set, refusing to overwrite unless `--force` is given")]
     Generate {
-        /// Directory to write, default `test-vectors/v1`.
+        #[arg(help = "Directory to write, default `test-vectors/v1`")]
         #[arg(long, default_value = DEFAULT_VECTOR_DIR)]
         dir: PathBuf,
-        /// Repository commit of the specifications, recorded in the manifest.
+        #[arg(help = "Repository commit of the specifications, recorded in the manifest")]
         #[arg(long)]
         spec_commit: Option<String>,
-        /// Overwrite an existing set.
+        #[arg(help = "Overwrite an existing set")]
         #[arg(long)]
         force: bool,
     },
-    /// Re-derive the set and compare it byte for byte with what is on disk.
+    #[command(about = "Re-derive the set and compare it byte for byte with what is on disk")]
     Verify {
-        /// Directory to read, default `test-vectors/v1`.
+        #[arg(help = "Directory to read, default `test-vectors/v1`")]
         #[arg(long, default_value = DEFAULT_VECTOR_DIR)]
         dir: PathBuf,
     },
-    /// Print the digest of the vector set for a release evidence package.
+    #[command(about = "Print the digest of the vector set for a release evidence package")]
     Digest {
-        /// Directory to read, default `test-vectors/v1`.
+        #[arg(help = "Directory to read, default `test-vectors/v1`")]
         #[arg(long, default_value = DEFAULT_VECTOR_DIR)]
         dir: PathBuf,
     },
@@ -279,25 +268,18 @@ enum VectorAction {
 
 #[derive(Subcommand)]
 enum ObjectAction {
-    /// Report the record layout of a container without any key.
+    #[command(about = "Report the record layout of a container without any key")]
     Inspect {
-        /// Path to the container file.
+        #[arg(help = "Path to the container file")]
         path: PathBuf,
     },
 }
 
-/// Runs one vault subcommand.
-///
-/// Every command but `create` and `status` unlocks first, which also runs the
-/// reconciliation of `OBJECT_CONTAINER_V1.md` §14.4 and the garbage collection
-/// of `CATALOG_SCHEMA_V1.md` §14.1, exactly as a session on a device does.
 fn run_backup(
     root: Option<PathBuf>,
     password_file: Option<&Path>,
     action: BackupAction,
 ) -> chur_core::Result<()> {
-    // Inspection reads a public preamble, so it runs before any password is
-    // asked for. The other two need a credential.
     if let BackupAction::Inspect { package } = &action {
         return backup::inspect(package);
     }
@@ -347,9 +329,6 @@ fn run_vault(
         return vault::create(&root, &password, recovery);
     }
     if let VaultAction::Recover = action {
-        // §9 of KEY_SLOTS: the replacement is created and verified before the
-        // old slot goes, which `replace_password` does in one descriptor
-        // generation.
         let mut session = vault::unlock_with_recovery(&root)?;
         session.replace_password(&password, chur_crypto::password::Argon2Params::v1_default())?;
         println!("vault {} recovered", session.vault_id().to_hex());
@@ -358,10 +337,7 @@ fn run_vault(
 
     let mut session = vault::unlock(&root, &password)?;
     match action {
-        VaultAction::Create { .. } | VaultAction::Status | VaultAction::Recover => {
-            // Handled above, before the password unlock.
-            Ok(())
-        }
+        VaultAction::Create { .. } | VaultAction::Status | VaultAction::Recover => Ok(()),
         VaultAction::Import { path, content_type } => {
             let object_id = vault::import_file(&mut session, &path, &content_type)?;
             println!("{}", object_id.to_hex());
@@ -470,10 +446,6 @@ fn run() -> Result<(), String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Vector generation
-// ---------------------------------------------------------------------------
-
 fn generator_metadata(spec_commit: Option<&str>) -> Result<(String, Generator), String> {
     let commit = match spec_commit {
         Some(value) => value.to_owned(),
@@ -525,7 +497,6 @@ fn build_manifest(
     Ok((manifest, vectors))
 }
 
-/// The rules `TEST_VECTORS.md` §1, §2, and §9 place on the set as a whole.
 fn check_set(manifest: &Manifest, vectors: &[Vector]) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     let mut files = BTreeSet::new();
@@ -609,7 +580,6 @@ fn check_set(manifest: &Manifest, vectors: &[Vector]) -> Result<(), String> {
     Ok(())
 }
 
-/// The §9 grammar: `format "-v" version "-" case`, all lowercase ASCII words.
 fn check_vector_id(vector_id: &str) -> Result<(), String> {
     let allowed = vector_id
         .chars()
@@ -695,10 +665,6 @@ fn verify(dir: &Path) -> Result<(), String> {
         return Err("spec_commit is not a 40-character hexadecimal commit".to_owned());
     }
 
-    // Regenerating and comparing is what §8 asks for: a generator update must
-    // reproduce historical vectors byte for byte. `spec_commit` and `generator`
-    // are provenance, not vector bytes, so the rebuilt manifest carries the
-    // recorded values and everything else must match.
     let (rebuilt, vectors) =
         build_manifest(on_disk.spec_commit.clone(), on_disk.generator.clone())?;
     if rebuilt.vectors != on_disk.vectors {
@@ -732,8 +698,6 @@ fn verify(dir: &Path) -> Result<(), String> {
         }
         return Err("the rebuilt vector set does not match the recorded one".to_owned());
     }
-    // A superseded vector keeps its bytes under §8 and names the vector that
-    // carries the current rule, which must exist and be current itself.
     for entry in &on_disk.vectors {
         if let Some(target) = &entry.superseded_by {
             let current = on_disk
@@ -773,7 +737,6 @@ fn verify(dir: &Path) -> Result<(), String> {
         }
     }
 
-    // §1: a fixture no entry references fails the suite.
     let mut stray = Vec::new();
     for group in walk(dir)? {
         let relative = group
@@ -805,15 +768,6 @@ fn verify(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Prints the digest `TEST_VECTORS.md` §8 has release CI archive.
-///
-/// The formula is fixed here rather than in a shell pipeline, so the value does
-/// not depend on how a platform's `find` orders entries or how its checksum
-/// tool formats a line:
-///
-/// SHA-256 over every file under the directory, in ascending order of its path
-/// relative to that directory, feeding for each file the relative path as UTF-8
-/// with `/` separators, then the file bytes.
 fn digest(dir: &Path) -> Result<(), String> {
     let mut hasher = Sha256Digest::new();
     let mut count = 0usize;
@@ -837,12 +791,6 @@ fn digest(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A SHA-256 accumulator over the dependency the workspace already carries.
-///
-/// The digest is SHA-256 rather than the BLAKE3-256 of suite `0x0001`: it is
-/// release metadata for a human to compare, not a protocol commitment, and
-/// `TEST_VECTORS.md` §2 keeps the manifest outside the canonical encoding for
-/// the same reason.
 struct Sha256Digest(sha2::Sha256);
 
 impl Sha256Digest {
@@ -882,10 +830,6 @@ fn walk(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------------------
-// Inspection
-// ---------------------------------------------------------------------------
-
 fn inspect(path: &Path) -> Result<(), String> {
     let bytes =
         std::fs::read(path).map_err(|error| format!("reading {}: {error}", path.display()))?;
@@ -909,9 +853,6 @@ fn inspect(path: &Path) -> Result<(), String> {
         layout.container_version().value()
     );
     println!("chunk records            {}", layout.chunk_count());
-    // In a v2 container the chunk headers include the bucket padding, so this
-    // is the stored stream length; the object size is inside the sealed final
-    // commit and needs the object key.
     println!(
         "stored chunk plaintext   {}",
         layout.declared_plaintext_length()
@@ -930,10 +871,6 @@ fn inspect(path: &Path) -> Result<(), String> {
     println!("proves framing, and only an AEAD proves authenticity.");
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// ABI
-// ---------------------------------------------------------------------------
 
 fn abi() {
     println!("abi version              1.0");

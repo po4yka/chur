@@ -13,7 +13,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Restores exact resources and a complete portable original into an exclusive output folder. */
 suspend fun restoreLivePhotoResources(
     vault: VaultRepository,
     objectId: ByteArray,
@@ -39,7 +38,6 @@ suspend fun restoreLivePhotoResources(
         check()
         val bundle = readVaultLivePhoto(vault, objectId)
             ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "the Live Photo original")
-        // Assign ownership before a cancellable dispatcher handoff can resume.
         withContext(NonCancellable) { reader = vault.leaseReader(objectId) }
         val lease = requireNotNull(reader)
         val info = vault.readerContentInfo(lease)
@@ -60,8 +58,6 @@ suspend fun restoreLivePhotoResources(
             }
             check()
         }
-        // A user may have stored the package through explicit opaque file import.
-        // Validate every digest before creating any externally visible resource.
         for (resource in bundle.resources) {
             val digest = livePhotoDigest()
             var finished = false
@@ -75,8 +71,6 @@ suspend fun restoreLivePhotoResources(
                     }
                 } finally { actual.fill(0) }
             } finally {
-                // The iOS digest owns native memory until finish, including
-                // cancellation and a source read failure during hashing.
                 if (!finished) digest.finish().fill(0)
             }
         }
@@ -117,12 +111,9 @@ suspend fun restoreLivePhotoResources(
                 try { output.close() } catch (error: Exception) { if (cleanup == null) cleanup = error }
             }
             reader?.let(vault::releaseReader)
-            // Preserve cancellation and its cause even if a provider revokes the
-            // grant during rollback; still attempt every remaining destination.
             cleanup?.let { error -> failure?.addSuppressed(error) ?: throw error }
         }
     }
 }
 
-/** Duplicates the caller's descriptor; it never takes ownership of that descriptor. */
 internal expect fun writeLivePhotoExportBytes(descriptor: Int, bytes: ByteArray)

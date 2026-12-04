@@ -3,7 +3,6 @@ import Darwin
 import Foundation
 import Security
 
-/// Local, write-only inbox. The extension gets a public key, never vault keys.
 enum IncomingShareFailure: Error { case unavailable, invalid, limit, cancelled }
 
 final class IncomingShareInbox: @unchecked Sendable {
@@ -160,8 +159,6 @@ final class IncomingShareInbox: @unchecked Sendable {
             }
             let overhead: Int64 = (size / Int64(Self.chunkSize) + 1) * 32 + 8192
             guard size >= 0, size <= Self.entryLimit, size <= Self.totalLimit - used - overhead else { throw IncomingShareFailure.limit }
-            // Provider names are untrusted. A single Swift Character can contain
-            // thousands of combining scalars; bound UTF-8 bytes, not graphemes.
             let cleanName = String(decoding: name.utf8.prefix(1024), as: UTF8.self)
             let cleanType = String(decoding: contentType.utf8.prefix(256), as: UTF8.self)
             let meta = Metadata(name: cleanName.isEmpty ? "Shared file" : cleanName, contentType: cleanType, size: size)
@@ -178,7 +175,6 @@ final class IncomingShareInbox: @unchecked Sendable {
             let writer = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             var complete = false
             defer { try? writer.close(); if !complete { try? FileManager.default.removeItem(at: output) } }
-            // iOS data protection is not supported by every macOS host filesystem.
             #if os(iOS)
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: output.path)
             #endif
@@ -224,7 +220,6 @@ final class IncomingShareInbox: @unchecked Sendable {
         guard size >= 28, size <= limit + 28 else { throw IncomingShareFailure.invalid }
         return try AES.GCM.open(AES.GCM.SealedBox(combined: exact(Int(size), from: reader)), using: key, authenticating: aad)
     }
-    /// Only called after an unlocked-vault confirmation. Plaintext never touches disk.
     func open(_ file: URL, shouldContinue: () -> Bool = { true }) throws -> Reader {
         guard let privateKey else { throw IncomingShareFailure.unavailable }
         let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW)
@@ -242,8 +237,6 @@ final class IncomingShareInbox: @unchecked Sendable {
                 meta.contentType.utf8.count <= 1024 else { throw IncomingShareFailure.limit }
             let result = Reader(handle: reader, key: key, header: header, metadata: meta)
             let payloadOffset = try reader.offset()
-            // A pipe EOF is a normal source end to Rust. Verify the whole immutable
-            // completed envelope before exposing any bytes, then rewind for import.
             try result.consume(shouldContinue: shouldContinue, write: { _ in })
             try reader.seek(toOffset: payloadOffset)
             return result
@@ -259,7 +252,6 @@ final class IncomingShareInbox: @unchecked Sendable {
             self.handle = handle; self.key = key; self.header = header; self.metadata = metadata
         }
         deinit { try? handle.close() }
-        /// Checks authenticated content without consuming the later import stream.
         func isJpegXl(shouldContinue: () -> Bool) throws -> Bool {
             guard metadata.size >= 2 else { return false }
             guard shouldContinue() else { throw IncomingShareFailure.cancelled }
@@ -272,7 +264,6 @@ final class IncomingShareInbox: @unchecked Sendable {
                 first.starts(with: [0, 0, 0, 12, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a])
         }
         func stream(to descriptor: Int32, shouldContinue: () -> Bool) throws {
-            // Suppress SIGPIPE when cancellation closes the native consumer.
             guard fcntl(descriptor, F_SETNOSIGPIPE, 1) == 0 else { throw IncomingShareFailure.unavailable }
             let oldFlags = fcntl(descriptor, F_GETFL)
             guard oldFlags >= 0, fcntl(descriptor, F_SETFL, oldFlags | O_NONBLOCK) == 0 else { throw IncomingShareFailure.unavailable }
@@ -297,8 +288,6 @@ final class IncomingShareInbox: @unchecked Sendable {
                 var part = try IncomingShareInbox.readFrame(from: handle, key: key, aad: header + IncomingShareInbox.number(index), limit: IncomingShareInbox.chunkSize)
                 defer { part.resetBytes(in: 0..<part.count) }
                 guard !part.isEmpty, part.count == min(IncomingShareInbox.chunkSize, Int(remaining)) else { throw IncomingShareFailure.invalid }
-                // Verify trailing framing before releasing the final bytes. A truncated
-                // or appended archive cannot become a committed original.
                 if Int64(part.count) == remaining {
                     guard try handle.read(upToCount: 1)?.isEmpty != false else { throw IncomingShareFailure.invalid }
                 }

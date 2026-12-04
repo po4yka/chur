@@ -40,7 +40,6 @@ class ViewerAnimationIosTest {
                 assertEquals(160L, animationDelayMillis(source, 2))
                 assertEquals(200L, animationDelayMillis(source, 3))
                 val images = (0..3).map { assertNotNull(animationFrame(source, it)) }
-                // ImageIO must return full composited canvases for delta frames.
                 images.forEach { assertEquals(8uL, CGImageGetWidth(it.CGImage)) }
                 assertEquals(listOf(255, 0, 0), rgb(images[0], 1, 1))
                 assertEquals(listOf(255, 255, 255), rgb(images[1], 1, 1))

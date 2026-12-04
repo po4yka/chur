@@ -14,7 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
-/** Actual JNI, SQLCipher and encoded MP4; no test replacement for the native boundary. */
 class PlaybackPositionRepositoryHostTest {
     @Test
     fun resume_survives_reopen_and_old_generation_cannot_write_after_reunlock(): Unit = runBlocking {

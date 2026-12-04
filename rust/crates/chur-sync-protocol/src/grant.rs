@@ -1,5 +1,3 @@
-//! The fixed collection grant of `docs/sync/COLLECTION_GRANTS.md`.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::secret::Key;
 use chur_crypto::{commit::commit, tuple::tag};
@@ -19,15 +17,11 @@ const ENCAPSULATED_KEY_LEN: usize = 32;
 const WRAPPED_COLLECTION_KEY_LEN: usize = 48;
 const SIGNATURE_LEN: usize = 64;
 
-/// One cumulative v1 sharing permission profile.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PermissionProfile {
-    /// Read replicated collection state.
     Read = 0x01,
-    /// Read and author ordinary collection operations.
     Contribute = 0x03,
-    /// Read, contribute, and change collection membership.
     ManageMembers = 0x07,
 }
 
@@ -45,7 +39,6 @@ impl PermissionProfile {
     }
 }
 
-/// One fixed signed grant for one collection epoch and recipient device.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CollectionGrant {
     grant_id: Id,
@@ -67,10 +60,8 @@ pub struct CollectionGrant {
 }
 
 impl CollectionGrant {
-    /// Exact canonical encoded length.
     pub const LEN: usize = 309;
 
-    /// Seals one collection key to one recipient device.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments are the frozen grant fields"
@@ -129,7 +120,6 @@ impl CollectionGrant {
         )
     }
 
-    /// Seals with fixed test-only ephemeral input for published vectors.
     #[cfg(feature = "test-vectors")]
     #[doc(hidden)]
     #[expect(
@@ -192,7 +182,6 @@ impl CollectionGrant {
         )
     }
 
-    /// Verifies and opens the collection key for the bound recipient device.
     pub fn open_collection_key(
         &self,
         recipient_identity_vault_id: &Id,
@@ -231,10 +220,6 @@ impl CollectionGrant {
                     )
                 })?;
         let context = self.context_bytes();
-        // The HPKE plaintext is the collection key itself. It leaves the HPKE
-        // library as a heap `Vec<u8>`, so it is zeroized on every drop path —
-        // both when the key is copied out and when the length check fails —
-        // instead of staying in freed-but-unwiped memory.
         let plaintext = Zeroizing::new(
             hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, X25519HkdfSha256>(
                 &OpModeR::Base,
@@ -260,7 +245,6 @@ impl CollectionGrant {
         Ok(Key::new(key))
     }
 
-    /// Verifies the sender key identifier and Ed25519 signature.
     pub fn verify_sender_signature(&self, sender_signing_public_key: &[u8; 32]) -> Result<()> {
         ensure!(
             self.sender_signing_key_id
@@ -279,73 +263,61 @@ impl CollectionGrant {
         )
     }
 
-    /// Grant identifier and containing issue-operation identifier.
     #[must_use]
     pub const fn grant_id(&self) -> &Id {
         &self.grant_id
     }
 
-    /// Source vault that owns the collection.
     #[must_use]
     pub const fn source_vault_id(&self) -> &Id {
         &self.source_vault_id
     }
 
-    /// Shared security collection.
     #[must_use]
     pub const fn collection_id(&self) -> &Id {
         &self.collection_id
     }
 
-    /// Collection key epoch wrapped by this grant.
     #[must_use]
     pub const fn collection_epoch(&self) -> u64 {
         self.collection_epoch
     }
 
-    /// Membership generation that last changed this recipient.
     #[must_use]
     pub const fn collection_membership_generation(&self) -> u64 {
         self.collection_membership_generation
     }
 
-    /// Recipient identity vault.
     #[must_use]
     pub const fn recipient_identity_vault_id(&self) -> &Id {
         &self.recipient_identity_vault_id
     }
 
-    /// Recipient device.
     #[must_use]
     pub const fn recipient_device_id(&self) -> &Id {
         &self.recipient_device_id
     }
 
-    /// Recipient HPKE key identifier.
     #[must_use]
     pub const fn recipient_hpke_key_id(&self) -> &[u8; KEY_ID_LEN] {
         &self.recipient_hpke_key_id
     }
 
-    /// Sender device.
     #[must_use]
     pub const fn sender_device_id(&self) -> &Id {
         &self.sender_device_id
     }
 
-    /// Sender device-membership generation.
     #[must_use]
     pub const fn sender_membership_generation(&self) -> u64 {
         self.sender_membership_generation
     }
 
-    /// Recipient permission profile.
     #[must_use]
     pub const fn permissions(&self) -> PermissionProfile {
         self.permissions
     }
 
-    /// Containing issue-operation device sequence.
     #[must_use]
     pub const fn created_sequence(&self) -> u64 {
         self.created_sequence
@@ -395,7 +367,6 @@ impl CollectionGrant {
         Ok(grant)
     }
 
-    /// Encodes the fixed grant record.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::with_capacity(Self::LEN);
@@ -421,7 +392,6 @@ impl CollectionGrant {
         writer.finish()
     }
 
-    /// Decodes one fixed grant record.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, ChurStatus::NonCanonicalEncoding);
         ensure!(
@@ -665,7 +635,6 @@ fn validate_counter(value: u64, name: &'static str) -> Result<()> {
     Ok(())
 }
 
-/// Derives the v1 identifier of one Ed25519 public key.
 #[must_use]
 pub fn signing_key_id(
     identity_vault_id: &Id,
@@ -680,7 +649,6 @@ pub fn signing_key_id(
     )
 }
 
-/// Derives the v1 identifier of one X25519 HPKE public key.
 #[must_use]
 pub fn hpke_key_id(
     identity_vault_id: &Id,

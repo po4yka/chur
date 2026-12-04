@@ -1,10 +1,3 @@
-//! Cancel-aware I/O for descriptors supplied by a platform provider.
-//!
-//! A duplicate shares file status flags with the host descriptor. The host must
-//! give the operation exclusive I/O and flag access until it ends (FFI §13).
-//! The Android broker creates the native pipe; a provider must not retain a
-//! duplicate of this endpoint that could clear O_NONBLOCK.
-
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsRawFd;
@@ -18,8 +11,6 @@ use crate::operation::Shared;
 const CANCEL_POLL_MS: i32 = 50;
 const STALL_LIMIT: Duration = Duration::from_secs(30);
 
-/// Do not enter a provider FUSE callback while a native operation owns keys.
-/// Even fstat/fstatfs can call the provider, so inspect kernel proc records first.
 #[cfg(target_os = "android")]
 pub(crate) fn reject_provider_filesystem(file: &File) -> Result<()> {
     let target = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
@@ -46,9 +37,6 @@ fn trusted_mount(info: &str, mounts: &str) -> bool {
         return false;
     };
     let id = id.trim();
-    // Anonymous pipes and sockets have a kernel mount that is not in mountinfo.
-    // Their proc fdinfo mnt_id is not sufficient to classify the type. The caller
-    // checks their kernel-generated fd symlink before calling this helper.
     mounts
         .lines()
         .find_map(|line| {
@@ -62,7 +50,6 @@ fn trusted_mount(info: &str, mounts: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Reject streams on APIs that require regular seekable archive files.
 pub(crate) fn require_regular(file: &File) -> Result<()> {
     let metadata = file
         .metadata()
@@ -75,7 +62,6 @@ pub(crate) fn require_regular(file: &File) -> Result<()> {
     Ok(())
 }
 
-/// An archive starts at byte zero and must occupy the whole destination.
 pub(crate) fn require_archive_output(file: &mut File) -> Result<()> {
     require_regular(file)?;
     chur_core::ensure!(
@@ -87,7 +73,6 @@ pub(crate) fn require_archive_output(file: &mut File) -> Result<()> {
     Ok(())
 }
 
-/// Owns the duplicated descriptor; cancellation never closes it from another thread.
 pub(crate) struct ProviderIo<'a> {
     file: File,
     shared: &'a Shared,
@@ -135,7 +120,6 @@ impl<'a> ProviderIo<'a> {
 
     fn check(&self) -> io::Result<()> {
         if self.shared.cancelled() {
-            // Interrupted would make Read::read_exact/Write::write_all retry forever.
             return Err(io::Error::other("the provider operation was cancelled"));
         }
         Ok(())
@@ -178,7 +162,6 @@ impl<'a> ProviderIo<'a> {
                     return Err(error);
                 }
             }
-            // Retry the nonblocking syscall even on HUP/ERR to obtain EOF/EPIPE.
         }
     }
 }

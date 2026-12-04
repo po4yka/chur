@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.core.model.ChurStatus
 
-/** Safe user-facing categories. Native diagnostic strings never reach the viewer. */
 enum class PlaybackProblem {
     INTEGRITY,
     UNAVAILABLE,
@@ -29,7 +28,6 @@ enum class PlaybackProblem {
     INVALID_MEDIA,
 }
 
-/** Only allowlisted media facts can reach the error panel. */
 enum class PlaybackVideoFormat(val label: String) {
     HEVC("HEVC"), HEVC_MAIN("HEVC Main"), HEVC_MAIN10("HEVC Main10"), HEVC_10_BIT("HEVC 10-bit"),
     DOLBY_VISION("Dolby Vision"), H264("H.264"), AV1("AV1"), VP9("VP9"), UNKNOWN("video"),
@@ -59,7 +57,6 @@ data class PlaybackDiagnostic(
     val canExportOriginal: Boolean get() = problem != PlaybackProblem.INTEGRITY
 }
 
-/** Native strings are inputs to a closed vocabulary, never interpolated into UI. */
 internal fun playbackVideoDetails(
     mime: String?, codecs: String? = null, width: Int? = null, height: Int? = null, bitDepth: Int? = null,
 ): PlaybackVideoDetails {
@@ -96,7 +93,6 @@ internal fun playbackAudioFormat(mime: String?): PlaybackAudioFormat = when (mim
     else -> PlaybackAudioFormat.UNKNOWN
 }
 
-/** A reader failure is authoritative even when the native player also rejects a track. */
 internal fun playbackDiagnostic(readerProblem: PlaybackProblem?, native: PlaybackDiagnostic?): PlaybackDiagnostic? =
     if (readerProblem == PlaybackProblem.INTEGRITY || native?.problem == PlaybackProblem.INTEGRITY)
         PlaybackDiagnostic(PlaybackProblem.INTEGRITY) else readerProblem?.let { PlaybackDiagnostic(it) } ?: native

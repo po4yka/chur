@@ -1,5 +1,3 @@
-//! Locked ciphertext staging and unlocked inbound processing.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::Key;
 use chur_crypto::commit;
@@ -12,40 +10,22 @@ use crate::{CatalogDb, sync_keys, sync_log, sync_membership, sync_receive};
 
 const STAGED_RECORD_TAG: &[u8] = b"CHUR\0SYNC\0STAGED-RECORD\0V1";
 
-/// An opaque record family known to the transport while keys are unavailable.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum StagedKind {
-    /// One signed encrypted operation.
     Operation = 1,
-    /// One signed checkpoint.
     Checkpoint = 2,
 }
 
-/// Result of one bounded unlocked inbox pass.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ProcessReport {
-    /// Records accepted into durable catalog state.
     pub applied: usize,
-    /// Exact replays or unchanged checkpoints removed from the inbox.
     pub duplicates: usize,
-    /// Records retained until a missing causal predecessor arrives.
     pub pending: usize,
-    /// Invalid records removed after full unlocked validation.
     pub rejected: usize,
-    /// Stable status of the first rejected record, or of the first fork or
-    /// rollback verdict when the pass reached one.
-    ///
-    /// A verdict replaces an earlier status of another kind. Staging accepts
-    /// any bytes, so a server could otherwise place junk ahead of the forked
-    /// record and hide the verdict behind its rejection. The engine freezes the
-    /// chain and drops the record, so no later pass reports the fork again,
-    /// and `ERROR_MODEL.md` "Wire and persistence compatibility" says a server
-    /// can neither induce nor suppress it (`ROLLBACK_PROTECTION.md` §4).
     pub first_rejection: Option<ChurStatus>,
 }
 
-/// Durably stores an opaque inbound record without opening vault keys.
 pub fn stage_inbound(
     root: &VaultRoot,
     vault_id: Id,
@@ -56,7 +36,6 @@ pub fn stage_inbound(
     stage_inbound_records(root, vault_id, kind, staged_at_ms, [record])
 }
 
-/// Durably stores a page of one record kind under a single staging claim.
 pub fn stage_inbound_records<'a>(
     root: &VaultRoot,
     vault_id: Id,
@@ -78,9 +57,6 @@ pub fn stage_inbound_records<'a>(
     LockedStaging::open(root.sync_inbox(&vault_id))?.stage_many(staged_at_ms, framed)
 }
 
-/// Checks that the authenticated peer signed a checkpoint whose prefixes have arrived.
-/// An accepted checkpoint can also name a future floor. That floor alone cannot
-/// confirm that this device has received the peer's history.
 pub fn confirm_peer_history(db: &mut CatalogDb, peer: &Id, bytes: &[u8]) -> Result<()> {
     let checkpoint = Checkpoint::decode(bytes)?;
     let membership = sync_membership::load(db)?.ok_or_else(|| {
@@ -146,7 +122,6 @@ pub(crate) fn require_checkpoint_prefixes(
     Ok(())
 }
 
-/// Validates and applies retained records after the vault unlocks.
 pub fn process_staged(
     db: &mut CatalogDb,
     root: &Key,
@@ -171,12 +146,6 @@ pub fn process_staged(
     let mut state = sync_receive::load_materialized_state(db, &keys)?;
     let mut report = ProcessReport::default();
 
-    // A pass that removes nothing can still teach the log something: a held
-    // record of a revoked device carries one step of the branch its revocation
-    // point pins (`REVOCATION.md` §7), and the record below it becomes
-    // admissible only on the pass after that. So one more pass runs after a
-    // pass that removed nothing, and the loop ends when that pass removes
-    // nothing either.
     let mut settled = false;
     loop {
         let records = staging.records(now_ms)?;

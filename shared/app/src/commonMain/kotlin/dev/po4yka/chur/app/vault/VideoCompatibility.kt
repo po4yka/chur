@@ -9,14 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The existing derivative boundary also bounds a complete viewing copy. */
 const val MAX_COMPATIBLE_VIDEO_BYTES: Int = 32 * 1024 * 1024
 
-/** A complete native MP4. The caller wipes [bytes] after encryption. */
 data class CompatibleVideoBytes(val bytes: ByteArray, val width: Int, val height: Int, val durationMs: Long)
 
 interface VideoCompatibilityEncoder {
-    /** Decode from authenticated ranges; never write a plaintext output file. */
     suspend fun encode(
         source: PlaybackSource,
         cancelRequested: () -> Boolean,
@@ -27,7 +24,6 @@ interface VideoCompatibilityEncoder {
 @Composable
 expect fun rememberVideoCompatibilityEncoder(): VideoCompatibilityEncoder
 
-/** An explicit operation. Neither import nor playback starts a transcode. */
 suspend fun createCompatibleVideoCopy(
     source: PlaybackSource,
     encoder: VideoCompatibilityEncoder,
@@ -55,7 +51,6 @@ suspend fun createCompatibleVideoCopy(
     return compatibleVideoSource(source, generation)
 }
 
-/** A saved copy is played through the same authenticated range reader. */
 suspend fun compatibleVideoSource(original: PlaybackSource, generation: Long? = null): PlaybackSource {
     val reader = original.vault.leaseReader(original.objectId, StreamKind.COMPATIBLE_VIDEO, generation)
     val info = try { original.vault.readerContentInfo(reader) } finally { original.vault.releaseReader(reader) }

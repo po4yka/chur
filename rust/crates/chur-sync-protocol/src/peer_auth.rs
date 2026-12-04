@@ -1,23 +1,13 @@
-//! Device authentication of one direct peer session, defined in
-//! `docs/sync/SYNC_PROTOCOL_V1.md` §3.2.
-//!
-//! Each device signs its claimed identity, the transcript hash of both hellos,
-//! and the session binding with its enrolled Ed25519 key. The binding derives
-//! from the invitation secret and the X25519 shared secret, so a signature is
-//! valid for exactly one session.
-
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_format::codec::{Reader, Writer};
 
 use crate::identity::DeviceIdentity;
 use crate::operation::verify_ed25519;
 
-/// Length of one encoded authentication record.
 pub const RECORD_LEN: usize = 16 + 16 + SIGNATURE_LEN;
 const SIGNATURE_LEN: usize = 64;
 const DOMAIN: &[u8] = b"CHUR\0P2P\0AUTH\0V2";
 
-/// The local signer and the enrolled devices it accepts for one session.
 pub struct PeerCredential {
     vault_id: Id,
     device_id: Id,
@@ -26,8 +16,6 @@ pub struct PeerCredential {
 }
 
 impl PeerCredential {
-    /// Builds a credential from the local enrolled identity and the signing keys
-    /// of the active enrolled devices.
     #[must_use]
     pub fn new(
         vault_id: Id,
@@ -43,14 +31,11 @@ impl PeerCredential {
         }
     }
 
-    /// The local device identifier.
     #[must_use]
     pub const fn device_id(&self) -> &Id {
         &self.device_id
     }
 
-    /// Encodes `vault_id || device_id || signature` for the given role. The
-    /// initiator signs role 1 and the listener signs role 0.
     #[must_use]
     pub fn sign(&self, role: u8, transcript: &[u8; 32], binding: &[u8; 32]) -> Vec<u8> {
         let message = message(role, &self.vault_id, &self.device_id, transcript, binding);
@@ -63,14 +48,6 @@ impl PeerCredential {
         writer.finish()
     }
 
-    /// Verifies the remote record for the given remote role and returns the
-    /// authenticated device. The claimed device must be another active enrolled
-    /// device of this vault, and its enrolled key must verify the signature.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChurStatus::AuthenticationFailed`] for another vault, an unknown,
-    /// revoked or local device, or a signature that does not verify.
     pub fn verify(
         &self,
         role: u8,
@@ -174,10 +151,8 @@ mod tests {
                 .unwrap_err();
             assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
         }
-        // Another member's identifier with this device's key does not verify.
         let impostor = credential(4, 0x30, &[]).sign(1, &[5; 32], &[6; 32]);
         assert!(listener.verify(1, &[5; 32], &[6; 32], &impostor).is_err());
-        // An unknown device, the local device, and another vault are refused.
         for record in [
             credential(9, 0x90, &[]).sign(1, &[5; 32], &[6; 32]),
             credential(2, 0x20, &[]).sign(1, &[5; 32], &[6; 32]),

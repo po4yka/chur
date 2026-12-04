@@ -1,13 +1,3 @@
-//! Creating a portable package and restoring it into an empty root.
-//!
-//! `docs/ROADMAP.md` Phase 2 makes "backup restore succeeds across Android,
-//! iOS, and CLI" an exit criterion. All three run this code; what differs
-//! between them is the file the package is written to. These tests are that
-//! code path end to end, plus the failures
-//! `docs/format/BACKUP_FORMAT_V1.md` §14 names: a truncated package, a
-//! reordered one, a wrong credential, and a device-bound slot that must not
-//! travel.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Cursor;
@@ -101,8 +91,6 @@ fn rejection<T>(outcome: Result<T>) -> ChurStatus {
     error.status()
 }
 
-/// A package with content, restored into an empty root, produces a vault whose
-/// objects export the bytes that went in. This is the Phase 2 exit criterion.
 #[test]
 fn a_package_restores_a_vault_whose_objects_export_the_original_bytes() {
     let (_root, mut session) = new_vault();
@@ -163,7 +151,6 @@ fn a_package_restores_a_vault_whose_objects_export_the_original_bytes() {
     assert_eq!(summary.vault_id, source_vault);
     assert_eq!(summary.stream_count, 2);
     assert_eq!(summary.slot_count, 1);
-    // The manifest, the descriptor, the catalog, two containers, the commit.
     assert_eq!(summary.record_count, 6);
     assert_eq!(summary.package_length, package.get_ref().len() as u64);
     assert!(
@@ -213,8 +200,6 @@ fn a_package_restores_a_vault_whose_objects_export_the_original_bytes() {
 
 #[test]
 fn a_restored_vault_keeps_the_container_ceiling_of_its_padded_objects() {
-    // ADR-0066: the restored descriptor must still admit the v2 containers it
-    // installs, or a v1-only build would open the vault and fail per object.
     let (_root, mut session) = new_vault();
     let (object_id, bytes) = import_one(&mut session, 300_000, "a.jpg", 0x3333);
     assert_eq!(
@@ -295,8 +280,6 @@ fn backup_rejects_an_object_already_marked_corrupt() {
     assert!(package.into_inner().is_empty());
 }
 
-/// An empty vault is the §14 minimal case: the package holds no container and
-/// its inventory commitment is over the slot entries alone.
 #[test]
 fn an_empty_vault_makes_a_package_that_restores_to_an_empty_vault() {
     let (_root, mut session) = new_vault();
@@ -452,9 +435,6 @@ fn a_sync_backup_authenticates_and_restores_its_recovery_identity() {
     assert!(destination.registry_names().expect("registry").is_empty());
 }
 
-/// §7's whole point: the package is authenticated as a unit. A truncated one,
-/// one with a byte changed inside a container, and one with two container
-/// records swapped must each fail, and none of them may install a vault.
 #[test]
 fn a_damaged_package_installs_nothing() {
     let (_root, mut session) = new_vault();
@@ -465,7 +445,6 @@ fn a_damaged_package_installs_nothing() {
     session.lock().expect("lock");
     let whole = package.into_inner();
 
-    // A package that ends early.
     let destination = scratch_root();
     let truncated = whole[..whole.len() - 64].to_vec();
     assert_eq!(
@@ -479,10 +458,6 @@ fn a_damaged_package_installs_nothing() {
     );
     assert!(destination.registry_names().unwrap().is_empty());
 
-    // A byte changed inside a container's ciphertext, which changes the
-    // container's ordered commitment and therefore the inventory. The offset is
-    // found rather than guessed: the package is mostly catalog, and a byte
-    // picked by arithmetic would land there and test a different rule.
     let destination = scratch_root();
     let mut flipped = whole.clone();
     let at = container_byte(&flipped);
@@ -496,8 +471,6 @@ fn a_damaged_package_installs_nothing() {
     assert_eq!(status, ChurStatus::VaultCorrupt);
     assert!(destination.registry_names().unwrap().is_empty());
 
-    // The container's final commit is outside the chunk commitment. It must
-    // still authenticate before the descriptor makes the vault openable.
     let destination = scratch_root();
     let mut final_commit = whole.clone();
     let at = container_final_commit_byte(&final_commit);
@@ -513,9 +486,6 @@ fn a_damaged_package_installs_nothing() {
     );
     assert!(destination.registry_names().unwrap().is_empty());
 
-    // A byte changed inside the catalog export. ADR-0068 seals each catalog
-    // export record, and the record commitment covers it, so the restore
-    // refuses the package before it installs anything.
     let destination = scratch_root();
     let mut catalog = whole.clone();
     let at = catalog_header_byte(&catalog);
@@ -531,7 +501,6 @@ fn a_damaged_package_installs_nothing() {
     );
     assert!(destination.registry_names().unwrap().is_empty());
 
-    // Bytes appended after the final commit. §2.2 puts none there.
     let destination = scratch_root();
     let mut extended = whole.clone();
     extended.push(0);
@@ -547,7 +516,6 @@ fn a_damaged_package_installs_nothing() {
     assert!(destination.registry_names().unwrap().is_empty());
 }
 
-/// The package's records as `(record type, header and payload)` in order.
 fn records(package: &[u8]) -> Vec<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let mut offset = 32usize;
@@ -561,10 +529,6 @@ fn records(package: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-/// Two packages of the same vault share the catalog's salt, so the header
-/// commitment cannot tell their catalogs apart. A package whose catalog export
-/// comes from an older package of the same vault, with every other record its
-/// own, must not restore the older state under the newer package's identity.
 #[test]
 fn a_catalog_export_spliced_from_an_older_package_installs_nothing() {
     let (_root, mut session) = new_vault();
@@ -572,7 +536,6 @@ fn a_catalog_export_spliced_from_an_older_package_installs_nothing() {
     let mut older = Cursor::new(Vec::new());
     backup::create(&mut session, &mut older, NOW, &mut Uninterrupted).expect("older");
 
-    // Only catalog state changes between the two packages.
     chur_catalog::notes::save(
         session.catalog().expect("catalog"),
         None,
@@ -616,7 +579,6 @@ fn a_catalog_export_spliced_from_an_older_package_installs_nothing() {
     );
     assert!(destination.registry_names().unwrap().is_empty());
 
-    // The newer package itself still restores.
     let destination = scratch_root();
     backup::restore(
         &destination,
@@ -627,10 +589,6 @@ fn a_catalog_export_spliced_from_an_older_package_installs_nothing() {
     .expect("restore the newer package");
 }
 
-/// An offset inside the first container record's ciphertext.
-///
-/// A container begins with the `CHUROBJ1` magic, and the flip is placed well
-/// past it so the damage lands in a chunk record rather than in the preamble.
 fn container_byte(package: &[u8]) -> usize {
     let at = package
         .windows(8)
@@ -652,11 +610,6 @@ fn container_final_commit_byte(package: &[u8]) -> usize {
     }
 }
 
-/// An offset inside the first catalog export record.
-///
-/// The byte is inside the record's nonce, which the AEAD and the record
-/// commitment both cover. The record is found by walking the package's own
-/// headers, which is what a reader does.
 fn catalog_header_byte(package: &[u8]) -> usize {
     let mut offset = 32usize;
     loop {
@@ -683,8 +636,6 @@ fn record_payload_byte(package: &[u8], record_type: u8) -> usize {
     }
 }
 
-/// §8 step 2 obtains the factor before anything else is read. A credential that
-/// opens no portable slot fails before a byte reaches the destination.
 #[test]
 fn a_wrong_credential_restores_nothing() {
     let (_root, mut session) = new_vault();
@@ -707,10 +658,6 @@ fn a_wrong_credential_restores_nothing() {
     assert!(!destination.base().join("vaults").exists());
 }
 
-/// §3 excludes every device-bound slot. A vault whose only extra slot is an
-/// Apple Keychain slot still backs up, and the package carries the password and
-/// recovery slots alone — a package carrying a `ThisDeviceOnly` item would
-/// restore a vault with a slot nothing on the new device can open.
 #[test]
 fn a_device_bound_slot_does_not_travel() {
     let (_root, mut session) = new_vault();
@@ -794,9 +741,6 @@ fn recovery_phrase_restores_backups_with_and_without_a_password_slot() {
     assert_eq!(exported(&opened, &object_id), bytes);
 }
 
-/// §11: one package holds one vault identity. A restore into a root that
-/// already holds the two identities `VAULT_DESCRIPTOR_V1.md` §11 admits is
-/// refused rather than making a third.
 #[test]
 fn a_restore_into_a_full_registry_is_refused() {
     let (_root, mut session) = new_vault();
@@ -818,8 +762,6 @@ fn a_restore_into_a_full_registry_is_refused() {
         .lock()
         .expect("lock");
 
-    // A wrong password learns nothing about the registry: it fails as it does
-    // on a device with room, `DECOY_VAULT.md` §10.
     assert_eq!(
         rejection(backup::restore(
             &destination,
@@ -840,9 +782,6 @@ fn a_restore_into_a_full_registry_is_refused() {
     );
 }
 
-/// §2.3: an `age`-wrapped package is named rather than reported as not a Chur
-/// backup. The two are different problems and the user can only act on one of
-/// them.
 #[test]
 fn an_age_wrapped_package_is_named_as_wrapped() {
     let destination = scratch_root();
@@ -869,10 +808,6 @@ fn an_age_wrapped_package_is_named_as_wrapped() {
     );
 }
 
-/// The package copies ciphertext and never decrypts it: a restore of a vault
-/// whose containers this build could not open would still be byte-exact. The
-/// observable form of that is simpler — the container bytes in the package are
-/// the container bytes on disk.
 #[test]
 fn a_container_travels_as_its_own_ciphertext() {
     let (root, mut session) = new_vault();
@@ -899,12 +834,6 @@ fn a_container_travels_as_its_own_ciphertext() {
     );
 }
 
-/// A caller that cancels after a fixed number of cancellation checks.
-///
-/// `chur_vault_lock` drains and joins every operation before it takes the
-/// session, so an operation that cannot stop is a lock that cannot complete.
-/// A vault can hold one object of a terabyte, and a copy that checked its flag
-/// only between files would make the lock wait for that whole copy.
 struct CancelAfterChecks {
     remaining: std::cell::Cell<u64>,
 }
@@ -922,8 +851,6 @@ impl chur_media::progress::Progress for CancelAfterChecks {
 #[test]
 fn a_backup_stops_inside_a_container_rather_than_between_files() {
     let (_root, mut session) = new_vault();
-    // Several buffers' worth, so a copy that only checked between files would
-    // run to the end of this one.
     import_one(&mut session, 262_144 * 4, "big.jpg", 0x7777);
 
     let mut package = Cursor::new(Vec::new());
@@ -967,8 +894,6 @@ fn a_restore_can_cancel_during_the_header_scan_before_authenticating() {
     assert!(destination.registry_names().unwrap().is_empty());
 }
 
-/// The same for the restore half: a package with one large object must stop
-/// inside it, not after it.
 #[test]
 fn a_restore_stops_inside_a_container_rather_than_between_files() {
     let (_root, mut session) = new_vault();
@@ -984,7 +909,6 @@ fn a_restore_stops_inside_a_container_rather_than_between_files() {
     .unwrap()
     .record_count();
     let mut progress = CancelAfterChecks {
-        // Allow the header scan and the check before the container.
         remaining: std::cell::Cell::new(count + 1),
     };
     assert_eq!(
@@ -1022,15 +946,6 @@ fn restore_cannot_publish_while_creation_holds_the_same_registry() {
     assert_eq!(destination.registry_names().unwrap().len(), 2);
 }
 
-/// A package restored beside the vault it came from is refused and leaves
-/// that vault alone.
-///
-/// A second copy of one identity, or a second identity under a password the
-/// first already opens, would make unlock pick between them at random
-/// (`KEY_SLOTS.md` §8). Each clause of `vault::ensure_restorable` has its own
-/// case: the password opens an installed identity, and, through the recovery
-/// phrase which no installed password slot can match, the `vault_id` alone
-/// is installed.
 #[test]
 fn a_restore_beside_its_source_is_refused_and_leaves_the_source_alone() {
     let (root, mut session) = new_vault();
@@ -1043,7 +958,6 @@ fn a_restore_beside_its_source_is_refused_and_leaves_the_source_alone() {
     backup::create(&mut session, &mut package, NOW, &mut Uninterrupted).expect("create");
     session.lock().expect("lock");
 
-    // The same root, which already holds the identity this package carries.
     assert_eq!(
         rejection(backup::restore(
             &root,
@@ -1065,7 +979,6 @@ fn a_restore_beside_its_source_is_refused_and_leaves_the_source_alone() {
     );
     assert_eq!(root.registry_names().unwrap().len(), 1);
 
-    // The source directory is untouched and still opens its own objects.
     assert!(
         root.vault(&source_store).exists(),
         "the restore removed the vault it was taken from"
@@ -1075,15 +988,8 @@ fn a_restore_beside_its_source_is_refused_and_leaves_the_source_alone() {
     assert_eq!(exported(&reopened, &object_id), bytes);
 }
 
-/// §7.1 orders slot entries by ascending `slot_id`, not by the order a
-/// descriptor happens to store them in. Two writers over one vault must emit
-/// one sequence, so a package's commitment may not depend on enrolment order.
 #[test]
 fn the_slot_inventory_order_does_not_depend_on_enrolment_order() {
-    // Enrolling a second slot appends it to the descriptor, so at least one of
-    // these two vaults has a descriptor whose slots are not in ascending
-    // identifier order. Both must still restore, which is what proves the
-    // commitment was taken in the sorted order rather than the stored one.
     for _ in 0..8 {
         let (_root, mut session) = new_vault();
         session.add_recovery_slot().expect("recovery");
@@ -1171,8 +1077,6 @@ fn encrypted_backup_restores_content_only_cyrillic_search_and_its_source_identit
     std::fs::remove_dir_all(destination.base()).unwrap();
 }
 
-// Read the storage tables directly: the normal query's Active join can hide
-// residual content belonging to an already deleted object.
 fn assert_content_absent(session: &mut Session, object: &Id, term: &str) {
     session
         .catalog()
@@ -1346,8 +1250,6 @@ fn clearing_ocr_while_trashed_does_not_resurrect_text_on_restore_or_backup() {
     std::fs::remove_dir_all(destination.base()).unwrap();
 }
 
-/// The catalog snapshot has one fixed name. A copy that a killed backup left
-/// behind does not stop the next backup, and neither copy survives it.
 #[test]
 fn a_backup_replaces_and_removes_a_stale_catalog_snapshot() {
     let (root, mut session) = new_vault();
@@ -1368,8 +1270,6 @@ fn a_backup_replaces_and_removes_a_stale_catalog_snapshot() {
     session.lock().expect("lock");
 }
 
-/// The whole catalog as one `CatalogExportV1` stream. Two catalogs whose
-/// streams are equal hold the same rows in every table.
 fn logical_catalog(db: &chur_catalog::CatalogDb) -> Vec<u8> {
     let mut out = Vec::new();
     chur_catalog::catalog_export::export(
@@ -1384,7 +1284,6 @@ fn logical_catalog(db: &chur_catalog::CatalogDb) -> Vec<u8> {
     out
 }
 
-/// A package rebuilt from its records with a new record count.
 fn reassemble(package: &[u8], records: &[Vec<u8>]) -> Vec<u8> {
     let mut out = package[..32].to_vec();
     out[24..32].copy_from_slice(&(records.len() as u64).to_be_bytes());
@@ -1394,7 +1293,6 @@ fn reassemble(package: &[u8], records: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The records of one type, by position.
 fn positions_of(package: &[u8], record_type: u8) -> Vec<usize> {
     records(package)
         .iter()
@@ -1404,9 +1302,6 @@ fn positions_of(package: &[u8], record_type: u8) -> Vec<usize> {
         .collect()
 }
 
-/// A vault with every kind of catalog state the export must carry: objects,
-/// an album with a member, a tag, a favorite, a trashed object, a note with an
-/// attachment large enough to cross several export records, and content text.
 fn populated_vault() -> (VaultRoot, Session, Vec<(Id, Vec<u8>)>, Id) {
     use chur_catalog::{note_attachments as files, notes};
     let (root, mut session) = new_vault();
@@ -1476,9 +1371,6 @@ fn populated_vault() -> (VaultRoot, Session, Vec<(Id, Vec<u8>)>, Id) {
     (root, session, vec![first, second, trashed], note.id)
 }
 
-/// ADR-0068: a version 2 package carries the catalog as rows, and the restored
-/// catalog holds exactly the rows of the source in every table, with both FTS
-/// indexes rebuilt from them.
 #[test]
 fn a_version_two_package_restores_every_catalog_row() {
     let (_root, mut session, objects, note) = populated_vault();
@@ -1532,7 +1424,6 @@ fn a_version_two_package_restores_every_catalog_row() {
     opened.lock().expect("lock");
 }
 
-/// Portable backup preserves real video originals, derived streams and resume rows.
 #[test]
 fn a_version_two_package_preserves_video_resume_and_derived_streams() {
     let (_root, mut session) = new_vault();
@@ -1661,9 +1552,6 @@ fn a_version_two_package_preserves_video_resume_and_derived_streams() {
     opened.lock().expect("lock restored vault");
 }
 
-/// ADR-0068: the catalog export records are bound to their place. Two records
-/// swapped, the last record removed, a record from another package of the same
-/// vault, or a changed descriptor each fail before anything is installed.
 #[test]
 fn a_moved_cut_or_foreign_catalog_export_record_installs_nothing() {
     let (_root, mut session, _, _) = populated_vault();
@@ -1710,8 +1598,6 @@ fn a_moved_cut_or_foreign_catalog_export_record_installs_nothing() {
             reassemble(&package, &spliced),
             ChurStatus::VaultCorrupt,
         ),
-        // The descriptor's own authenticator fails first, under the root its
-        // slot returned, and the record commitment would refuse it next.
         (
             "altered descriptor",
             reassemble(&package, &altered),
@@ -1739,7 +1625,6 @@ fn a_moved_cut_or_foreign_catalog_export_record_installs_nothing() {
         );
     }
 
-    // The undamaged package restores.
     backup::restore(
         &scratch_root(),
         &mut Cursor::new(package),
@@ -1749,14 +1634,8 @@ fn a_moved_cut_or_foreign_catalog_export_record_installs_nothing() {
     .expect("restore the undamaged package");
 }
 
-/// The object identifier inside `tests/fixtures/backup-v1-raw-catalog.churbak`.
 const LEGACY_OBJECT: &str = "06476c2ab576645cad147b2b45a839d7";
 
-/// A version 1 package, written by a build before ADR-0068 with a copy of the
-/// SQLCipher file as its catalog and a v1 object container, still restores.
-/// The restored vault then travels through a version 2 package with a new v2
-/// container beside the old one, so both container versions and both package
-/// versions meet in one chain.
 #[test]
 fn a_version_one_package_still_restores_and_moves_on_to_version_two() {
     let fixture = std::fs::read(concat!(
@@ -1765,7 +1644,6 @@ fn a_version_one_package_still_restores_and_moves_on_to_version_two() {
     ))
     .expect("the version 1 fixture");
     assert_eq!(&fixture[8..10], &[0x00, 0x01], "the fixture is version 1");
-    // The object the fixture build imported, as its generator printed it.
     let legacy = Id::new(
         (0..16)
             .map(|i| u8::from_str_radix(&LEGACY_OBJECT[2 * i..2 * i + 2], 16).unwrap())
@@ -1824,8 +1702,6 @@ fn a_version_one_package_still_restores_and_moves_on_to_version_two() {
     );
 }
 
-/// A package source whose byte at `target` changes after its first read, as a
-/// file can when another process writes it during a restore.
 struct ChangesAfterFirstRead {
     data: Vec<u8>,
     position: u64,
@@ -1858,9 +1734,6 @@ impl std::io::Seek for ChangesAfterFirstRead {
     }
 }
 
-/// The step-4 check reads a container from the package, and the install reads
-/// it again. A container that changes between the two reads must not install,
-/// so the extracted copy is verified on its own, chunk by chunk.
 #[test]
 fn a_container_changed_after_its_check_installs_nothing() {
     let (_root, mut session) = new_vault();
@@ -1891,8 +1764,6 @@ fn a_container_changed_after_its_check_installs_nothing() {
     assert!(destination.registry_names().unwrap().is_empty());
 }
 
-/// A package of a different vault whose password already opens an installed
-/// identity is refused, so unlock never has two identities for one password.
 #[test]
 fn a_restore_under_a_password_an_installed_identity_opens_is_refused() {
     let (_other, mut session) = new_vault();

@@ -1,16 +1,3 @@
-//! The bounded query surface of `docs/format/CATALOG_SCHEMA_V1.md` §16.
-//!
-//! One projection serves every screen, §16.1. One query shape serves every
-//! scope, §16.2. Paging is keyset and never offset, so a page costs the same
-//! whatever its position, and the cursor binds the scope and the sort it was
-//! issued under so a caller cannot carry it into another scope and receive a
-//! correctly ordered page drawn from the wrong set.
-//!
-//! Nothing here returns free-form user text. A filename, a caption, an album
-//! name, and a tag name are fetched for one object by
-//! [`crate::store::active_metadata`], so a page of 200 rows never carries 200
-//! filenames across the boundary.
-
 use chur_core::{
     ChurStatus, Error, Id, Result, bail, ensure,
     limits::{ID_LEN, catalog as limits},
@@ -21,27 +8,18 @@ use rusqlite::types::Value;
 use crate::db::{CatalogDb, as_sqlite_integer, from_sqlite_integer, map_sqlite};
 use crate::schema::{check_query_limit, generation};
 
-/// The scope a page is drawn from, §16.2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
-    /// Every listable object.
     Timeline,
-    /// The members of one album.
     Album(Id),
-    /// Every object flagged as a favourite.
     Favorites,
-    /// Every object carrying one tag.
     Tag(Id),
-    /// The FTS5 query of §16.4.
     Search,
-    /// The objects §16.2 keeps out of the ordinary library.
     Quarantine,
-    /// Recoverable objects awaiting purge.
     Trash,
 }
 
 impl Scope {
-    /// The `scope_kind` byte of the cursor.
     const fn kind(&self) -> u8 {
         match self {
             Scope::Timeline => 1,
@@ -54,7 +32,6 @@ impl Scope {
         }
     }
 
-    /// The scope identity included in the cursor context: album/tag, zero otherwise.
     const fn scope_id(&self) -> [u8; ID_LEN] {
         match self {
             Scope::Album(id) | Scope::Tag(id) => *id.as_bytes(),
@@ -63,22 +40,16 @@ impl Scope {
     }
 }
 
-/// The order a page is drawn in, §16.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sort {
-    /// Capture time descending, the default.
     #[default]
     CaptureDesc,
-    /// Capture time ascending.
     CaptureAsc,
-    /// Import time descending.
     ImportDesc,
-    /// The order explicitly arranged inside an album.
     AlbumManual,
 }
 
 impl Sort {
-    /// The `sort` byte of the cursor.
     const fn code(self) -> u8 {
         match self {
             Sort::CaptureDesc => 1,
@@ -98,18 +69,15 @@ impl Sort {
         }
     }
 
-    /// Whether the order is ascending, which decides the keyset comparison.
     const fn ascending(self) -> bool {
         matches!(self, Sort::CaptureAsc | Sort::AlbumManual)
     }
 
-    /// Whether the sort reads the import time rather than the capture time.
     const fn by_import(self) -> bool {
         matches!(self, Sort::ImportDesc)
     }
 }
 
-/// An opaque page cursor, §16.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
     sort_value: u64,
@@ -120,7 +88,6 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    /// Encodes the cursor into its 42 canonical bytes.
     #[must_use]
     pub fn encode(&self) -> [u8; limits::CURSOR_LEN] {
         let mut bytes = [0u8; limits::CURSOR_LEN];
@@ -132,7 +99,6 @@ impl Cursor {
         bytes
     }
 
-    /// Decodes a cursor, rejecting any length but the exact one.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == limits::CURSOR_LEN,
@@ -160,7 +126,6 @@ impl Cursor {
         })
     }
 
-    /// Rejects a cursor issued for another scope, sort or filter, §16.2.
     fn check(&self, query: &ObjectQuery) -> Result<()> {
         ensure!(
             self.sort == query.sort
@@ -173,25 +138,17 @@ impl Cursor {
     }
 }
 
-/// One page request, §16.2.
 #[derive(Debug, Clone)]
 pub struct ObjectQuery {
-    /// The scope the page is drawn from.
     pub scope: Scope,
-    /// Optional literal FTS text intersected with this scope before paging.
     pub terms: Option<String>,
-    /// A bitmask over the media classes, zero for every kind.
     pub kinds: u16,
-    /// The order.
     pub sort: Sort,
-    /// The cursor, absent for the first page.
     pub cursor: Option<Cursor>,
-    /// The page size, zero for the default of 200.
     pub limit: u32,
 }
 
 impl ObjectQuery {
-    /// The first page of the timeline under the default sort and size.
     #[must_use]
     pub fn timeline() -> Self {
         Self {
@@ -211,7 +168,6 @@ impl ObjectQuery {
             .filter(|text| !text.is_empty())
     }
 
-    /// An ephemeral cursor binds the complete filter, without carrying its text.
     fn context_key(&self) -> [u8; ID_LEN] {
         let mut digest = chur_crypto::sha256::ResourceSha256::default();
         digest.update(b"chur-page-query-v1\0");
@@ -226,11 +182,6 @@ impl ObjectQuery {
         key
     }
 
-    /// The media classes this query admits, or `None` for every class.
-    ///
-    /// A set bit above the allocated range selects nothing rather than failing,
-    /// which is what lets a newer caller ask a v1 build for a class it does not
-    /// have without the request being an error.
     fn classes(&self) -> Option<Vec<u8>> {
         if self.kinds == 0 {
             return None;
@@ -246,44 +197,25 @@ impl ObjectQuery {
     }
 }
 
-/// The fixed-width object shape of §16.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ObjectProjection {
-    /// The object identifier.
     pub object_id: Id,
-    /// The original stream.
     pub primary_stream_id: Id,
-    /// The canonical media kind.
     pub media_kind: u16,
-    /// Capture time in milliseconds.
     pub capture_time_ms: u64,
-    /// Import time in milliseconds.
     pub import_time_ms: u64,
-    /// Whether the capture time was substituted, §8.1.
     pub capture_time_substituted: bool,
-    /// The authenticated plaintext size.
     pub plaintext_size: u64,
-    /// Pixel width, zero when the kind has none.
     pub width: u32,
-    /// Pixel height, zero when the kind has none.
     pub height: u32,
-    /// Duration in milliseconds, zero for a still.
     pub duration_ms: u64,
-    /// Whether the object is a favourite.
     pub favorite: bool,
-    /// The lifecycle state, §5.1.
     pub state: u8,
-    /// The verification verdict, §5.1.
     pub integrity_summary: u8,
-    /// Whether a current small thumbnail exists.
     pub thumbnail_ready: bool,
 }
 
 impl ObjectProjection {
-    /// Encodes the projection into its 79 canonical bytes.
-    ///
-    /// The order and the widths are §16.1's, big-endian like every other Chur
-    /// integer, `docs/format/CANONICAL_ENCODING_V1.md` §3.
     #[must_use]
     pub fn encode(&self) -> [u8; limits::PROJECTION_LEN] {
         let mut bytes = [0u8; limits::PROJECTION_LEN];
@@ -310,8 +242,6 @@ impl ObjectProjection {
         bytes
     }
 
-    /// Decodes a projection, which the CLI and the tests use to check a page
-    /// the FFI wrote into a buffer.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() == limits::PROJECTION_LEN,
@@ -362,20 +292,14 @@ impl ObjectProjection {
     }
 }
 
-/// One page of results, §16.2.
 #[derive(Debug, Clone)]
 pub struct Page {
-    /// The projections, in sort order.
     pub objects: Vec<ObjectProjection>,
-    /// The number of rows the scope holds.
     pub total_count: u64,
-    /// The catalog generation the page was read at.
     pub catalog_generation: u64,
-    /// The cursor for the next page, absent when the scope is exhausted.
     pub next_cursor: Option<Cursor>,
 }
 
-/// Runs one page query.
 pub fn page(db: &CatalogDb, query: &ObjectQuery) -> Result<Page> {
     let limit = check_query_limit(query.limit)?;
     ensure!(
@@ -453,7 +377,6 @@ pub fn page(db: &CatalogDb, query: &ObjectQuery) -> Result<Page> {
     })
 }
 
-/// The SQL and parameters one query resolves to.
 struct Plan {
     rows_sql: String,
     row_params: Vec<Value>,
@@ -461,7 +384,6 @@ struct Plan {
     count_params: Vec<Value>,
 }
 
-/// The projection columns, always read from the object row.
 const COLUMNS: &str = "o.object_id, o.primary_stream_id, o.media_kind, o.capture_time_ms, \
      o.import_time_ms, o.capture_time_substituted, o.plaintext_size, o.width, o.height, \
      o.duration_ms, o.favorite, o.state, o.integrity_summary, o.thumbnail_ready";
@@ -472,15 +394,6 @@ impl Plan {
         let trashed = i64::from(ObjectState::Trashed.value());
         let quarantined = i64::from(IntegritySummary::Quarantined.value());
 
-        // §16.2: a DELETING or TOMBSTONED row is never returned, and a
-        // QUARANTINED row appears only in the quarantine scope.
-        //
-        // §16.3: under the capture sort the scope table drives the join, so
-        // the duplicated-sort-key index serves the page as one range scan.
-        // CROSS JOIN fixes that join order; a plain JOIN lets the planner
-        // drive from the objects table and sort the scope instead. Under the
-        // import sort the objects table must drive, so the order stays the
-        // planner's choice.
         let scope_join = if query.sort.by_import() {
             "JOIN"
         } else {
@@ -539,8 +452,6 @@ impl Plan {
 
         if let Some(classes) = query.classes() {
             if classes.is_empty() {
-                // Every set bit is above the allocated range, so the scope is
-                // empty. `0` is a condition SQLite evaluates without a scan.
                 filter.push_str(" AND 0");
             } else {
                 filter.push_str(" AND o.media_kind IN (");
@@ -558,14 +469,6 @@ impl Plan {
         let count_sql = format!("SELECT count(*) FROM {from}{filter}");
         let count_params = params.clone();
 
-        // §16.3: the album-membership, favourite, and tag rows duplicate
-        // capture_time_ms so a scope page orders by its own table's columns,
-        // and the duplicated-sort-key index serves the page as one range
-        // scan. Ordering by the objects-table columns would sort the join
-        // instead, so none of the three indexes could serve the query. The
-        // tiebreak names the driving table's object_id, the index's last
-        // column, which the join equates with the object row's. The import
-        // sort has no duplicated scope column and keeps the objects ones.
         let (sort_column, tiebreak_column) = if query.sort == Sort::AlbumManual {
             ("m.sort_position", "m.object_id")
         } else if query.sort.by_import() {
@@ -590,9 +493,6 @@ impl Plan {
 
         let mut keyset = String::new();
         if let Some(cursor) = &query.cursor {
-            // §16.2: paging is keyset, so the next page selects the rows
-            // ordered strictly after the pair the cursor carries. The row-value
-            // comparison is what keeps it one range scan instead of an OR.
             keyset = format!(" AND ({sort_column}, {tiebreak_column}) {comparison} (?, ?)");
             params.push(Value::Integer(as_sqlite_integer(
                 cursor.sort_value,
@@ -616,14 +516,6 @@ impl Plan {
     }
 }
 
-/// Turns user text into one FTS5 phrase-and-prefix query.
-///
-/// The terms reach FTS5, whose query language has operators. Passing the text
-/// through would let a caption or a paste change the query into a `NEAR` or a
-/// column filter, and an unbalanced quotation mark would make an ordinary
-/// search return `INVALID_INPUT`. Each whitespace-separated run is therefore
-/// quoted as a phrase and given the prefix operator, which is what §16.4's
-/// two-and-three-character prefix index exists to serve.
 fn escape_fts(terms: &str) -> String {
     let mut query = String::new();
     for word in terms.split_whitespace() {
@@ -750,8 +642,6 @@ mod tests {
         Vault { db, collection }
     }
 
-    /// Imports one object with a fixed capture time, so a test can state the
-    /// order it expects rather than discover it.
     fn import(vault: &mut Vault, capture_ms: u64, kind: MediaClass, filename: &str) -> Id {
         let object_id = random::id().expect("id");
         let stream_id = random::id().expect("id");
@@ -823,7 +713,6 @@ mod tests {
         page.objects.iter().map(|row| row.object_id).collect()
     }
 
-    /// Walks a scope through every page and returns the whole order.
     fn walk(db: &CatalogDb, mut query: ObjectQuery) -> Vec<Id> {
         let mut all = Vec::new();
         loop {
@@ -1027,8 +916,6 @@ mod tests {
         };
         assert_eq!(by(Sort::CaptureDesc, &vault.db), vec![second, first]);
         assert_eq!(by(Sort::CaptureAsc, &vault.db), vec![first, second]);
-        // import_time_ms was written as 2_000_000 - capture, so import_desc is
-        // the reverse of capture_desc and the test cannot pass by accident.
         assert_eq!(by(Sort::ImportDesc, &vault.db), vec![first, second]);
     }
 
@@ -1085,7 +972,6 @@ mod tests {
         assert_eq!(with(0b0010, &vault.db), vec![clip]);
         assert_eq!(with(0b0101, &vault.db), vec![sound, photo]);
         assert_eq!(with(0b1111, &vault.db), vec![sound, clip, photo]);
-        // A bit above the allocated range selects nothing and is not an error.
         assert!(with(0b1_0000_0000, &vault.db).is_empty());
     }
 
@@ -1387,8 +1273,6 @@ mod tests {
     fn a_search_query_carrying_fts_syntax_is_matched_literally() {
         let mut vault = vault();
         import(&mut vault, 1_000, MediaClass::Image, "holiday.jpg");
-        // Each of these is either an FTS5 operator or unbalanced syntax. None
-        // may fail the query, and none may match a row it does not describe.
         for hostile in [
             "holiday OR anything",
             "holiday NEAR beach",
@@ -1461,11 +1345,6 @@ mod tests {
     fn a_capture_page_in_the_joined_scopes_orders_by_the_duplicated_column() {
         let vault = vault();
         let scope_id = Id::new([7; 16]).expect("id");
-        // §16.3: the album-membership, favourite, and tag rows duplicate
-        // capture_time_ms so a scope page is one range scan over the
-        // duplicated-sort-key index. Ordering by the objects-table column
-        // would sort the join instead, and none of the three indexes could
-        // serve the page.
         for (query, column, table) in [
             (
                 ObjectQuery {
@@ -1516,8 +1395,6 @@ mod tests {
                 "{table} sorts instead of scanning its index: {explained:?}"
             );
         }
-        // §16.3 duplicates only capture_time_ms into the scope rows, so the
-        // import sort keeps the objects column.
         let plan = Plan::build(
             &ObjectQuery {
                 sort: Sort::ImportDesc,
@@ -1612,9 +1489,6 @@ mod tests {
         store::set_object_tag(&mut vault.db, &tag_id, &object_id, true).expect("apply");
         store::set_favorite(&mut vault.db, &object_id, true, 1).expect("favourite");
 
-        // §16.2: "Every page therefore costs the same whatever its position",
-        // which only holds while the plan is a range scan. A TEMP B-TREE in the
-        // plan is the query planner saying it sorted the whole scope first.
         for scope in [
             Scope::Timeline,
             Scope::Quarantine,

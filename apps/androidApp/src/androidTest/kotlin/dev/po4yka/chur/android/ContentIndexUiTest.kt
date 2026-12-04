@@ -45,7 +45,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
 
-/** Production Search UI at 320 dp and double font. Counts and search terms are public fixtures. */
 @RunWith(AndroidJUnit4::class)
 class ContentIndexUiTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -145,7 +144,6 @@ class ContentIndexUiTest {
         val operation = ActiveOperation(id = 42, name = "import", processed = 40, total = 100,
             stage = 2, item = 3, items = 12)
         f.main { f.state.value = f.state.value.copy(operation = operation) }
-        // The production label intentionally exposes coarse spoken progress, not every byte update.
         assertTrue("spoken progress and Cancel must be available", f.await { f.has(operation.spoken) && f.has("Cancel") })
         f.capture("operation-progress-reserved-public-320-font2.png")
         f.assertTextFits("Search names, captions, tags, and indexed text.")

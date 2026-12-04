@@ -1,5 +1,3 @@
-//! Key-free media publication and receive plans for enrolled devices of one vault.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
@@ -25,17 +23,12 @@ use crate::{
     store, sync_keys, sync_log, sync_membership, sync_receive,
 };
 
-/// Signed own-vault operations for one verified source container.
 pub struct Publication {
-    /// Committed source identity.
     pub candidate: Candidate,
-    /// Durable creation operation.
     pub create_operation: Operation,
-    /// Durable key-free commit operation.
     pub commit_operation: Operation,
 }
 
-/// Local collections that belong to this vault rather than an external source.
 pub fn collection_ids(db: &CatalogDb) -> Result<Vec<Id>> {
     let mut statement = db
         .connection()
@@ -57,12 +50,10 @@ pub fn collection_ids(db: &CatalogDb) -> Result<Vec<Id>> {
     .collect()
 }
 
-/// Whether an existing collection is locally owned.
 pub fn is_local_collection(db: &CatalogDb, collection_id: &Id) -> Result<bool> {
     Ok(store::collection(db, collection_id)?.policy_type != COLLECTION_POLICY_SHARED)
 }
 
-/// Verified source history retained only for this unlocked catalog connection.
 pub(crate) struct SourceCache {
     generation: u64,
     albums_bootstrapped: bool,
@@ -88,8 +79,6 @@ fn take_source_cache(
     if let Some(cache) = db.own_source_cache.take()
         && cache.vault_id == vault_id
     {
-        // Validate the complete derived key even when unrelated media changes
-        // require replay. Preserve the legacy bootstrap result across them.
         let domain = KeyDomain::root(root, &vault_id)?;
         cache.keys.domain(domain.selector())?;
         cache.keys.check_insert(&domain)?;
@@ -156,8 +145,6 @@ fn take_source_cache(
     Ok(cache)
 }
 
-// This cache is discarded on every failed call. Apply in place rather than
-// clone the whole gallery for each new object, then persist the accepted log.
 fn author_cached_content(
     db: &mut CatalogDb,
     cache: &mut SourceCache,
@@ -211,7 +198,6 @@ fn author_cached_content(
     Ok(operation)
 }
 
-/// Authors immutable media facts in the ordinary device operation chain.
 pub fn publish(
     db: &mut CatalogDb,
     root: &Key,
@@ -224,7 +210,6 @@ pub fn publish(
         InvalidInput,
         "own publication requires one local source object"
     );
-    // These checks run on every call, including a cache hit after revocation.
     let mut membership = sync_membership::load(db)?
         .ok_or_else(|| Error::new(ChurStatus::RecoveryRequired, "own membership is absent"))?;
     ensure!(
@@ -376,7 +361,6 @@ pub fn publish(
         db.own_source_cache = Some(cache);
     }
     let publications = result?;
-    // One source upload makes only this object's memberships newly ready.
     album_transaction(
         db,
         root,
@@ -387,36 +371,28 @@ pub fn publish(
     Ok(publications)
 }
 
-/// Whether local album rows require an own-sync metadata domain.
 pub fn has_albums(db: &CatalogDb) -> Result<bool> {
     db.connection()
         .query_row("SELECT EXISTS (SELECT 1 FROM albums)", [], |row| row.get(0))
         .map_err(|error| map_sqlite(error, "local album presence could not be read"))
 }
 
-/// A legacy or archive writer changed rows outside the signed album API.
 pub(crate) fn mark_albums_dirty(db: &mut CatalogDb) {
     if let Some(cache) = db.own_source_cache.as_mut() {
         cache.albums_bootstrapped = false;
     }
 }
 
-/// An incoming object cause can make a durable local album add ready.
 pub(crate) fn mark_album_object_ready(db: &mut CatalogDb, object: &Id) {
     if let Some(cache) = db.own_source_cache.as_mut() {
         cache.ready_album_objects.insert(*object);
     }
 }
 
-/// One user album edit. Tree and manual order remain local catalog data.
 pub enum AlbumMutation<'a> {
-    /// Create one logical album.
     Create(&'a crate::model::Album),
-    /// Change an existing album name.
     Rename(&'a Id, &'a str),
-    /// Add or remove one direct membership.
     Membership(&'a Id, &'a Id, bool, u64),
-    /// Place a selection, with optional source removal.
     Place(
         store::AlbumDestination<'a>,
         Option<&'a Id>,
@@ -424,7 +400,6 @@ pub enum AlbumMutation<'a> {
         bool,
         u64,
     ),
-    /// Remove a complete selection atomically.
     Remove(&'a Id, &'a [Id]),
 }
 
@@ -485,8 +460,6 @@ impl AlbumAuthor<'_> {
     }
 }
 
-/// Existing catalog rows are also durable intent for memberships whose media
-/// has not been published yet. No membership operation precedes CreateObject.
 fn reconcile_album_rows(
     tx: &rusqlite::Transaction<'_>,
     author: &mut AlbumAuthor<'_>,
@@ -600,7 +573,6 @@ fn reconcile_album_rows(
                         object_id: object,
                     },
                 )?;
-                // Catalog edit, local add token, and intent retirement commit together.
                 store::clear_pending_album_add(tx, &album, &object)?;
             }
         }
@@ -608,8 +580,6 @@ fn reconcile_album_rows(
     Ok(())
 }
 
-/// Commits a user edit and every ready signed album effect in one transaction.
-/// The default collection must already exist, including for an empty vault.
 pub fn mutate_album(
     db: &mut CatalogDb,
     root: &Key,
@@ -619,7 +589,6 @@ pub fn mutate_album(
     album_transaction(db, root, vault_id, Some(mutation), None)
 }
 
-/// Publishes legacy album rows and memberships that became ready after upload.
 pub fn reconcile_albums(db: &mut CatalogDb, root: &Key, vault_id: Id) -> Result<()> {
     if !has_albums(db)? {
         return Ok(());
@@ -734,8 +703,6 @@ fn album_transaction(
         let mut member_filter = mutation.as_ref().map(|_| Vec::new());
         match mutation {
             Some(AlbumMutation::Create(album)) => {
-                // Accepted creation history reserves the identity even after a local
-                // subtree deletion. A retried desktop transfer must not revive it.
                 if author.state.album_name(&album.album_id).is_some() {
                     let present: bool = tx
                         .query_row(
@@ -837,8 +804,6 @@ fn album_transaction(
     result
 }
 
-/// Projects only authenticated live memberships after a media download.
-/// Missing media retain their intent in accepted operation history.
 pub fn project_received_album_memberships(
     db: &mut CatalogDb,
     root: &Key,
@@ -905,7 +870,6 @@ pub(crate) fn project_album_member(
             ResourceLimitExceeded,
             "received album exceeds its membership bound"
         );
-        // Accepted membership precedes visibility until ordinary media verification.
         tx.execute("INSERT INTO album_memberships
             (album_id, object_id, capture_time_ms, added_ms, revision, sort_position)
             SELECT ?1, object_id, capture_time_ms, 0, 1,
@@ -941,7 +905,6 @@ pub(crate) fn project_live_album_memberships(
     Ok(())
 }
 
-/// Authors an own-vault tombstone when this object has a durable content cause.
 pub fn publish_deletion(
     db: &mut CatalogDb,
     root: &Key,
@@ -998,7 +961,6 @@ pub fn publish_deletion(
     Ok(())
 }
 
-/// Resolves missing local containers from accepted own-vault operations.
 pub fn pending_for_collection(
     db: &mut CatalogDb,
     root: &Key,
@@ -1021,7 +983,6 @@ fn pending_for_collection_in(
     );
     let keys = sync_keys::key_directory(db, root, vault_id)?;
     let state = sync_receive::load_materialized_state(db, &keys)?;
-    // Repair a crash after media activation but before its album projection.
     db.transaction(|tx| project_live_album_memberships(tx, &state))?;
     let collection = store::collection(db, &collection_id)?;
     let key =
@@ -1119,7 +1080,6 @@ fn pending_for_collection_in(
     })
 }
 
-/// Resolves one missing own-vault object without trusting transport metadata.
 pub fn pending_object_for_collection(
     db: &mut CatalogDb,
     root: &Key,
@@ -1421,8 +1381,6 @@ mod tests {
         let request =
             crate::object_grants::request(&mut peer, &root, vault, collection, object).unwrap();
         assert_eq!(request.recipient_device_id(), &peer_id);
-        // Recovery can retain this unaccepted private request. An approved
-        // fresh ordinary identity must issue its own addressed request.
         let fresh_id = id(23);
         let fresh = DeviceIdentity::from_seeds([24; 32], [25; 32]);
         let mut source_membership = membership.clone();
@@ -2108,7 +2066,6 @@ mod album_sync_tests {
         .unwrap();
         pair.send(false);
         pair.activate(true, 50);
-        // Crash before the ordinary download-completion hook. Planning repairs it.
         pair.restart();
         pending_for_collection(&mut pair.peer, &pair.root, pair.vault, pair.collection).unwrap();
         let albums = store::albums(&pair.peer).unwrap();
@@ -2307,7 +2264,6 @@ mod album_sync_tests {
                 .ready_album_objects
                 .is_empty()
         );
-        // Drain ready intent from the existing bootstrap cache, then verify restart persistence.
         reconcile_albums(&mut pair.peer, &pair.root, pair.vault).unwrap();
         let pending: i64 = pair
             .peer

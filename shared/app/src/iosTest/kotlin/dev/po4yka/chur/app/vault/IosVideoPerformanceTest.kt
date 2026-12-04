@@ -10,7 +10,6 @@ import platform.Foundation.*
 import platform.darwin.*
 import kotlin.test.*
 
-/** Measurements are observations for this runner, not invented release limits. */
 class IosVideoPerformanceTest {
     @Test fun records_4k60_native_startup_seek_drops_and_memory() = measure(ios4k60Video)
     @Test fun records_portrait_native_startup_seek_drops_and_memory() = measure(iosPortraitVideo)

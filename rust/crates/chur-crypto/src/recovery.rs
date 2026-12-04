@@ -1,14 +1,3 @@
-//! The human encoding of a recovery secret.
-//!
-//! [ADR-0029] freezes the representation: 24 BIP-39 English words carrying 256
-//! bits of entropy plus BIP-39's 8-bit SHA-256 checksum, eleven bits per word
-//! against the 2048-word English list. The words are a presentation encoding.
-//! The canonical secret underneath is 32 bytes and is what
-//! `docs/format/KEY_SLOT_BODIES_V1.md` §4 wraps a root under; no part of the
-//! phrase reaches a slot.
-//!
-//! [ADR-0029]: https://github.com/po4yka/Chur/blob/main/docs/adr/0029-freeze-the-recovery-secret-encoding.md
-
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
@@ -19,25 +8,18 @@ use chur_core::{Error, Result, ensure};
 
 use crate::secret::Key;
 
-/// The ASCII marker printed above the numbered words.
 pub const PRINT_MARKER: &str = "chur-recovery-v1";
 
-/// The QR payload prefix, followed by the 24 space-separated words.
 pub const QR_PREFIX: &str = "chur-recovery-v1:";
 
-/// Words in a v1 recovery phrase.
 pub const WORD_COUNT: usize = 24;
 
-/// Bits each word carries.
 const BITS_PER_WORD: usize = 11;
 
-/// Checksum bits appended to the 256 entropy bits.
 const CHECKSUM_BITS: usize = 8;
 
-/// The vendored BIP-39 English wordlist.
 const WORDLIST_SOURCE: &str = include_str!("../data/bip39-english.txt");
 
-/// The 2048 words, in BIP-39 order.
 fn wordlist() -> &'static [&'static str] {
     use std::sync::OnceLock;
     static LIST: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -49,11 +31,6 @@ fn wordlist() -> &'static [&'static str] {
     })
 }
 
-/// Encodes a 32-byte recovery secret as 24 BIP-39 English words.
-///
-/// The words themselves are static list entries; what carries the secret is
-/// their order. Use [`to_phrase`] where the rendered text must be cleared after
-/// display, which is what a recovery flow does.
 #[must_use]
 pub fn encode(secret: &Key) -> Vec<&'static str> {
     let entropy = secret.expose();
@@ -76,23 +53,16 @@ pub fn encode(secret: &Key) -> Vec<&'static str> {
     words
 }
 
-/// The 24 words joined by single spaces, zeroized when dropped.
 #[must_use]
 pub fn to_phrase(secret: &Key) -> Zeroizing<String> {
     Zeroizing::new(encode(secret).join(" "))
 }
 
-/// The printable phrase: the marker, then the 24 words separated by spaces.
 #[must_use]
 pub fn to_qr_payload(secret: &Key) -> Zeroizing<String> {
     Zeroizing::new(format!("{QR_PREFIX}{}", to_phrase(secret).as_str()))
 }
 
-/// Normalizes re-entered text before matching.
-///
-/// NFKD, lowercase, whitespace runs collapsed to one space, then trimmed. The
-/// order is the one ADR-0029 fixes: normalizing after lowercasing would leave a
-/// compatibility character uppercased.
 #[must_use]
 pub fn normalize(input: &str) -> String {
     let decomposed: String = input.nfkd().collect();
@@ -103,19 +73,6 @@ pub fn normalize(input: &str) -> String {
         .join(" ")
 }
 
-/// Decodes a re-entered phrase back to the 32-byte secret.
-///
-/// Each word is matched by its first four characters, which are unique across
-/// the English list, so a phrase written with the four-letter abbreviations
-/// decodes to the same secret as the full words.
-///
-/// # Errors
-///
-/// Returns [`ChurStatus::InvalidInput`] for a phrase that is not 24 words, an
-/// unmatched word, or a failed checksum. No slot unwrap is attempted for any of
-/// them: only a checksum-valid phrase that then fails to unwrap returns
-/// `AUTHENTICATION_FAILED`, and that failure belongs to the slot rather than to
-/// this module.
 pub fn decode(phrase: &str) -> Result<Key> {
     let normalized = normalize(phrase);
     let normalized = normalized
@@ -167,17 +124,6 @@ pub fn decode(phrase: &str) -> Result<Key> {
     Ok(secret)
 }
 
-/// The list index of a word, matched by its first four characters.
-///
-/// ADR-0029 fixes the rule as "match each word by its first four characters,
-/// which are unique in the English list". A word shorter than four characters
-/// is its own prefix, and the entries shorter than four characters are matched
-/// whole by the same comparison, so one rule covers every length.
-///
-/// `RECOVERY.md` §2.2 rejects a normalized word that contains any non-ASCII
-/// character, because the list is ASCII and such a word can never match. The
-/// rejection is also what keeps the prefix slice below defined: byte-slicing a
-/// multi-byte character would panic rather than return `None`.
 fn index_of(word: &str) -> Option<usize> {
     if !word.is_ascii() {
         return None;
@@ -196,9 +142,6 @@ mod tests {
 
     use super::*;
 
-    /// `Key` implements no `Debug` by design (SEC-010), so `unwrap_err` is not
-    /// available on a `Result<Key>`. This is the rejection assertion that works
-    /// without one.
     fn rejection(outcome: Result<Key>) -> ChurStatus {
         match outcome {
             Err(error) => error.status(),
@@ -231,7 +174,6 @@ mod tests {
 
     #[test]
     fn the_all_zero_secret_encodes_to_the_bip39_reference_phrase() {
-        // BIP-39's own 256-bit all-zero test vector.
         let words = encode(&Key::new([0u8; KEY_LEN]));
         assert_eq!(words.len(), 24);
         assert!(words[..23].iter().all(|word| *word == "abandon"));
@@ -267,8 +209,6 @@ mod tests {
     fn a_denormalized_re_entry_normalizes_to_the_same_words() {
         let secret = Key::new([0x5a; KEY_LEN]);
         let canonical = encode(&secret).join(" ");
-        // Uppercase, a fullwidth letter, a non-breaking space, doubled spaces,
-        // and surrounding whitespace all normalize away.
         let messy = format!("  {}  ", canonical.to_uppercase().replace(' ', "\u{00a0} "));
         assert_eq!(normalize(&messy), canonical);
         assert_eq!(decode(&messy).unwrap().expose(), secret.expose());
@@ -301,8 +241,6 @@ mod tests {
 
     #[test]
     fn a_three_letter_word_matches_itself() {
-        // "act" and "action" share three characters; the four-character rule
-        // separates them, and a three-letter entry is matched whole.
         assert_eq!(wordlist()[index_of("act").unwrap()], "act");
         assert_eq!(wordlist()[index_of("acti").unwrap()], "action");
         assert_eq!(wordlist()[index_of("action").unwrap()], "action");
@@ -342,9 +280,6 @@ mod tests {
 
     #[test]
     fn a_word_with_any_non_ascii_character_is_rejected_and_does_not_panic() {
-        // `RECOVERY.md` §2.2: the wordlist is ASCII, so a normalized word that
-        // contains any non-ASCII character is rejected. Slicing its first four
-        // bytes used to split the multi-byte character and panic instead.
         let secret = Key::new([0x11; KEY_LEN]);
         for replacement in ["церковь", "aband\u{043e}n", "word\u{0301}"] {
             let mut words = encode(&secret);
@@ -361,8 +296,6 @@ mod tests {
     fn a_failed_checksum_is_refused() {
         let secret = Key::new([0x11; KEY_LEN]);
         let mut words = encode(&secret);
-        // Replace the last word, which carries the checksum bits, with another
-        // list entry, and assert the phrase is rejected rather than decoded.
         let replacement = wordlist()
             .iter()
             .find(|entry| **entry != words[23])

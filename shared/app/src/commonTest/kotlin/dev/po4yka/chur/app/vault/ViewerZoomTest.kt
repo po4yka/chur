@@ -7,11 +7,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The photo zoom of the viewer, `DESIGN.md` §13.1: a 4:3 photo on a 1:2
- * screen is fitted to 1000 by 750 px, so it fills the width and not the
- * height.
- */
 class ViewerZoomTest {
     private val still = Size(4_000f, 3_000f)
     private val viewer = Size(1_000f, 2_000f)
@@ -27,15 +22,12 @@ class ViewerZoomTest {
     @Test
     fun a_double_tap_zooms_to_2_5x_at_the_tap_and_the_next_returns_to_1x() {
         val zoomed = ViewerZoom().doubleTapped(Offset(250f, 1_000f), still, viewer)
-        // The tapped point, 250 px left of the centre, stays under the finger.
         assertEquals(ViewerZoom(2.5f, Offset(375f, 0f)), zoomed)
         assertEquals(ViewerZoom(), zoomed.doubleTapped(Offset(250f, 1_000f), still, viewer))
     }
 
     @Test
     fun a_pan_stops_at_the_edge_of_the_photo() {
-        // At 2.5x the photo is 2500 by 1875 px: 750 px past each side of the
-        // screen, and still shorter than the screen, so it stays centred.
         val panned = ViewerZoom(2.5f).transformed(centre, 1f, Offset(-5_000f, 300f), still, viewer)
         assertEquals(ViewerZoom(2.5f, Offset(-750f, 0f)), panned)
     }

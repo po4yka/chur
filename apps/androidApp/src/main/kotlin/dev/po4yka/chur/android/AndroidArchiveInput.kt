@@ -25,7 +25,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Copies package bytes, without decrypting them, before native restore takes a credential. */
 internal object AndroidArchiveInput {
     private val openSlots = Semaphore(4)
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -38,7 +37,6 @@ internal object AndroidArchiveInput {
                 stage(context.applicationContext, uri).also { completed = it }
             }
         } catch (failure: Throwable) {
-            // withContext can discard a ready result when its caller was cancelled.
             completed?.close?.invoke()
             throw failure
         }
@@ -63,8 +61,6 @@ internal object AndroidArchiveInput {
             }
             val consumer = ParcelFileDescriptor.fromFd(input.descriptor)
             pipe = consumer
-            // Input returns an app-owned nonblocking endpoint before its worker
-            // starts. fromFd preserves that status without API-30 fcntl calls.
             var lastProgress = System.nanoTime()
             suspend fun read(offset: Int, length: Int): Int {
                 while (true) {
@@ -87,8 +83,6 @@ internal object AndroidArchiveInput {
                     }
                 }
             }
-            // BACKUP_FORMAT_V1 §2.3 and native MAGIC_BACKUP. Reject ordinary
-            // files before any disk write; this marker is not authentication.
             val magic = "CHURBAK1".encodeToByteArray()
             var prefix = 0
             while (prefix < magic.size) {
@@ -97,7 +91,6 @@ internal object AndroidArchiveInput {
                 prefix += count
             }
             if (magic.indices.any { buffer[it] != magic[it] }) throw IOException("The file is not a native archive")
-            // Staged package bytes remain untrusted until native restore verifies them.
             val file = File.createTempFile("archive-input-", ".churbak", context.cacheDir)
             temporary = file
             FileOutputStream(file).use { output ->
@@ -133,7 +126,6 @@ internal object AndroidArchiveInput {
         }
     }
 
-    /** This cell never stores a credential, coroutine continuation, or UI callback. */
     private class PendingOpen : Closeable {
         private var closed = false
         private var result: AndroidProviderPipe.Input? = null
@@ -164,12 +156,11 @@ internal object AndroidArchiveInput {
                     provider = context.contentResolver.openFileDescriptor(uri, "r")
                         ?: throw IOException("The archive provider is unavailable")
                     val input = AndroidProviderPipe.input(provider, seekable = false)
-                    provider = null // The broker now owns every foreign-descriptor operation.
+                    provider = null
                     pending.deliver(input)
                 } catch (_: Exception) {
                     pending.fail()
                 } finally {
-                    // A failed open/bridge may block in close. Only this keyless worker waits.
                     try { provider?.close() } finally { openSlots.release() }
                 }
             }, "chur-archive-open").apply { isDaemon = true }.start()

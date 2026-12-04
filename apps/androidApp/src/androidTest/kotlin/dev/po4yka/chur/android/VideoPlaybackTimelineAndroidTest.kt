@@ -26,7 +26,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual native TimeBar touch events, private preview and encrypted resume checkpoints. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class VideoPlaybackTimelineAndroidTest {

@@ -1,10 +1,3 @@
-//! The `backup` commands driven as a subprocess.
-//!
-//! `docs/ROADMAP.md` Phase 2 makes "backup restore succeeds across Android,
-//! iOS, and CLI" an exit criterion. This is the CLI third of it, and it runs
-//! the binary rather than the library: an exit status and a printed line are
-//! what a user and a script see, and neither is exercised by a library test.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
@@ -52,8 +45,6 @@ fn expect_failure(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// The whole path: create a vault, import a file, write a package, restore it
-/// into a second root, and export the same bytes out of the restored vault.
 #[test]
 fn a_package_written_by_the_cli_restores_through_the_cli() {
     let scratch = scratch();
@@ -157,9 +148,6 @@ fn a_recovery_phrase_restores_a_cli_backup() {
     assert!(status.contains("1 vault identity"));
 }
 
-/// A package is never written over an existing file. §7 finalizes atomically,
-/// and overwriting would destroy a good package to make room for one that may
-/// fail halfway.
 #[test]
 fn a_package_is_never_written_over_an_existing_file() {
     let scratch = scratch();
@@ -177,9 +165,6 @@ fn a_package_is_never_written_over_an_existing_file() {
     assert_eq!(std::fs::read(&package).unwrap(), b"not a package");
 }
 
-/// §10: a restore shows decrypted metadata only after authentication. Inspect
-/// needs no credential, so it must print nothing that a credential would have
-/// unsealed — not the identity, not the counts, and not the creation time.
 #[test]
 fn inspect_prints_only_what_the_package_already_reveals() {
     let scratch = scratch();
@@ -214,7 +199,6 @@ fn inspect_prints_only_what_the_package_already_reveals() {
         .unwrap()
         .to_owned();
 
-    // Inspect runs with no password at all, which is the point.
     let output = Command::new(BINARY)
         .arg("backup")
         .arg("inspect")
@@ -227,7 +211,6 @@ fn inspect_prints_only_what_the_package_already_reveals() {
     assert!(shown.contains("sealed and needs a credential"));
 }
 
-/// A wrong credential restores nothing and leaves the destination empty.
 #[test]
 fn a_wrong_credential_leaves_the_destination_empty() {
     let scratch = scratch();

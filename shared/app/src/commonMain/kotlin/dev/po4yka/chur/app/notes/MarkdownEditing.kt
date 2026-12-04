@@ -8,7 +8,6 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
 import dev.po4yka.chur.app.publicshell.utilityText
 
-/** Source edits use UTF-16 offsets, like Compose selection and the Markdown AST. */
 internal enum class MarkdownCommand(private val englishLabel: String, private val russianLabel: String) {
     BOLD("Bold", "Полужирный"), ITALIC("Italic", "Курсив"), STRIKE("Strike", "Зачёркнутый"), CODE("Code", "Код"), FENCE("Code block", "Блок кода"),
     HEADING("Heading", "Заголовок"), BULLET("Bullet list", "Маркированный список"), NUMBER("Numbered list", "Нумерованный список"), TASK("Checklist", "Список задач"),
@@ -83,14 +82,12 @@ internal fun markdownEdit(value: TextFieldValue, command: MarkdownCommand): Text
     }
 }
 
-/** Continue a list only for an ordinary Enter, outside an IME composition. */
 internal fun continueMarkdownList(old: TextFieldValue, next: TextFieldValue): TextFieldValue {
     val cursor = old.selection.start
     if (!old.selection.collapsed || old.composition != null || next.composition != null ||
         next.text.length != old.text.length + 1 || next.selection.start != cursor + 1 ||
         next.text != old.text.replaceRange(cursor, cursor, "\n")) return next
     val start = old.text.lastIndexOf('\n', (cursor - 1).coerceAtLeast(-1)) + 1
-    // Use the same GFM parser as preview, including nested/long/tilde fences.
     val tree = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(old.text)
     val pending = ArrayDeque<ASTNode>().apply { add(tree) }
     while (pending.isNotEmpty()) {
@@ -115,7 +112,6 @@ internal fun continueMarkdownList(old: TextFieldValue, next: TextFieldValue): Te
     return TextFieldValue(next.text.replaceRange(cursor + 1, cursor + 1, prefix), TextRange(cursor + 1 + prefix.length))
 }
 
-/** Bounded, route-owned undo state. No serializer, singleton, or saved-state owner. */
 internal class MarkdownHistory(initial: TextFieldValue) {
     private val undo = ArrayDeque<TextFieldValue>()
     private val redo = ArrayDeque<TextFieldValue>()

@@ -36,7 +36,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Actual kernel pipes and FUSE proxy descriptors; no provider or native-I/O mocks. */
 @RunWith(AndroidJUnit4::class)
 class ProviderPipeTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -177,7 +176,6 @@ class ProviderPipeTest {
         val closed = CountDownLatch(1)
         val thread = HandlerThread("provider-archive-write-stall").apply { start() }
         val source = File.createTempFile("provider-ciphertext-copy-", ".bin", context.cacheDir).apply {
-            // Transport bytes only; package authentication belongs to native tests.
             writeBytes(ByteArray(512 * 1024) { (it * 17).toByte() })
         }
         val destination = proxy(ParcelFileDescriptor.MODE_WRITE_ONLY, thread, object : ProxyFileDescriptorCallback() {

@@ -3,7 +3,6 @@ package dev.po4yka.chur.app
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.ffi.PrivateNoteSelection
 
-/** An unlocked-session selection. It contains no password, title, body, or destination. */
 class SelectiveExportRequest(
     val generation: Long,
     objectIds: List<ByteArray> = emptyList(),
@@ -21,7 +20,6 @@ class SelectiveExportRequest(
         require(notes.all { it.revision > 0 })
     }
 
-    /** Counts only: the host can show this without exposing private names. */
     val summary: String get() = buildList {
         if (objectIds.isNotEmpty()) add(utilityText("${objectIds.size} ${if (objectIds.size == 1) "file" else "files"}", "Файлов: ${objectIds.size}"))
         if (albumIds.isNotEmpty()) add(utilityText("${albumIds.size} ${if (albumIds.size == 1) "album" else "albums"}, including subalbums", "Альбомов: ${albumIds.size}, включая вложенные"))

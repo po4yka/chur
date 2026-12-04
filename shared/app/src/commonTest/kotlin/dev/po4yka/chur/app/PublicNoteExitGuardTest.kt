@@ -17,7 +17,6 @@ class PublicNoteExitGuardTest {
         val writes = mutableListOf<Note>()
         var closes = 0
         guard.request(draft, saved, writes::add) { closes++ }
-        // A failed writer leaves the persisted projection unchanged.
         guard.acknowledge(draft, saved) { closes++ }
         assertTrue(guard.requested)
         assertEquals(0, closes)

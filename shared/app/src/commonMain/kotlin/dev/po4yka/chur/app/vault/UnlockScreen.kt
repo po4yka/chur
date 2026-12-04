@@ -40,36 +40,6 @@ import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.PrivateBoundaryMark
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
-/**
- * The session gate of `DESIGN.md` §14.1.
- *
- * §14.1 lists what the screen must not reveal, and the list is the design: no
- * private item count, no last opened album, no real-or-decoy identity, no
- * reason a candidate slot failed, and no hint that a different credential
- * exists. The error region therefore carries one sentence for every failure of
- * a credential, which is also what `KEY_SLOTS.md` §8 requires of the boundary
- * underneath it.
- *
- * [error] is the controller's sentence for the refusal on this screen, the
- * `userCopy` line of its status. Every credential failure, of any identity or
- * of none, reads "Unable to unlock. Try again or use recovery.", the §27
- * wording, so the region still tells no identity apart (`DECOY_VAULT.md` §11).
- * What the user can act on reads as its own line, and it is the same for
- * every identity: not enough free memory for the key derivation, a device
- * that must be unlocked first, or a device prompt the user cancelled. The
- * screen used to show "Unable to unlock." for all of them, so the user was
- * told the credential failed when it had not been tried.
- *
- * The locked state is neutral rather than red, §6.3.
- *
- * The form sits inside the safe area and scrolls in the space the keyboard
- * leaves, `DESIGN.md` §25.5, so Unlock can always be reached. The keyboard's
- * Go key submits as the button does and under the same condition, §23.4.
- *
- * A second refusal can leave the same sentence. The error is therefore blank
- * while [busy], so each refusal puts the sentence back and the live region of
- * [FormMessage] speaks it again, §23.2.
- */
 @Composable
 fun UnlockScreen(
     busy: Boolean,
@@ -82,9 +52,6 @@ fun UnlockScreen(
     onReturnToPublic: (() -> Unit)? = null,
 ) {
     var password by remember { mutableStateOf("") }
-    // The field state holds the credential as a String, which no code can
-    // wipe. Dropping the reference at submit and at dispose shortens how long
-    // it is reachable; `PLAINTEXT_LIFECYCLE.md` records what stays.
     DisposableEffect(Unit) { onDispose { password = "" } }
     var usePin by remember { mutableStateOf(false) }
     val canUnlock = !busy && password.isNotEmpty() && (!usePin || isValidVaultPin(password))
@@ -93,8 +60,6 @@ fun UnlockScreen(
         password = ""
         onUnlock(entered)
     }
-    // §14.1: one message for every credential failure. It names no slot, no
-    // identity, and no count.
     val message = error.takeUnless { busy }
     val colors = LocalChurColors.current
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
@@ -108,8 +73,6 @@ fun UnlockScreen(
                 modifier = Modifier.widthIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
             ) {
-                // Cancellation stays available during key derivation and a device prompt.
-                // The whole-app gate has no public bypass.
                 if (!appGate && onReturnToPublic != null) {
                     TextButton(onClick = onReturnToPublic) { Text(utilityText("Return to public screen", "Вернуться на публичный экран")) }
                 }
@@ -158,8 +121,6 @@ fun UnlockScreen(
                 ) {
                     Text(if (busy) utilityText("Opening", "Открытие…") else utilityText("Unlock", "Разблокировать"))
                 }
-                // §14.2: the platform draws its own prompt. This button says
-                // what it will ask for and nothing about what the vault holds.
                 if (deviceUnlockOffered) {
                     TextButton(onClick = onUseDevice, enabled = !busy) {
                         Text(utilityText("Use device authentication", "Использовать защиту устройства"))
@@ -173,21 +134,6 @@ fun UnlockScreen(
     }
 }
 
-/**
- * The recovery route of `RECOVERY.md`.
- *
- * §10 there is what the copy has to survive: a forgotten password with no
- * recovery slot is unrecoverable and support cannot help. The screen says so
- * before the user types, rather than after the attempt fails.
- *
- * The phrase field is several lines tall, so the form scrolls above the
- * keyboard as the unlock form does, and Go submits it.
- *
- * [error] is the controller's sentence for the refusal on this screen, so a
- * phrase with a wrong word or checksum reads differently from one that opened
- * nothing, `RECOVERY.md` §2.2. A password the unlock form refused is not
- * carried over to this screen.
- */
 @Composable
 fun RecoveryScreen(
     busy: Boolean,
@@ -197,8 +143,6 @@ fun RecoveryScreen(
     onReturnToPublic: (() -> Unit)? = null,
 ) {
     var phrase by remember { mutableStateOf("") }
-    // The phrase is a credential, so it is dropped at submit and at dispose
-    // like the password of [UnlockScreen].
     DisposableEffect(Unit) { onDispose { phrase = "" } }
     val canRecover = !busy && phrase.isNotBlank()
     val submit = {
@@ -239,7 +183,6 @@ fun RecoveryScreen(
                     onValueChange = { phrase = it },
                     enabled = !busy,
                     label = { Text(utilityText("Recovery phrase", "Фраза восстановления")) },
-                    // PASSWORD_PROFILE.md §2: the phrase opens the vault as a password does.
                     keyboardOptions = secretKeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (canRecover) submit() }),
                     isError = message != null,
@@ -259,14 +202,6 @@ fun RecoveryScreen(
     }
 }
 
-/**
- * The one error region of a credential form, `DESIGN.md` §14.1.
- *
- * It stays in the layout as a blank line when there is nothing to say, so the
- * form does not move, and it is a polite live region, §23.2: a screen reader
- * speaks each new message, where it used to hear nothing after a refusal. A
- * live region speaks a change, so a form blanks it while an attempt runs.
- */
 @Composable
 internal fun FormMessage(text: String?, color: Color = LocalChurColors.current.error) {
     Text(

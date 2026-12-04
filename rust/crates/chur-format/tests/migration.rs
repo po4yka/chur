@@ -1,21 +1,3 @@
-//! The migration harness.
-//!
-//! `docs/assurance/MIGRATION_POLICY.md` §1 versions ten domains independently
-//! and §2 states the rules that hold before any second version exists:
-//!
-//! - a reader fails closed on an unknown critical version or suite;
-//! - accepted v1 bytes are never reinterpreted without a new version;
-//! - a writer emits only the current approved version.
-//!
-//! Apart from the bucket-padded object container of ADR-0066, which a reader
-//! takes beside v1 rather than migrating to, v1 is the only version of every
-//! format, so this harness cannot migrate anything. What it can do, and what it does, is prove that each domain's
-//! reader refuses a version it does not know, and refuses it as an unsupported
-//! artifact rather than as a damaged one. That distinction is the whole of the
-//! migration contract today: a future reader finds `UNSUPPORTED_VERSION` and
-//! knows a migration exists, where `OBJECT_CORRUPT` would tell it to restore
-//! from backup.
-
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use chur_core::Id;
@@ -44,8 +26,6 @@ fn nonce(byte: u8) -> Nonce {
     Nonce::new([byte; 24])
 }
 
-/// Raises the `u16` at `offset` to 3, a value no namespace allocates, so the
-/// reader must fail closed. Container version 2 is allocated by ADR-0066.
 fn bumped_u16(bytes: &[u8], offset: usize) -> Vec<u8> {
     let mut out = bytes.to_vec();
     out[offset..offset + 2].copy_from_slice(&3u16.to_be_bytes());
@@ -78,7 +58,6 @@ fn a_container_from_a_later_version_is_unsupported_not_corrupt() {
     )
     .unwrap();
 
-    // container_version, canonical_encoding_profile, chunk_record_profile.
     for offset in [0x08usize, 0x0a, 0x18] {
         assert_eq!(
             Layout::parse(&bumped_u16(&bytes, offset))
@@ -88,7 +67,6 @@ fn a_container_from_a_later_version_is_unsupported_not_corrupt() {
             "offset {offset:#x}"
         );
     }
-    // suite_id has its own code, because a suite change is not a version change.
     assert_eq!(
         Layout::parse(&bumped_u16(&bytes, 0x0c))
             .unwrap_err()
@@ -171,7 +149,6 @@ fn a_descriptor_from_a_later_version_is_unsupported_before_any_credential() {
     };
     let bytes = descriptor.encode(&key(0x5a)).unwrap();
 
-    // descriptor_version, canonical_encoding_profile, crypto_policy_id.
     for offset in [0x08usize, 0x0a, 0x0c] {
         let raised = bumped_u16(&bytes, offset);
         assert_eq!(
@@ -179,8 +156,6 @@ fn a_descriptor_from_a_later_version_is_unsupported_before_any_credential() {
             ChurStatus::UnsupportedVersion,
             "offset {offset:#x}"
         );
-        // §8 step 2 runs before a credential, so the same code appears even
-        // when a candidate root is offered.
         assert_eq!(
             VaultDescriptor::authenticate(&raised, Some(&key(0x5a)))
                 .unwrap_err()
@@ -225,8 +200,6 @@ fn a_slot_body_from_a_later_profile_is_unsupported() {
 
 #[test]
 fn a_writer_emits_only_the_current_approved_version() {
-    // §2: writers emit only current approved versions. Every encoder writes the
-    // v1 constants without offering a parameter that could select another.
     let collection = CollectionKeyEnvelope::seal(
         &key(0x5a),
         id(0x11),
@@ -263,8 +236,6 @@ fn a_writer_emits_only_the_current_approved_version() {
 
 #[test]
 fn accepted_v1_bytes_decode_to_the_same_values_they_encoded() {
-    // §2: never reinterpret accepted v1 bytes without a new version. A decode
-    // that reproduces its own input is the mechanical half of that rule.
     let manifest = CanonicalManifest::new(
         StreamIdentity {
             object_id: id(0x33),

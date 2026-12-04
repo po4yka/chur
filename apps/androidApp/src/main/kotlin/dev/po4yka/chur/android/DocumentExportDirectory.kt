@@ -13,7 +13,6 @@ import java.util.UUID
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 
-/** A transient SAF tree grant. Only documents created by this export can be removed. */
 internal class DocumentExportDirectory private constructor(
     private val resolver: ContentResolver,
     private val uri: Uri,
@@ -23,7 +22,6 @@ internal class DocumentExportDirectory private constructor(
 ) : ExportDirectory {
     private var closed = false
 
-    /** Lock must not close a descriptor while Rust can still acquire its duplicate. */
     fun invalidate() { lease.invalidated = true; lease.transfers.forEach { it.cancel() } }
 
     override fun createDirectory(displayName: String): ExportDirectory = synchronized(lease) {
@@ -65,7 +63,6 @@ internal class DocumentExportDirectory private constructor(
             }
         }
 
-    /** The selected root stays intact. Successful exports remain outside the vault. */
     override fun close(): Unit = synchronized(lease) {
         if (closed) return@synchronized
         closed = true
@@ -92,7 +89,6 @@ internal class DocumentExportDirectory private constructor(
         val name = uniqueDocumentName(displayName, children.values.toSet())
         val created = provider { DocumentsContract.createDocument(resolver, uri, mimeType, name) }
             ?: throw ChurFailure(ChurStatus.IO_FAILURE, "the export entry could not be created")
-        // A provider must create a new document. Never open or delete a returned existing one.
         if (DocumentsContract.getDocumentId(created) in children || created == uri) {
             throw ChurFailure(ChurStatus.IO_FAILURE, "the provider did not create a new export entry")
         }
@@ -194,7 +190,6 @@ internal class DocumentExportDirectory private constructor(
     }
 }
 
-/** Keep names local to one document, bounded, and distinct from existing sibling names. */
 internal fun uniqueDocumentName(requested: String, existing: Set<String>): String {
     val safe = requested.map { char ->
         if (char.isISOControl() || char in "/\\:*?\"<>|") '_' else char

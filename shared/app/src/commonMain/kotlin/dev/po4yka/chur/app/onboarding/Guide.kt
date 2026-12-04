@@ -15,13 +15,11 @@ data class GuideSession(val token: Long, val steps: List<GuideStep>, val index: 
     val step get() = steps[index]
 }
 
-/** Versioned completion only. It never stores a route, identity or a credential. */
 class GuideStore(private val read: () -> String? = { null }, private val write: (String) -> Unit = {}) {
     fun status(): String? = read()?.also { require(it in setOf("1:seen", "1:complete", "1:skipped")) }
     fun record(value: String) { require(value in setOf("seen", "complete", "skipped")); status(); write("1:$value") }
 }
 
-/** A target can select a fixed lesson variant. The guide never receives field values. */
 internal enum class GuideLessonVariant { CREATE_PIN }
 
 internal data class GuideTargetState(val visible: Boolean, val enabled: Boolean, val variant: GuideLessonVariant?) {
@@ -83,7 +81,6 @@ class GuideCoordinator(private val store: GuideStore = GuideStore(), freshInstal
         if (current.token == token && current.step == step) advance()
     }
     fun skip() = advance()
-    // Public lessons are not the private tutorial; they never rewrite its stored status.
     private fun finish(status: String) {
         val public = mutable.value?.publicOnly == true
         mutable.value = null; serial++
@@ -110,5 +107,4 @@ class GuideCoordinator(private val store: GuideStore = GuideStore(), freshInstal
     }
 }
 
-/** Must run before creating the runtime or any public store. Errors mean an existing install. */
 expect fun platformGuideStore(settingsDirectory: String): GuideStore

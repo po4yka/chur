@@ -19,7 +19,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Real JNI encryption and range reads, with real files behind the injected descriptor writer. */
 class LivePhotoExportHostTest {
     @Test
     fun every_resource_and_the_portable_bundle_are_exported_byte_for_byte() = withVault { vault, root ->
@@ -52,7 +51,6 @@ class LivePhotoExportHostTest {
     @Test
     fun a_bad_resource_digest_in_an_opaque_original_creates_no_output() = withVault { vault, root ->
         val damaged = fixture().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
-        // Explicit file import preserves arbitrary bytes; restoration must independently reject hashes.
         val id = import(vault, root, damaged, opaque = true)
         val directory = FileDirectory(File(root, "outputs"))
         val failure = assertFailsWith<ChurFailure> {

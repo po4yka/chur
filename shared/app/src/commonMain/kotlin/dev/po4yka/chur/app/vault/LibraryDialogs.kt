@@ -226,7 +226,6 @@ fun TagPickerDialog(
     )
 }
 
-/** Browses tag scopes and manages their private names and memberships. */
 @Composable
 fun TagBrowserDialog(
     tags: List<TagSummary>,
@@ -289,13 +288,6 @@ fun TagBrowserDialog(
     }
 }
 
-/**
- * Confirms a move to Trash or a permanent deletion, in the words of
- * `DESIGN.md` §27.
- *
- * Only the permanent one gets the destructive button of §26: a move to Trash
- * can be taken back, from Trash or from the snackbar's undo.
- */
 @Composable
 fun DeleteSelectionDialog(count: Int, onDelete: () -> Unit, onDismiss: () -> Unit,
     permanent: Boolean = false, emptyTrash: Boolean = false) {

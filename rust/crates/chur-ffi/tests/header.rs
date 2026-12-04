@@ -1,20 +1,3 @@
-//! The header-consistency harness.
-//!
-//! `include/chur.h` is hand-written and is the authority for the C side, so
-//! nothing generates it and nothing checks it. This test is that check. It
-//! parses the header and asserts three things against the Rust side:
-//!
-//! - every `chur_status_t` value in the header is a registered status, and
-//!   every registered status appears in the header;
-//! - every capability, build-flavor, and integrity constant matches;
-//! - every function the header declares is exported by this crate, and no
-//!   other, which is what freezes the §6.2 surface: an added export fails this
-//!   test until the header declares it and the list below names it.
-//!
-//! `docs/ERROR_MODEL.md` requires a code to be added to the table and to the
-//! FFI header in one change. A drift between them would otherwise surface as a
-//! host mapping an allocated code to `INTERNAL_FAILURE`.
-
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +6,6 @@ use chur_core::ChurStatus;
 
 const HEADER: &str = include_str!("../include/chur.h");
 
-/// Every `#define NAME VALUE` whose name starts with `prefix`.
 fn defines(prefix: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in HEADER.lines() {
@@ -41,12 +23,6 @@ fn defines(prefix: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// The name of every function the header declares.
-///
-/// A declaration may span several lines, so the comments are stripped and the
-/// remainder is split on `;` rather than read line by line. A parser that only
-/// saw single-line declarations would silently pass a header that declared a
-/// wrapped function it did not export.
 fn declared_functions() -> BTreeSet<String> {
     let mut source = String::with_capacity(HEADER.len());
     let mut rest = HEADER;
@@ -59,9 +35,6 @@ fn declared_functions() -> BTreeSet<String> {
     }
     source.push_str(rest);
 
-    // Preprocessor lines are removed before the split, not skipped after it: a
-    // `#define` carries no `;`, so it would otherwise be glued to the
-    // declaration that follows it and hide it.
     let source: String = source
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
@@ -88,16 +61,9 @@ fn declared_functions() -> BTreeSet<String> {
     out
 }
 
-/// The status names the header carries, mapped to their values.
 fn header_statuses() -> BTreeMap<String, i32> {
     let mut out = BTreeMap::new();
     for (name, value) in defines("CHUR_") {
-        // Capability, flavor, and integrity constants are not statuses.
-        // Everything that is not a status: the capability, flavor, integrity,
-        // and panic registries above, and the control-plane vocabulary of
-        // §6.2. A new prefix must be listed here deliberately, so a constant
-        // added without a decision fails this test rather than being read as a
-        // status value.
         const NOT_STATUSES: &[&str] = &[
             "CHUR_CAP_",
             "CHUR_FLAVOR_",
@@ -271,8 +237,6 @@ fn the_integrity_states_match_the_constant_registry() {
 
 #[test]
 fn the_panic_fallbacks_match() {
-    // ADR-0037. A drift here would let a host accept a value a panicking
-    // library returned.
     let header = defines("CHUR_PANIC_");
     assert_eq!(header.len(), 5);
     for (name, expected) in [
@@ -299,7 +263,6 @@ fn the_panic_fallbacks_match() {
 fn every_declared_function_is_exported() {
     let declared = declared_functions();
     let exported: BTreeSet<String> = [
-        // §2, the handshake.
         "chur_abi_version_major",
         "chur_abi_version_minor",
         "chur_capabilities",
@@ -309,7 +272,6 @@ fn every_declared_function_is_exported() {
         "chur_key_slot_format_max",
         "chur_build_flavor",
         "chur_status_is_known",
-        // §6.2, the surface at ABI 1.0.
         "chur_runtime_open",
         "chur_runtime_close",
         "chur_vault_unlock",
@@ -322,7 +284,6 @@ fn every_declared_function_is_exported() {
         "chur_operation_poll",
         "chur_operation_cancel",
         "chur_operation_close",
-        // §6.32, re-encryption after a revocation, ABI 7.2.
         "chur_reencryption_begin",
         "chur_reencryption_counts",
         "chur_object_reader_open",
@@ -331,14 +292,12 @@ fn every_declared_function_is_exported() {
         "chur_object_reader_read_at",
         "chur_object_reader_verify_complete",
         "chur_object_reader_close",
-        // §6.5, the Phase-1 product surface added at ABI 1.1.
         "chur_vault_present",
         "chur_vault_create_begin",
         "chur_vault_creation_add_recovery_slot",
         "chur_vault_creation_activate",
         "chur_vault_creation_abandon",
         "chur_vault_add_recovery_slot",
-        // §6.23, added at ABI 2.19.
         "chur_vault_recovery_begin",
         "chur_vault_recovery_commit",
         "chur_vault_add_device_slot",
@@ -386,7 +345,6 @@ fn every_declared_function_is_exported() {
         "chur_derived_read",
         "chur_backup_create",
         "chur_backup_restore",
-        // §6.8, the Phase-3 sync inbox surface added at ABI 1.4.
         "chur_sync_stage",
         "chur_sync_process",
         "chur_sync_heads",
@@ -403,19 +361,13 @@ fn every_declared_function_is_exported() {
         "chur_own_sync_operations",
         "chur_own_sync_plan",
         "chur_own_sync_author",
-        // §6.24, added at ABI 2.20.
         "chur_sync_fork_state",
         "chur_sync_fork_acknowledge",
-        // §6.9, the collection-sharing identity surface added at ABI 1.5.
         "chur_sharing_identity",
-        // §6.14, user-facing recipient discovery added at ABI 1.10.
         "chur_sharing_overview",
         "chur_sharing_inspect_enrollment",
-        // §6.10, the share preparation surface added at ABI 1.6.
         "chur_sharing_prepare",
-        // §6.13, authenticated recipient devices added at ABI 1.9.
         "chur_sharing_prepare_device",
-        // §6.11, the share acceptance surface added at ABI 1.7.
         "chur_sharing_accept",
         "chur_sharing_publication",
         "chur_sharing_author",
@@ -428,9 +380,7 @@ fn every_declared_function_is_exported() {
         "chur_sharing_download_offset",
         "chur_sharing_download_append",
         "chur_sharing_download_finish",
-        // §6.12, the recipient revocation surface added at ABI 1.8.
         "chur_sharing_revoke",
-        // §6.6, the Android Keystore surface added at ABI 1.2.
         "chur_playback_position_get",
         "chur_playback_position_put",
         "chur_jpeg_xl_open",
@@ -449,7 +399,6 @@ fn every_declared_function_is_exported() {
         "the header declares a different function set than the crate exports"
     );
 
-    // Calling each one proves the list above is not a stale copy.
     assert_eq!(chur_ffi::chur_abi_version_major(), 7);
     assert_eq!(chur_ffi::chur_abi_version_minor(), 4);
     assert_eq!(
@@ -474,9 +423,6 @@ fn every_declared_function_is_exported() {
 
 #[test]
 fn the_control_plane_vocabulary_matches_the_rust_side() {
-    // §6.4 and §10 name these values, and a host reads them from the header.
-    // A drift would make a query ask for a scope the library does not
-    // implement, or a poll misread a stage.
     let lengths = defines("CHUR_");
     for (name, expected) in [
         ("CHUR_CURSOR_LEN", chur_core::limits::catalog::CURSOR_LEN),
@@ -500,9 +446,6 @@ fn the_control_plane_vocabulary_matches_the_rust_side() {
         );
     }
 
-    // The scope and sort values are the ones records::query_from accepts. An
-    // unallocated value is INVALID_INPUT, so the loop below also proves the
-    // header declares no value the library refuses.
     let scope_id = [0u8; 16];
     for name in [
         "CHUR_SCOPE_TIMELINE",
@@ -514,8 +457,6 @@ fn the_control_plane_vocabulary_matches_the_rust_side() {
         "CHUR_SCOPE_TRASH",
     ] {
         let value: u8 = defines(name)[name].parse().expect("a decimal scope");
-        // An album and a tag scope need a non-zero identifier, so those two are
-        // checked with one; the rest ignore it.
         let id = if value == 2 || value == 4 {
             [1u8; 16]
         } else {
@@ -537,8 +478,6 @@ fn the_control_plane_vocabulary_matches_the_rust_side() {
         chur_ffi::records::query_from(1, value, 0, 0, &scope_id, None, None)
             .unwrap_or_else(|_| panic!("{name} is not a sort the library accepts"));
     }
-    // A value outside each space is refused, which is what makes the two lists
-    // above exhaustive rather than merely correct.
     assert!(chur_ffi::records::query_from(8, 1, 0, 0, &scope_id, None, None).is_err());
     assert!(chur_ffi::records::query_from(1, 5, 0, 0, &scope_id, None, None).is_err());
 }

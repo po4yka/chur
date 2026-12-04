@@ -1,12 +1,9 @@
-//! Publish a complete CLI output in the destination directory.
-
 use std::fs::{File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::Path;
 
 use chur_core::{Result, err};
 
-/// Writes to a private file and publishes it only if the final name is free.
 pub fn write_new<T>(destination: &Path, write: impl FnOnce(&mut File) -> Result<T>) -> Result<T> {
     let directory = destination
         .parent()

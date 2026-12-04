@@ -40,7 +40,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** AVFoundation reads actual MP3 APIC and M4A covr fixtures; ImageIO produces new JPEGs. */
 class IosAudioArtworkTest {
     @Test
     fun embedded_MP3_and_M4A_artwork_generates_sanitized_JPEGs_without_changing_audio_metadata_or_original_bytes() {
@@ -153,8 +152,6 @@ class IosAudioArtworkTest {
                 val properties = assertNotNull(CGImageSourceCopyPropertiesAtIndex(source, 0u, null))
                 try {
                     assertTrue(!CFDictionaryContainsKey(properties, kCGImagePropertyGPSDictionary))
-                    // UIKit may write an explicit normal orientation into a
-                    // new JPEG. No source rotation or mirror may remain.
                     val orientation = CFDictionaryGetValue(properties, kCGImagePropertyOrientation)
                     if (orientation != null) memScoped {
                         assertEquals(CFNumberGetTypeID(), CFGetTypeID(orientation))

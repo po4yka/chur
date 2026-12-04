@@ -35,7 +35,6 @@ internal fun readPairingApproval(input: InputStream, limit: Int = PAIRING_APPROV
 
 internal class PairingApprovalActions(val save: () -> Unit, val open: () -> Unit)
 
-/** Exchanges an encrypted approval through bounded files, without a clipboard copy. */
 @Composable
 internal fun rememberPairingApprovalFiles(
     controller: ChurController,

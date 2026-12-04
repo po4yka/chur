@@ -1,12 +1,5 @@
 package dev.po4yka.chur.ffi
 
-/**
- * The Android and JVM binding, through the JNI adapter of ADR-0040.
- *
- * Every function delegates to [ChurJni] and unwraps a [ChurBuffer] into the
- * direct `ByteBuffer` JNI can take. There is nothing else here: the boundary's
- * behaviour is `chur-ffi`'s.
- */
 internal actual object ChurNative {
     actual fun abiVersionMajor(): Int = ChurJni.abiVersionMajor()
 
@@ -398,8 +391,6 @@ internal actual object ChurNative {
         destinationOffset: Int,
         outWritten: IntArray,
     ): Int {
-        // A slice of a direct buffer is direct, and JNI's address and capacity
-        // for it start at the slice, so Rust writes at the offset without a copy.
         val window = destination.buffer.duplicate().apply { position(destinationOffset) }.slice()
         return ChurJni.objectReaderReadAt(reader, offset, window, outWritten)
     }
@@ -595,7 +586,6 @@ internal actual object ChurNative {
         destination: ChurBuffer,
         outWritten: IntArray,
     ): Int = ChurJni.derivedRead(session, objectId, kind, destination.buffer, outWritten)
-    // Local private notes. Requests contain private text and are cleared by the caller.
     actual fun contentIndexCandidates(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int = ChurJni.contentIndexCandidates(session, request, destination.buffer, outWritten)
     actual fun contentIndexPut(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int = ChurJni.contentIndexPut(session, request, destination.buffer, outWritten)
     actual fun contentIndexClear(session: Long, request: ByteArray, destination: ChurBuffer, outWritten: IntArray): Int = ChurJni.contentIndexClear(session, request, destination.buffer, outWritten)

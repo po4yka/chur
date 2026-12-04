@@ -3,7 +3,6 @@
 #include "SpiritMotion.hpp"
 
 namespace chur {
-// Generated from the bundled asset manifest, never substitute a common local axis.
 inline constexpr std::array<const char*, 8> tailNames = {"Tail_01", "Tail_02", "Tail_03", "Tail_04", "Tail_05", "Tail_06", "Tail_07", "Tail_08"};
 inline constexpr std::array<std::array<float, 3>, 8> tailAxes = {{
     {-6.6257396251e-01f, -7.4066966418e-08f, 7.4899649145e-01f},
@@ -31,4 +30,4 @@ inline void advanceTail(std::array<float, 8>& signals, float target, float delta
         }
     }
 }
-} // namespace chur
+}

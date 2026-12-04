@@ -40,25 +40,6 @@ import platform.UIKit.addChildViewController
 import platform.UIKit.didMoveToParentViewController
 import kotlin.native.ref.WeakReference
 
-/**
- * The iOS entry point.
- *
- * The Xcode project in `apps/iosApp` creates one [ChurController], presents
- * this controller, and drives the two transitions no Kotlin code can see: the
- * privacy cover on `sceneWillResignActive` and `sceneDidEnterBackground`, and
- * the picker and share sheet.
- * Everything else is the shared controller, so the two hosts differ in binding
- * and nowhere else.
- *
- * The function takes no `@Composable` parameter, and that is a constraint
- * rather than a style: Kotlin/Native cannot map a composable lambda to
- * Objective-C, so a signature with one is silently absent from the framework
- * header instead of being an error.
- *
- * The controller does not pan the view to a focused field. [ChurApp] already
- * ends every route above the keyboard, `DESIGN.md` §25.5, and a pan on top of
- * that would move the field a second time.
- */
 fun ChurViewController(controller: ChurController, gate: GateResult, privacy: IosPrivacyCover): UIViewController {
     val chrome = IosVaultChrome()
     val modals = IosPrivateModalHost(controller, chrome)
@@ -83,8 +64,6 @@ fun ChurViewController(controller: ChurController, gate: GateResult, privacy: Io
     val chromeReference = WeakReference(chrome)
     val scenesReference = WeakReference(scenes)
     scenes.viewerChrome = { rootReference.get()?.viewerChrome = it }
-    // Lock conceals the shared route before enabling its logical cover. Retire
-    // UIKit on that same UI turn, including controller-driven/background locks.
     privacy.onStateChange = { enabled ->
         if (enabled && controllerReference.get()?.route?.value != AppRoute.Vault) {
             chromeReference.get()?.clear()
@@ -95,15 +74,6 @@ fun ChurViewController(controller: ChurController, gate: GateResult, privacy: Io
     return root
 }
 
-/**
- * The root the Xcode host presents, with the Compose controller as its child.
- *
- * UIKit asks the root controller how to draw the status bar. Compose
- * deprecated its own hook for that in favour of a parent controller, and this
- * is that parent. The viewer sets [viewerChrome]: `DESIGN.md` §6.2 gives the
- * viewer a black canvas in both themes, so the status bar is light over it,
- * and §13.1 has a tap hide the chrome, so the status bar goes with it.
- */
 internal class ChurRootViewController(
     private val content: UIViewController,
     private val vaultChrome: IosVaultChrome,
@@ -125,7 +95,6 @@ internal class ChurRootViewController(
             setNeedsStatusBarAppearanceUpdate()
         }
 
-    /** `null` outside the viewer, else whether the viewer shows its chrome. */
     var viewerChrome: Boolean? = null
         set(value) {
             if (field == value) return
@@ -151,7 +120,6 @@ internal class ChurRootViewController(
     override fun viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         val (width, height) = view.bounds.useContents { size.width to size.height }
-        // Authentication and public content must not bridge an active fold.
         val region = adaptiveContentRegion(width, height, occlusions, divisions)
         content.view.setFrame(CGRectMake(region.x, region.y, region.width, region.height))
         val vaultHeight = (height - vaultChrome.guideBottomInset.coerceAtMost(height * .4)).coerceAtLeast(0.0)
@@ -172,12 +140,10 @@ internal class ChurRootViewController(
         UIStatusBarAnimation.UIStatusBarAnimationFade
 }
 
-/** Geometry only: no route, media identity or vault data crosses this bridge. */
 fun churUpdateLayout(controller: UIViewController, occlusions: List<AdaptiveRegion>, divisions: List<AdaptiveRegion>) {
     (controller as? ChurRootViewController)?.updateRegions(occlusions, divisions)
 }
 
-/** Check the linked native library before opening a runtime. */
 fun churNativeGate(releaseApplication: Boolean): GateResult {
     val handshake = ChurVault.handshake()
     return gate(
@@ -195,7 +161,6 @@ fun churNativeGate(releaseApplication: Boolean): GateResult {
     )
 }
 
-/** Read while protected preferences are available and before the host creates the private directory. */
 fun churIsFreshInstall(): Boolean {
     val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
     return runCatching {
@@ -206,7 +171,6 @@ fun churIsFreshInstall(): Boolean {
     }.getOrDefault(false)
 }
 
-/** Bind the one controller and foreground peer coordinator used by the scenes. */
 fun churController(privacy: IosPrivacyCover, exports: ExportSink, freshInstall: Boolean): ChurController {
     val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
     val guide = dev.po4yka.chur.app.onboarding.GuideCoordinator(
@@ -243,14 +207,12 @@ fun churController(privacy: IosPrivacyCover, exports: ExportSink, freshInstall: 
         notes = churNoteStore(),
         sync = sync,
         contentExtractor = dev.po4yka.chur.app.vault.IosContentTextExtractor(),
-        // Protect the system local-network prompt during an explicit peer connection.
         localNetworkAlert = true,
     )
     sync.bind(RepositorySyncBoundary(controller.vault))
     return controller
 }
 
-/** The host creates and protects this private directory before opening the native runtime. */
 fun churStorageRoot(): String {
     val documents = NSSearchPathForDirectoriesInDomains(
         NSDocumentDirectory,
@@ -260,18 +222,6 @@ fun churStorageRoot(): String {
     return "$documents/chur"
 }
 
-/**
- * Where the public shell keeps its notes.
- *
- * It returns the bound store rather than the path, because a path in the
- * framework header is an invitation for the host to open the file itself, and
- * the file's format belongs to `:shared:feature-notes`.
- *
- * The file sits beside the vault root rather than inside it. Nothing forbids a
- * public file in that directory, but a directory that holds only the vault is
- * one an inspection can reason about, and `PLAINTEXT_LIFECYCLE.md` §1 draws the
- * line between the two stores exactly here.
- */
 fun churNoteStore(): NoteStore {
     val documents = NSSearchPathForDirectoriesInDomains(
         NSDocumentDirectory,

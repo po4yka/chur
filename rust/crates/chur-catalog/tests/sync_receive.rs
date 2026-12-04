@@ -1,5 +1,3 @@
-//! Atomic acceptance of encrypted membership operations.
-
 #![allow(clippy::expect_used)]
 
 use chur_catalog::db::{CatalogKey, CatalogLocation};
@@ -606,10 +604,6 @@ fn a_membership_record_carries_a_source_rotation_the_recipient_never_observed() 
     let mut fixture = setup();
     let collection_id = id(17);
     sharing::provision(&mut fixture.db, id(2), collection_id, 1).expect("sharing");
-    // The source rotated to epoch 2 through a `CreateCollectionEpoch`
-    // operation that travels in the source vault's own log; an external
-    // recipient only ever sees the collection stream, so the next membership
-    // record is what tells it the epoch moved.
     let new_key = Key::new([19; 32]);
     let new_domain = KeyDomain::collection(&new_key, &collection_id, 2).expect("new domain");
     let record = CollectionMembershipRecord::new(
@@ -1131,18 +1125,6 @@ fn locally_authored_content_and_head_commit_together() {
     assert_eq!(log.head(&id(4)), Some((1, operation.digest())));
 }
 
-/// A peer device of the source vault receives sharing records like any other.
-///
-/// `COLLECTION_OPERATION_LOG.md` §1 keeps kinds 0x11 and 0x12 out of the
-/// collection stream and `COLLECTION_MEMBERSHIP.md` §5 puts the membership
-/// record on kind 0x11 of the identity-vault log, so `accept_operation` is the
-/// only channel that can carry them to a sibling. It used to refuse both with
-/// `InvalidInput`, which `sync_engine` classifies as a rejection: the record
-/// left the inbox and the sibling's view of that device's chain stopped there.
-///
-/// The absence of a `sharing::provision` call is the point. A peer holds no
-/// sharing rows until the first record arrives, so acceptance has to write them
-/// itself, inside the operation's own transaction.
 #[test]
 fn inbound_sharing_membership_routes_through_accept_operation() {
     let mut fixture = setup();
@@ -1193,9 +1175,6 @@ fn inbound_sharing_membership_routes_through_accept_operation() {
     .expect("operation")
     .sign(&fixture.issuer);
 
-    // The receiver accepts an unrelated enrollment first, so it is a generation
-    // ahead of the one the record was authored at. That used to be a permanent
-    // `AuthenticationFailed` rejection.
     let peer = DeviceSigningKey::from_seed([98; 32]);
     let enrollment = EnrollmentRecord::new(
         id(2),
@@ -1240,8 +1219,6 @@ fn inbound_sharing_membership_routes_through_accept_operation() {
     );
     assert_eq!(log.head(&id(4)), Some((1, operation.digest())));
 
-    // The grant arm names its sender generation separately; it is the same
-    // generation-one state, so the sibling accepts it at generation two too.
     let grant = CollectionGrant::seal(
         id(102),
         id(2),

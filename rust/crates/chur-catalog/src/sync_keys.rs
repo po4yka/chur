@@ -1,5 +1,3 @@
-//! Rebuilds the unlocked sync key directory from catalog key envelopes.
-
 use crate::CatalogDb;
 use crate::db::{as_sqlite_integer, from_sqlite_integer, map_sqlite};
 use crate::model::ENVELOPE_STATUS_ACTIVE;
@@ -14,7 +12,6 @@ use chur_sync_protocol::{
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 
-/// Stores the only local private device identity as a portable recovery envelope.
 pub fn store_portable_identity_envelope(
     db: &mut CatalogDb,
     root: &Key,
@@ -29,7 +26,6 @@ pub fn store_portable_identity_envelope(
     store_identity_envelope(db, root, membership, envelope)
 }
 
-/// Stores the ordinary local identity used for signing and grant opening.
 pub fn store_local_identity_envelope(
     db: &mut CatalogDb,
     root: &Key,
@@ -141,17 +137,6 @@ pub(crate) fn project_local_identity(
     Ok(())
 }
 
-/// Prepares the private identity in an isolated backup catalog snapshot.
-///
-/// The caller must pass a disposable catalog copy, never the live catalog.
-/// It replaces all private identity rows with one recovery-only envelope and
-/// seals a checkpoint over the current heads before converting an ordinary
-/// signer. An already recovered identity retains its authenticated checkpoint.
-///
-/// # Errors
-///
-/// Returns catalog or authentication errors for an invalid stored identity,
-/// and [`ChurStatus::VaultIncomplete`] when a recovery checkpoint is stale.
 pub fn prepare_backup_identity(
     snapshot: &mut CatalogDb,
     root: &Key,
@@ -205,8 +190,6 @@ pub fn prepare_backup_identity(
         "the recovery checkpoint belongs to another device"
     );
     snapshot.transaction(|transaction| {
-        // The snapshot already contains these exact accepted heads. Persist
-        // them as explicit recovery floors as well as signed checkpoint evidence.
         for head in checkpoint.heads() {
             transaction.execute(
                 "UPDATE sync_heads SET floor_sequence = ?1, floor_digest = ?2 WHERE device_id = ?3",
@@ -233,7 +216,6 @@ pub fn prepare_backup_identity(
     Ok(Some(portable))
 }
 
-/// Loads and authenticates the local portable recovery identity, when present.
 pub fn portable_identity_envelope(
     db: &CatalogDb,
     root: &Key,
@@ -250,13 +232,11 @@ pub fn portable_identity_envelope(
     Ok(envelope)
 }
 
-/// Whether the active identity is a restored recovery-only identity.
 pub fn is_recovery_only(db: &CatalogDb, root: &Key, membership: &MembershipState) -> Result<bool> {
     Ok(active_identity_envelope(db, root, membership)?
         .is_some_and(|envelope| envelope.is_recovery_only()))
 }
 
-/// Loads and authenticates the ordinary local identity, when present.
 pub fn local_identity(
     db: &CatalogDb,
     root: &Key,
@@ -379,7 +359,6 @@ fn corrupt_identity(_: Error) -> Error {
     )
 }
 
-/// Derives root and retained collection-epoch routing for one unlocked vault.
 pub fn key_directory(db: &CatalogDb, root: &Key, vault_id: Id) -> Result<KeyDirectory> {
     let mut directory = KeyDirectory::new(root, &vault_id)?;
     let mut statement = db

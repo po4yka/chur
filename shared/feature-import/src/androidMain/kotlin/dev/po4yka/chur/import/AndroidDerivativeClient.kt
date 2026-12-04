@@ -31,19 +31,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Owns the children, their source readers, and their results until every child is dead.
- *
- * The isolated decoder parses images, PDF pages, and embedded artwork. The
- * platform media child reaches the system media services for video, audio,
- * and HEIF/AVIF stills. The OCR child sees only decoded pixels. No child
- * receives a descriptor: each reads bounded ranges from the parent over Binder.
- */
 class AndroidDerivativeClient(
     private val context: Context,
-    /** Device tests only: a component that is bound in place of the isolated decoder. */
     private val decoderComponent: ComponentName? = null,
-    /** PDF pages render in the platform media child. API 29 needs this; device tests can select it. */
     private val documentsInPlatform: Boolean = Build.VERSION.SDK_INT < 30,
 ) {
     internal suspend fun derive(
@@ -52,7 +42,6 @@ class AndroidDerivativeClient(
         kind: StreamKind,
         cancelRequested: () -> Boolean,
     ): Derivative? = custody(DERIVE_TIMEOUT_MS, cancelRequested, { it.bytes.fill(0) }) { session ->
-        // A Live Photo child sees only the display photo's byte range.
         val photo = media.livePhoto?.displayPhoto
         val uri = media.platformHandle as? Uri
         val reader = session.reader(DescriptorInput(media.descriptor, media.seekable,
@@ -63,8 +52,6 @@ class AndroidDerivativeClient(
             (probe.mediaClass == MediaBounds.CLASS_IMAGE && probe.contentType in PLATFORM_IMAGE_TYPES)
         if (probe.mediaClass != MediaBounds.CLASS_IMAGE && !platform) return@custody null
         if (probe.mediaClass == MediaBounds.CLASS_AUDIO && kind != StreamKind.AUDIO_WAVEFORM) {
-            // The platform child extracts the encoded picture; only the isolated
-            // decoder decodes it.
             val artwork = session.child(ChildKind.PLATFORM)?.request(DERIVATIVE_EXTRACT_ARTWORK, reader) {} ?: return@custody null
             try {
                 if (artwork.length !in 1..MediaBounds.AUDIO_ART_ENCODED_MAX_BYTES) return@custody null
@@ -86,10 +73,6 @@ class AndroidDerivativeClient(
         }
     }
 
-    /**
-     * Recognizes text in one image or PDF. The decoder rasterizes each page into
-     * shared memory, and the parent forwards only those pixels to the OCR child.
-     */
     suspend fun recognize(input: DerivativeInput, contentType: String, cancelRequested: () -> Boolean): AndroidRecognizedText? =
         custody(OCR_TIMEOUT_MS, cancelRequested, { it.bytes.fill(0) }) { session -> recognizePages(session, input, contentType) }
 
@@ -124,7 +107,6 @@ class AndroidDerivativeClient(
                         } else if (page.extra != 1) return null
                     }
                     val recognized = ocr.request(DERIVATIVE_OCR, null) { data ->
-                        // The OCR child reads exactly width * height * 4 bytes and never maps the region.
                         data.writeTypedObject(page.region, 0)
                         data.writeInt(page.width)
                         data.writeInt(page.height)
@@ -163,8 +145,6 @@ class AndroidDerivativeClient(
         return try {
             val result = withTimeoutOrNull(timeoutMs) {
                 withContext(Dispatchers.IO) {
-                    // A child belongs to exactly one operation. A concurrent import must
-                    // never stop another operation's decoder.
                     decoderLock.withLock {
                         failedDecoder?.let { throw DecoderCleanupException("Previous decoder shutdown is unconfirmed", it.failure) }
                         val coroutine = currentCoroutineContext()
@@ -184,15 +164,11 @@ class AndroidDerivativeClient(
                                 owned?.let(discard)
                                 owned = null
                                 val fatal = DecoderCleanupException("Decoder shutdown could not be confirmed", failure)
-                                // Keep at most one unresolved owner. No later operation may bind
-                                // to these processes or release their source readers.
                                 failedDecoder = FailedDecoder(fatal, listOf(session))
                                 val original = originalFailure
                                 if (original is CancellationException && original !is TimeoutCancellationException) {
                                     original.addSuppressed(fatal)
                                 } else {
-                                    // Our own withTimeoutOrNull must not convert failed shutdown
-                                    // into an ordinary missing preview after its deadline.
                                     original?.let { fatal.addSuppressed(it) }
                                     throw fatal
                                 }
@@ -201,8 +177,6 @@ class AndroidDerivativeClient(
                     }
                 }
             }
-            // Dispatch back from IO is cancellable. A timeout can discard a
-            // decoded result before the caller can take ownership of it.
             if (result == null) owned?.let(discard)
             result
         } catch (failure: Throwable) {
@@ -217,20 +191,17 @@ class AndroidDerivativeClient(
         OCR(AndroidOcrService::class.java, false, ":ocr"),
     }
 
-    /** Everything one operation owns. [close] stops the readers first, then ends every child. */
     private class Session(private val context: Context, private val decoder: ComponentName?, private val stop: () -> Boolean) {
         private val readers = mutableListOf<DerivativeReader>()
         private val children = mutableMapOf<ChildKind, Child>()
 
         fun stopped(): Boolean = stop()
 
-        /** A non-throwing view for Binder threads, which cannot see coroutine cancellation. */
         private val quietStop: () -> Boolean = { try { stop() } catch (_: Exception) { true } }
 
         fun reader(input: DerivativeInput): DerivativeReader =
             DerivativeReader(input, quietStop).also { readers += it }
 
-        /** Binds and checks one child, or returns null when it is unavailable or the operation stopped. */
         fun child(kind: ChildKind): Child? {
             children[kind]?.let { return it.takeIf { child -> child.ready } }
             val component = if (kind == ChildKind.DECODER && decoder != null) decoder else ComponentName(context, kind.service)
@@ -239,7 +210,6 @@ class AndroidDerivativeClient(
             return child.takeIf { it.start() }
         }
 
-        /** Cleanup is blocking IO and does not consult coroutine cancellation. */
         fun close(): Throwable? {
             val deadline = System.nanoTime() + 5_000_000_000L
             var cleanupFailure: Throwable? = null
@@ -248,8 +218,6 @@ class AndroidDerivativeClient(
                     cleanupFailure?.addSuppressed(failure) ?: run { cleanupFailure = failure }
                 }
             }
-            // A closed reader refuses every later range, so no child reads the
-            // source after this point, even one whose exit is not yet confirmed.
             readers.forEach { reader -> cleanupStep { reader.close(deadline) } }
             children.values.forEach { child -> cleanupStep { child.terminate(deadline) } }
             return cleanupFailure
@@ -295,12 +263,6 @@ class AndroidDerivativeClient(
             return ready && !stopped()
         }
 
-        /**
-         * Links death notice and learns the child's UID and PID from Binder. The
-         * isolated decoder must have an isolated UID, report itself isolated, and
-         * fail to open the app's filesDir; otherwise no source reaches it. A
-         * child that misbehaves fails this operation only.
-         */
         private fun identify(service: IBinder): Boolean {
             if (!link(service)) return false
             val (childUid, pid, isolated, opensAppFiles) = ask(service) ?: return false.also { claim(service) }
@@ -317,7 +279,6 @@ class AndroidDerivativeClient(
 
         private data class Answer(val uid: Int, val pid: Int, val isolated: Boolean, val opensAppFiles: Boolean)
 
-        /** Null when the child is dead, refuses, or never calls back. */
         private fun ask(service: IBinder): Answer? {
             val callback = IdentityCallback()
             val request = Parcel.obtain()
@@ -336,7 +297,6 @@ class AndroidDerivativeClient(
             } finally { request.recycle(); reply.recycle() }
         }
 
-        /** A child that is already dead counts as exited. */
         private fun link(service: IBinder): Boolean {
             if (linked) return true
             return try {
@@ -349,7 +309,6 @@ class AndroidDerivativeClient(
             }
         }
 
-        /** Sends one request and waits for its result, the child's death, or a stop. */
         fun request(code: Int, reader: DerivativeReader?, write: (Parcel) -> Unit): DerivativeResult? {
             val service = endpoint.get() ?: return null
             if (!ready || died.count == 0L) return null
@@ -368,7 +327,6 @@ class AndroidDerivativeClient(
             return sink.await()
         }
 
-        /** A stop can throw cancellation; a result that arrived is then cleared. */
         private fun DerivativeSink.await(): DerivativeResult? {
             try {
                 while (!done.await(50, TimeUnit.MILLISECONDS)) {
@@ -384,10 +342,8 @@ class AndroidDerivativeClient(
             return result
         }
 
-        /** Cleanup needs Binder death for every child and a PID for an app-UID child. */
         private fun claim(service: IBinder) {
             if (!link(service) || kind.isolated || identity != null) return
-            // A child that does not answer is still an app-UID process this app can find.
             val pid = ask(service)?.takeIf { it.uid == Process.myUid() }?.pid
                 ?: context.getSystemService(ActivityManager::class.java)?.runningAppProcesses.orEmpty()
                     .firstOrNull { it.uid == Process.myUid() && it.processName == context.packageName + kind.process }?.pid
@@ -398,19 +354,15 @@ class AndroidDerivativeClient(
 
         fun terminate(deadline: Long) {
             if (bound && endpoint.get() == null) {
-                // A cancelled bind still owns its late connection.
                 if (!connected.await(maxOf(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
                     throw IOException("Decoder connection did not complete during shutdown")
                 }
                 endpoint.get()?.let(::claim)
             } else endpoint.get()?.let(::claim)
             var failure: Throwable? = null
-            // An unbind failure must not skip waiting for the owned child.
             try { if (bound) context.unbindService(connection) } catch (unbind: Throwable) { failure = unbind }
             try {
                 if (kind.isolated) {
-                    // The system ends an isolated process when its last binding ends.
-                    // The app cannot signal another UID, so it waits for Binder death.
                     if (linked && !died.await(maxOf(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
                         throw IOException("Decoder did not exit after unbind")
                     }
@@ -439,11 +391,6 @@ class AndroidDerivativeClient(
 
         fun terminate(deadline: Long) {
             if (hasExited()) return
-            // The app-UID children are this app's private platform media and OCR
-            // processes. decoderLock excludes another operation until cleanup
-            // completes. starttime detects stale PIDs, but is not an atomic
-            // process handle. Revisit numeric signalling if another app-UID
-            // process path is added.
             try { Os.kill(pid, OsConstants.SIGKILL) } catch (failure: ErrnoException) {
                 if (failure.errno != OsConstants.ESRCH) throw failure
             }
@@ -460,7 +407,6 @@ class AndroidDerivativeClient(
         private const val DERIVE_TIMEOUT_MS = 30_000L
         private const val OCR_TIMEOUT_MS = 120_000L
         private val decoderLock = Mutex()
-        // Accessed only while decoderLock is held. An uncertain owner forbids reuse.
         private var failedDecoder: FailedDecoder? = null
 
         private fun kernelTask(pid: Int): KernelTask? {
@@ -471,13 +417,10 @@ class AndroidDerivativeClient(
                 }
                 throw failure
             }
-            // comm can contain spaces and parentheses. starttime is field 22;
-            // the fields after the final ')' start with state (field 3).
             val fields = stat.substring(stat.lastIndexOf(')') + 1).trim().split(Regex("\\s+"))
             return KernelTask(fields[0].single(), fields[19].toLong())
         }
     }
 }
 
-/** Caller clears [bytes] after its encrypted index write. */
 data class AndroidRecognizedText(val bytes: ByteArray, val partial: Boolean, val pages: Int)

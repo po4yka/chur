@@ -41,7 +41,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Production vault controls with an empty fictional catalog, at 320 dp and double font. */
 @RunWith(AndroidJUnit4::class)
 class RecentlyAddedPresentationTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()

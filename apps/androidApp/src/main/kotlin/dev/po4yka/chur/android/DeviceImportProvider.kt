@@ -15,7 +15,6 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import java.io.IOException
 
-/** A private, seekable view of one host file. No source bytes are stored on the device. */
 internal class DeviceImportProvider : ContentProvider() {
     private val worker = HandlerThread("chur-device-import")
 

@@ -37,7 +37,6 @@ class ViewerAnimationDeviceTest {
                     drawable.draw(Canvas(bitmap))
                     first = bitmap.getPixel(48, 24)
                 }
-                // Software Canvas advances the actual native GIF/WebP decoder on draw.
                 SystemClock.sleep(130)
                 instrumentation.runOnMainSync {
                     assertNotNullDecoder(decoder).draw(Canvas(bitmap))

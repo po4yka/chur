@@ -1,7 +1,5 @@
 import Foundation
 
-/// A picker file can contain only one part of a Photos asset. Keep deletion
-/// tied to the loaded index and require a fresh resource check before deletion.
 final class MediaOriginalSafety {
     enum Kind: Equatable { case photo, video, unknown }
     struct Item {

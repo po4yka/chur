@@ -32,7 +32,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Actual iOS C ABI and authenticated restore, with public source files and no source vault. */
 class ExternalArchiveIosTest {
     @Test
     fun no_vault_external_files_use_the_existing_archive_and_restore_original_bytes(): Unit = runBlocking {

@@ -1,9 +1,3 @@
-//! Durable device membership in catalog v2.
-//!
-//! `chur-sync-protocol` remains the only validator. This module replays its
-//! canonical records when opening and writes the accepted record plus every
-//! projection in one SQLCipher transaction.
-
 use std::collections::BTreeSet;
 
 use chur_core::{ChurStatus, Error, Id, Result, bail, ensure};
@@ -24,7 +18,6 @@ const REVOCATION: i64 = 2;
 const ACTIVE: i64 = 1;
 const REVOKED: i64 = 2;
 
-/// Replays and verifies the accepted membership chain and its projections.
 pub fn load(db: &CatalogDb) -> Result<Option<MembershipState>> {
     let state_count: i64 = db
         .connection()
@@ -77,11 +70,6 @@ pub fn load(db: &CatalogDb) -> Result<Option<MembershipState>> {
     Ok(Some(state))
 }
 
-/// Replays the local chain up to one earlier accepted generation.
-///
-/// A sharing record names the issuer generation it was authored at. A sibling
-/// that has since accepted another enrollment or revocation verifies it against
-/// that historical state, as `sharing_service` does for external issuers.
 pub(crate) fn load_at_generation(db: &CatalogDb, generation: u64) -> Result<MembershipState> {
     ensure!(
         generation != 0,
@@ -189,8 +177,6 @@ fn replay_chain(db: &CatalogDb, through: Option<u64>) -> Result<MembershipState>
     })
 }
 
-/// Authenticated historical key pairs for one local device, in generation order.
-/// The full membership chain is replayed before these rows are used as evidence.
 pub(crate) fn device_key_history(
     db: &CatalogDb,
     device_id: &Id,
@@ -238,7 +224,6 @@ pub(crate) fn device_key_history(
     Ok(history)
 }
 
-/// Creates generation-one membership and every required projection atomically.
 pub fn provision(db: &mut CatalogDb, enrollment: &EnrollmentRecord) -> Result<MembershipState> {
     db.transaction(|transaction| {
         let state = project_provision(transaction, enrollment)?;
@@ -247,7 +232,6 @@ pub fn provision(db: &mut CatalogDb, enrollment: &EnrollmentRecord) -> Result<Me
     })
 }
 
-/// Loads the latest authenticated enrollment for one device.
 pub fn enrollment_for_device(db: &CatalogDb, device_id: &Id) -> Result<EnrollmentRecord> {
     let record: Vec<u8> = db
         .connection()
@@ -309,7 +293,6 @@ pub(crate) fn project_provision(
     Ok(state)
 }
 
-/// Accepts one validated successor enrollment and updates key history atomically.
 pub fn accept_enrollment(
     db: &mut CatalogDb,
     enrollment: &EnrollmentRecord,
@@ -335,7 +318,6 @@ pub fn accept_enrollment(
     })
 }
 
-/// Projects one validated successor enrollment inside its operation transaction.
 pub fn project_enrollment(
     transaction: &Transaction<'_>,
     current: &MembershipState,
@@ -367,7 +349,6 @@ pub fn project_enrollment(
     Ok(candidate)
 }
 
-/// Accepts one validated device revocation and pins its final branch atomically.
 pub fn accept_revocation(
     db: &mut CatalogDb,
     revocation: &RevocationRecord,
@@ -386,7 +367,6 @@ pub fn accept_revocation(
     })
 }
 
-/// Projects one validated revocation inside its operation transaction.
 pub fn project_revocation(
     transaction: &Transaction<'_>,
     current: &MembershipState,
@@ -396,8 +376,6 @@ pub fn project_revocation(
     project_revocation_state(transaction, current, revocation, outer_device_id, true)
 }
 
-/// A received signed revocation describes the issuer's accepted prefix, not
-/// the receiver's possibly later local history.
 pub(crate) fn project_received_revocation(
     transaction: &Transaction<'_>,
     current: &MembershipState,

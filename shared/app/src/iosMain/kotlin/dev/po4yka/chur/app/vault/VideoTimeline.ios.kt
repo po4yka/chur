@@ -29,7 +29,6 @@ import kotlin.time.TimeSource
 @Composable
 actual fun rememberVideoTimelineGenerator(): VideoTimelineGenerator = remember { IosVideoTimelineGenerator() }
 
-/** Twelve bounded native frames, laid out in a fixed atlas without plaintext files. */
 class IosVideoTimelineGenerator : VideoTimelineGenerator {
     override suspend fun generate(source: PlaybackSource, cancelRequested: () -> Boolean): VideoTimelineBytes = withContext(Dispatchers.Default) {
         val context = currentCoroutineContext()
@@ -130,7 +129,6 @@ class IosVideoTimelineGenerator : VideoTimelineGenerator {
     }
 }
 
-/** Verify actual 8-bit SDR output before the native color-managed image conversion. */
 private fun timelineSdrCell(sample: CMSampleBufferRef): ByteArray = memScoped {
     val pixels = CMSampleBufferGetImageBuffer(sample)
         ?: throw ChurFailure(ChurStatus.IO_FAILURE, "video timeline pixel buffer")
@@ -162,7 +160,6 @@ private fun timelineCfString(value: CFStringRef): String = memScoped {
     bytes.toKString()
 }
 
-/** An opaque SDR sRGB context invokes native HDR tone mapping and leaves black letterboxes. */
 private fun timelineCell(frame: CGImageRef): ByteArray {
     val pixels = ByteArray(160 * 90 * 4)
     try {

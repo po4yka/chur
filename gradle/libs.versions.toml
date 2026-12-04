@@ -1,11 +1,11 @@
 [versions]
-camerax = "1.6.2"
-filament = "1.80.1"
+camerax = "1.7.0"
+filament = "1.81.0"
 jdk = "21"
 kotlin = "2.4.21"
-agp = "9.5.2"
-composeMultiplatform = "1.12.2"
-composeMaterial3 = "1.9.0"
+agp = "9.5.3"
+composeMultiplatform = "1.13.0"
+composeMaterial3 = "1.13.0"
 
 androidMinSdk = "29"
 androidCompileSdk = "37"

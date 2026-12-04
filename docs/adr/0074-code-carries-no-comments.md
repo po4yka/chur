@@ -11,7 +11,7 @@ The source tree held about 21,000 comment lines in 689 files, about 9% of all fi
 
 ## Decision
 
-First-party source files carry no comments. This covers Rust, Kotlin, Swift, C, C++, Objective-C++, Python, shell, TOML, YAML, and Android XML, and it includes doc comments (`///`, `//!`, and KDoc).
+First-party source files carry no comments. This covers Rust, Kotlin, Swift, C, C++, Objective-C++, Python, shell, TOML, YAML, Android XML, Gradle, Java properties, and ProGuard rules, and it includes doc comments (`///`, `//!`, and KDoc).
 
 - A decision goes into an ADR under `docs/adr/` or into the specification that owns the subject.
 - An excuse becomes a GitHub issue, and the code that it excused is fixed there.
@@ -55,4 +55,4 @@ Rejected. Rust, Kotlin, and Swift have no lint that rejects comments. One lexer-
 
 - `missing_docs` is removed from `[workspace.lints]`, `chur-ffi`, and `chur-jni`. Generated rustdoc has no prose.
 - The runnable examples on `err!`, `bail!`, `ensure!`, and `Secret::expose` are gone. Every crate calls those macros, so the ordinary tests still exercise them.
-- Python docstrings are string values (`argparse` uses some as `description=__doc__`) and are not checked. The script does not look inside YAML block scalars or shell heredocs.
+- Python docstrings are string values (`argparse` uses some as `description=__doc__`) and are not checked. The script skips shell heredocs. It treats a `#` line inside a YAML block scalar (`run: |`) as a comment, which is right for the shell scripts in workflows and wrong for any other text in a block scalar. `.gitignore`, cinterop `.def`, and `module.modulemap` files are outside its scope.

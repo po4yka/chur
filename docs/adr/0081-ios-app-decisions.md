@@ -104,6 +104,12 @@ The decisions below are accepted as they stood in the code. A later change to on
 - All methods, including destruction, run on the UIKit main thread. Owns its Engine. The caller owns and retains the CAMetalLayer for this lifetime. The comment records a constraint or reason that the code does not show. See the decision text; the cited spec or platform behavior is the source. ([`apps/iosApp/SpiritRenderer/SpiritScene.hpp:8`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/iosApp/SpiritRenderer/SpiritScene.hpp#L8))
 - Generated from the bundled asset manifest, never substitute a common local axis. The comment records a constraint or reason that the code does not show. See the decision text; the cited spec or platform behavior is the source. ([`apps/iosApp/SpiritRenderer/SpiritTail.hpp:6`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/iosApp/SpiritRenderer/SpiritTail.hpp#L6))
 
+### Swallowed errors
+
+- A failure to read shared state at activation (unavailable App Group or locked Keychain) is ignored; the app tries again at the next activation. ([`apps/iosApp/Sources/ChurApp.swift:57`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/iosApp/Sources/ChurApp.swift#L57))
+- A failure to set the alternate app icon keeps the supported system icon; the app retries at the next explicit settings change. ([`apps/iosApp/Sources/ChurApp.swift:101`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/iosApp/Sources/ChurApp.swift#L101))
+- A Live Photo capture error is not rethrown here; the public caller reports a redacted, recoverable import failure. ([`apps/iosApp/Sources/LivePhotoCapture.swift:70`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/iosApp/Sources/LivePhotoCapture.swift#L70))
+
 ## Alternatives considered
 
 ### One ADR for each decision

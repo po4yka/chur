@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Offline checks of scripts/check-comments.py on small sources with comment-like text in strings."""
 
+import contextlib
 import importlib.util
+import io
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -65,6 +69,14 @@ class LexerTest(unittest.TestCase):
         comments = checker.comments_in(source, "rust")
         self.assertEqual([c.exempt for c in comments], [False, False, True, True, True, True, False, False])
 
+    def test_shell_here_string_escapes_and_ansi_quotes(self):
+        source = "grep x <<< 'no'\n# real\necho \\\"a # c1\nx=$'it\\'s # in' # c2\n"
+        self.assertEqual(texts(source, "shell"), ["# real", "# c1", "# c2"])
+
+    def test_properties_and_version_tag_scope(self):
+        self.assertEqual(texts("# a\nk=v#x\n! b\n", "properties"), ["# a", "! b"])
+        self.assertEqual(checker.counted_lines(checker.comments_in("// 1.5\n", "rust")), 1)
+
 
 class StripTest(unittest.TestCase):
     def test_whole_line_trailing_and_blank_lines(self):
@@ -74,6 +86,29 @@ class StripTest(unittest.TestCase):
     def test_inline_block(self):
         self.assertEqual(stripped("f(/* x */ 1)\n", "kotlin"), "f(1)\n")
         self.assertEqual(stripped("catch (e: E) { /* why */ }\n", "kotlin"), "catch (e: E) { }\n")
+
+    def test_block_between_identifiers_keeps_tokens_apart(self):
+        self.assertEqual(stripped("val a/* c */b = 1\n", "kotlin"), "val a b = 1\n")
+
+
+class RatchetTest(unittest.TestCase):
+    def run_check(self, baseline, counts):
+        saved = (checker.BASELINE, checker.current_counts)
+        with tempfile.TemporaryDirectory() as directory:
+            checker.BASELINE = Path(directory) / "baseline.json"
+            checker.BASELINE.write_text(json.dumps(baseline))
+            checker.current_counts = lambda: counts
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    return checker.check()
+            finally:
+                checker.BASELINE, checker.current_counts = saved
+
+    def test_ratchet_only_moves_down(self):
+        self.assertEqual(self.run_check({"a.rs": 2}, {"a.rs": 2}), 0)
+        self.assertEqual(self.run_check({"a.rs": 2}, {"a.rs": 3}), 1)
+        self.assertEqual(self.run_check({"a.rs": 2}, {"a.rs": 1}), 1)
+        self.assertEqual(self.run_check({}, {"new.kt": 1}), 1)
 
 
 if __name__ == "__main__":

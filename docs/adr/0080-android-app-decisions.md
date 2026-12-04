@@ -117,6 +117,13 @@ The decisions below are accepted as they stood in the code. A later change to on
 - One lock serializes every read, write, and migration of a security setting. A toggle between the read and the write of a migration would lose the user choice, and two writers would share one AtomicFile temporary file. ([`apps/androidApp/src/main/kotlin/dev/po4yka/chur/android/ChurHost.kt:242`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/androidApp/src/main/kotlin/dev/po4yka/chur/android/ChurHost.kt#L242))
 - Security settings are written with AtomicFile (new file, fsync, rename). A file that is too long or empty reads as the stricter choice. File.writeText truncated before it wrote, and a power loss could leave an empty file that read as the weaker choice. ([`apps/androidApp/src/main/kotlin/dev/po4yka/chur/android/ChurHost.kt:300`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/androidApp/src/main/kotlin/dev/po4yka/chur/android/ChurHost.kt#L300))
 
+### Kept rules and test harness
+
+- R8 keeps `ChurJni` and every member, because the Rust JNI exports encode this class name and each native method name. ([`apps/androidApp/proguard-rules.pro:1`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/androidApp/proguard-rules.pro#L1))
+- The emulator check also probes the process group, because the background launcher may still be starting `setsid` and the group does not exist until the child enters its new session. ([`scripts/test-android-notes-ui.sh:98`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/scripts/test-android-notes-ui.sh#L98))
+- The notes UI run requires `OK (23 tests)` in the instrumentation output, because `adb shell am instrument` can exit zero when JUnit fails, runs nothing, or skips cases on assumptions. ([`scripts/test-android-notes-ui.sh:149`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/scripts/test-android-notes-ui.sh#L149))
+- An androidTest that cancels an owned child accepts the `CancellationException` that follows the child's exit. ([`apps/androidApp/src/androidTest/kotlin/dev/po4yka/chur/android/ContentOcrAndroidTest.kt:98`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/apps/androidApp/src/androidTest/kotlin/dev/po4yka/chur/android/ContentOcrAndroidTest.kt#L98))
+
 ## Alternatives considered
 
 ### One ADR for each decision

@@ -419,6 +419,10 @@ The decisions below are accepted as they stood in the code. A later change to on
 - A batch import reports each item from zero, so the progress bar fills across the whole batch and never moves back. ([`ActiveOperation.kt`](https://github.com/po4yka/chur/blob/df6f277a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/ActiveOperation.kt))
 - The import progress card does not show "empty" while an import runs, because "empty" beside a running import reads as a failure. ([`VaultShell.kt`](https://github.com/po4yka/chur/blob/df6f277a/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/VaultShell.kt))
 
+### Swallowed errors
+
+- Playback continues when a playback checkpoint cannot be saved; a lost resume point does not stop playback. ([`shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/VideoPlaybackTimeline.kt:110`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/vault/VideoPlaybackTimeline.kt#L110))
+
 ## Alternatives considered
 
 ### One ADR for each decision

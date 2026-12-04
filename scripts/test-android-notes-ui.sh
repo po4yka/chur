@@ -88,15 +88,12 @@ serial="emulator-$port"
 timeout 30 "$adb" start-server
 timeout 120 "$avdmanager" create avd --name "$avd_name" --package "$image" \
     --device pixel_7 --path "$owned_directory/device.avd" <<< 'no' > "$results/avd.txt" 2>&1
-# SwiftShader renders in software; KVM accelerates the two guest CPU cores.
 setsid "$emulator" -avd "$avd_name" -port "$port" -no-window -no-audio -no-boot-anim \
     -no-snapshot -wipe-data -gpu swiftshader -accel on -cores 2 -memory 2048 \
     -camera-back none -camera-front none > "$results/emulator.txt" 2>&1 &
 emulator_pid=$!
 boot_deadline=$((SECONDS + 300))
 while [[ "$(timeout 5 "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != 1 ]]; do
-    # The background launcher may still be starting setsid; its process group
-    # does not exist until that child has actually entered its new session.
     if ! kill -0 "$emulator_pid" 2>/dev/null && ! kill -0 -- "-$emulator_pid" 2>/dev/null; then
         echo "The owned emulator exited during boot" >&2
         exit 1
@@ -114,7 +111,6 @@ actual_sdk=$("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r'
 [[ "$actual_sdk" == "$sdk" ]] || { echo "Expected API $sdk, got $actual_sdk" >&2; exit 1; }
 
 if [[ "$sdk" == 37 ]]; then
-    # The API 35 release test already built this minified APK and its matching test APK.
     release="$repository_root/apps/androidApp/build/release-vault-test/outputs/apk"
     timeout 90 "$adb" -s "$serial" install -t "$release/release/androidApp-release.apk"
     timeout 90 "$adb" -s "$serial" install -t "$release/androidTest/release/androidApp-release-androidTest.apk"
@@ -123,7 +119,6 @@ if [[ "$sdk" == 37 ]]; then
     grep -Fxq 'INSTRUMENTATION_STATUS: test=releaseReadsClassicalVaultAndOriginal' "$results/release.txt"
     grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' "$results/release.txt"
     grep -Fxq 'INSTRUMENTATION_CODE: -1' "$results/release.txt"
-    # The debug pair has a different signer. This AVD belongs to this run.
     "$adb" -s "$serial" uninstall "$application.test"
     "$adb" -s "$serial" uninstall "$application"
 fi
@@ -146,8 +141,6 @@ fi
 classes='dev.po4yka.chur.android.PrivateNotesPresentationTest,dev.po4yka.chur.android.PrivateNotesAndroidTest,dev.po4yka.chur.android.DiscreetExitPresentationTest'
 timeout 600 "$adb" -s "$serial" shell am instrument -w -r -e class "$classes" \
     "$application.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tr -d '\r' | tee "$results/instrumentation.txt"
-# `adb shell am instrument` can exit zero even when JUnit fails or runs nothing.
-# Require all 23 selected cases, and refuse failures, ignored cases and assumptions.
 grep -Eq '^OK \(23 tests\)$' "$results/instrumentation.txt"
 grep -Eq '^INSTRUMENTATION_CODE: -1$' "$results/instrumentation.txt"
 if grep -Eq 'INSTRUMENTATION_(FAILED|ABORTED)|INSTRUMENTATION_STATUS_CODE: -[0-9]+|FAILURES!!!|shortMsg=' "$results/instrumentation.txt"; then

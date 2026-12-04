@@ -125,6 +125,12 @@ The decisions below are accepted as they stood in the code. A later change to on
 - setsid gives this emulator its own group. Never stop the ADB server, another serial, or a pre-existing emulator on the machine. The comment records a constraint or reason that the code does not show. See the decision text; the cited spec or platform behavior is the source. ([`scripts/test-android-notes-ui.sh:56`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/scripts/test-android-notes-ui.sh#L56))
 - Reserve no ambient/default AVD and avoid ports already used by another device. The comment records a constraint or reason that the code does not show. See the decision text; the cited spec or platform behavior is the source. ([`scripts/test-android-notes-ui.sh:73`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/scripts/test-android-notes-ui.sh#L73))
 
+### Gradle properties
+
+- `org.gradle.warning.mode=all` shows every deprecation, because a silent deprecation becomes a forced upgrade later and DEPENDENCY_POLICY.md wants upgrades deliberate. ([`gradle.properties:14`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/gradle.properties#L14))
+- Cinterop commonization is on, because the `:shared:core-ffi` bindings are per target and the shared `iosMain` source set cannot see them without it; the symptom is unresolved references in correct code. ([`gradle.properties:18`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/gradle.properties#L18))
+- The expect/actual Beta warning is suppressed once, because Chur uses expect/actual classes deliberately for ChurBuffer and ChurNative, where the platforms differ in representation, not behaviour. ([`gradle.properties:27`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/gradle.properties#L27))
+
 ## Alternatives considered
 
 ### One ADR for each decision

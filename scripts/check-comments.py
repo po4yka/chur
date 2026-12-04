@@ -7,8 +7,10 @@ scripts/comment-baseline.json records for it, and a file absent from the
 baseline may hold none. A file below its baseline also fails, so the baseline
 only moves down: run --write-baseline after deleting comments.
 
-Exempt, and never counted: `SAFETY:` comments on unsafe code and the comment
-lines that follow them, `shortcut:` debt markers, tool directives, and shebangs.
+Exempt, and never counted: `SAFETY:`, `shortcut:`, and `ponytail:` comments with
+their continuation lines, the `# Safety` section of a Rust doc comment, a Rust
+doc comment that holds a `compile_fail` doctest, tool directives, the version
+tag after a pinned YAML action, and a shebang on line 1.
 
     scripts/check-comments.py                  # ratchet check, offline
     scripts/check-comments.py --write-baseline # record current counts
@@ -35,15 +37,16 @@ LANGUAGES = {
     ".rs": "rust", ".kt": "kotlin", ".kts": "kotlin", ".swift": "swift",
     ".h": "c", ".c": "c", ".m": "c", ".mm": "c", ".cpp": "c", ".hpp": "c",
     ".py": "python", ".sh": "shell", ".toml": "toml", ".yml": "yaml", ".yaml": "yaml",
-    ".xml": "xml",
+    ".xml": "xml", ".properties": "properties", ".pro": "properties", ".gradle": "kotlin",
 }
 EXCLUDED = re.compile(r"(^|/)vendor/|^\.agents/|^\.claude/skills/")
 NESTING = {"rust", "kotlin", "swift"}
 SAFETY = re.compile(r"^\W*(SAFETY|shortcut|ponytail):")
 DIRECTIVE = re.compile(
     r"^\W*(shortcut:|swift-tools-version|noqa|nosec|type:\s*ignore|shellcheck\s|swiftlint:|"
-    r"ktlint-|noinspection|@formatter:|-\*-|language=|pragma\b|yaml-language-server:|v?\d+(\.\d+)+\s*$)"
+    r"ktlint-|noinspection|@formatter:|-\*-|language=|pragma\b|yaml-language-server:)"
 )
+VERSION_TAG = re.compile(r"^\s*v\d+(\.\d+)+\s*$")
 RUST_CHAR = re.compile(r"b?'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'")
 KOTLIN_CHAR = re.compile(r"'(?:\\(?:u[0-9a-fA-F]{4}|.)|[^\\'\n])'")
 C_CHAR = re.compile(r"'(?:\\.|[^\\'\n])+'")
@@ -210,15 +213,22 @@ def hash_spans(text: str, language: str) -> list[tuple[int, int]]:
         i = 0
         while i < len(body):
             if quote is not None:
-                if body.startswith(quote, i):
-                    i += len(quote)
+                if body.startswith(quote[-1], i) if quote == "$'" else body.startswith(quote, i):
+                    i += 1 if quote == "$'" else len(quote)
                     quote = None
                     continue
-                if body[i] == "\\" and quote in ('"', '"""'):
+                if body[i] == "\\" and quote in ('"', '"""', "$'"):
                     i += 1
                 i += 1
                 continue
             c = body[i]
+            if language == "shell" and c == "\\":
+                i += 2
+                continue
+            if language == "shell" and body.startswith("$'", i):
+                quote = "$'"
+                i += 2
+                continue
             if language == "toml" and body.startswith(('"""', "'''"), i):
                 quote = body[i:i + 3]
                 i += 3
@@ -231,12 +241,15 @@ def hash_spans(text: str, language: str) -> list[tuple[int, int]]:
                 if not (language == "shell" and offset == 0 and body.startswith("#!")):
                     spans.append((offset + i, offset + len(body)))
                 break
+            if language == "shell" and body.startswith("<<<", i):
+                i += 3
+                continue
             if language == "shell" and body.startswith("<<", i):
                 m = re.match(r"<<-?\s*['\"]?(\w+)", body[i:])
                 if m:
                     heredoc = m.group(1)
             i += 1
-        if language != "shell" and quote in ('"', "'"):
+        if language not in ("shell",) and quote in ('"', "'"):
             quote = None
         offset += len(line)
     return spans
@@ -247,6 +260,8 @@ def spans_for(text: str, language: str) -> list[tuple[int, int]]:
         return python_spans(text)
     if language in ("shell", "toml", "yaml"):
         return hash_spans(text, language)
+    if language == "properties":
+        return [m.span(1) for m in re.finditer(r"(?m)^[ \t]*([#!].*)$", text)]
     if language == "xml":
         return [m.span() for m in re.finditer(r"<!--.*?-->", text, re.DOTALL)]
     return CLexer(text, language).run()
@@ -280,7 +295,8 @@ def comments_in(text: str, language: str) -> list[Comment]:
         adjacent = (index > 0 and comment.whole_line and result[index - 1].whole_line
                     and result[index - 1].last_line + 1 == comment.first_line)
         exempt_run = bool(SAFETY.match(body)) or (exempt_run and adjacent)
-        comment.exempt = exempt_run or bool(DIRECTIVE.match(body))
+        comment.exempt = exempt_run or bool(DIRECTIVE.match(body)) or (
+            language == "yaml" and not comment.whole_line and bool(VERSION_TAG.match(body)))
         if language == "python" and comment.first_line == 1 and comment.text.startswith("#!"):
             comment.exempt = True
     run: list[Comment] = []
@@ -327,7 +343,9 @@ def strip(text: str, comments: list[Comment]) -> str:
             else:
                 while end < len(text) and text[end] in " \t":
                     end += 1
-            text = text[:start] + text[end:]
+            joined = start > 0 and end < len(text) and (text[start - 1].isalnum() or text[start - 1] == "_") \
+                and (text[end].isalnum() or text[end] == "_")
+            text = text[:start] + (" " if joined else "") + text[end:]
     return text
 
 

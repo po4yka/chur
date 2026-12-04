@@ -52,7 +52,9 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
     val introductory = current?.step in listOf(GuideStep.CHOOSE, GuideStep.PRIVACY)
     val show = !obscured && current != null && (current.publicOnly && publicRoute || !current.publicOnly &&
         ((!publicRoute && route != AppRoute.AppUnlock && route != AppRoute.AppRecover) || introductory && !discreet))
-    DisposableEffect(show, route) { if (!show) onDockHeight(0f); onDispose { onDockHeight(0f) } }
+    // The keyboard and the dock together leave no room for the focused field.
+    val dock = show && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    DisposableEffect(dock, route) { if (!dock) onDockHeight(0f); onDispose { onDockHeight(0f) } }
     CompositionLocalProvider(LocalGuide provides if (show) guide else null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val guideHeight = (maxHeight * .4f).coerceAtMost(240.dp)
@@ -72,28 +74,32 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                         }
                     } else content()
                 }
-                if (show && current != null) {
+                if (dock && current != null) {
                     val step = current.step
                     val target = targets[step.target]
                     val targetVisible = step.target == null || target?.visible == true
                     Surface(tonalElevation = 3.dp, modifier = Modifier.onSizeChanged { onDockHeight(it.height / density) }) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = guideHeight).navigationBarsPadding()
-                            .verticalScroll(rememberScrollState()).padding(12.dp)) {
-                            if (step != GuideStep.CHOOSE && !(route == AppRoute.PublicShell && shell == PublicShell.PET)) {
-                                SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
-                                    reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.size(64.dp))
+                        Column(Modifier.fillMaxWidth().heightIn(max = guideHeight).navigationBarsPadding().padding(12.dp)) {
+                            // Only the text scrolls, so that the actions below it stay on screen.
+                            Row(Modifier.weight(1f, fill = false)) {
+                                if (step != GuideStep.CHOOSE && !(route == AppRoute.PublicShell && shell == PublicShell.PET)) {
+                                    SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
+                                        reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.padding(end = 8.dp).size(48.dp))
+                                }
+                                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                    if (step != GuideStep.CHOOSE) {
+                                        Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
+                                        "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
+                                }
                             }
-                            if (step != GuideStep.CHOOSE) {
-                                Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
-                                "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
-                            if (step == GuideStep.PRIVACY) TextButton(onClick = {
-                                guide.event(step, current.token); controller.openVaultEntry()
-                            }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
-                            if (step.informational && step != GuideStep.PRIVACY) TextButton(enabled = step.target == null || target?.actionable == true,
-                                onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
                             FlowRow {
+                                if (step == GuideStep.PRIVACY) TextButton(onClick = {
+                                    guide.event(step, current.token); controller.openVaultEntry()
+                                }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
+                                if (step.informational && step != GuideStep.PRIVACY) TextButton(enabled = step.target == null || target?.actionable == true,
+                                    onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
                                 TextButton(onClick = {
                                     if (step == GuideStep.CHOOSE) controller.chooseInitialShell(PublicShell.NOTES)
                                     else if (step == GuideStep.PRIVACY) { guide.stop(); if (shell == PublicShell.PET) guide.startPet() }

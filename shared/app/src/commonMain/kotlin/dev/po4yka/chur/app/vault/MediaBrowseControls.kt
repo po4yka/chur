@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
@@ -130,47 +131,32 @@ fun browseQuery(
 }
 
 @Composable
-fun MediaSortFilterControls(
-    sort: QuerySort,
-    kinds: Int,
-    album: Boolean,
-    trash: Boolean,
-    onSort: (QuerySort) -> Unit,
-    onKinds: (Int) -> Unit,
-    recentlyAdded: Boolean = false,
-) {
+fun MediaKindFilters(kinds: Int, onKinds: (Int) -> Unit) {
     val colors = LocalChurColors.current
-    var expanded by remember { mutableStateOf(false) }
-    Column {
-        Row(modifier = Modifier.padding(horizontal = ChurSpacing.gutter)) {
-            if (recentlyAdded) {
-                Text(utilityText("Order: Recently added", "Порядок: недавно добавленные"),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 12.dp),
-                    color = colors.inkMuted)
-            } else Box {
-                TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(utilityText("Sort: ${sortLabel(sort, trash)} ▾", "Сортировка: ${sortLabel(sort, trash)} ▾"), color = colors.accent)
-                }
-                PrivateDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    sortChoices(album).forEach { choice ->
-                        DropdownMenuItem(
-                            text = { Text("${if (sort == choice) "✓ " else ""}${sortLabel(choice, trash)}") },
-                            onClick = { expanded = false; onSort(choice) },
-                        )
-                    }
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-                .padding(horizontal = ChurSpacing.gutter),
-            horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
-        ) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+            .padding(horizontal = ChurSpacing.gutter),
+        horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
+    ) {
+        FilterChip(
+            selected = kinds == 0,
+            onClick = { onKinds(0) },
+            label = { Text(utilityText("All", "Все")) },
+            leadingIcon = if (kinds == 0) ({ Text("✓") }) else null,
+            modifier = Modifier.heightIn(min = 48.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.accentSoft,
+                selectedLabelColor = colors.accent,
+                selectedLeadingIconColor = colors.accent,
+            ),
+        )
+        MediaKindFilter.entries.forEach { kind ->
+            val selected = kinds and kind.bit != 0
             FilterChip(
-                selected = kinds == 0,
-                onClick = { onKinds(0) },
-                label = { Text(utilityText("All", "Все")) },
-                leadingIcon = if (kinds == 0) ({ Text("✓") }) else null,
+                selected = selected,
+                onClick = { onKinds(toggleKindFilter(kinds, kind)) },
+                label = { Text(kind.label) },
+                leadingIcon = if (selected) ({ Text("✓") }) else null,
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = colors.accentSoft,
@@ -178,21 +164,6 @@ fun MediaSortFilterControls(
                     selectedLeadingIconColor = colors.accent,
                 ),
             )
-            MediaKindFilter.entries.forEach { kind ->
-                val selected = kinds and kind.bit != 0
-                FilterChip(
-                    selected = selected,
-                    onClick = { onKinds(toggleKindFilter(kinds, kind)) },
-                    label = { Text(kind.label) },
-                    leadingIcon = if (selected) ({ Text("✓") }) else null,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.accentSoft,
-                        selectedLabelColor = colors.accent,
-                        selectedLeadingIconColor = colors.accent,
-                    ),
-                )
-            }
         }
     }
 }
@@ -203,12 +174,45 @@ fun MediaPresentationControls(
     onViewChange: (ContentView) -> Unit,
     concealed: Boolean,
     onConcealedChange: (Boolean) -> Unit,
+    sort: QuerySort? = null,
+    album: Boolean = false,
+    trash: Boolean = false,
+    recentlyAdded: Boolean = false,
+    onSort: (QuerySort) -> Unit = {},
 ) {
+    val colors = LocalChurColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val order = when {
+        recentlyAdded -> utilityText("Recently added", "Недавно добавленные")
+        sort != null -> sortLabel(sort, trash)
+        else -> null
+    }
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        ContentViewToggle(view, onViewChange, modifier = Modifier)
+        Box {
+            TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(listOfNotNull(viewLabel(view), order).joinToString(" · ") + " ▾", color = colors.accent)
+            }
+            PrivateDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                ContentView.entries.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text("${if (view == choice) "✓ " else ""}${viewLabel(choice)}") },
+                        onClick = { expanded = false; onViewChange(choice) },
+                    )
+                }
+                if (sort != null && !recentlyAdded) {
+                    HorizontalDivider()
+                    sortChoices(album).forEach { choice ->
+                        DropdownMenuItem(
+                            text = { Text("${if (sort == choice) "✓ " else ""}${sortLabel(choice, trash)}") },
+                            onClick = { expanded = false; onSort(choice) },
+                        )
+                    }
+                }
+            }
+        }
         Row(
             modifier = Modifier.heightIn(min = 48.dp)
                 .toggleable(value = concealed, role = Role.Switch, onValueChange = onConcealedChange)
@@ -221,3 +225,6 @@ fun MediaPresentationControls(
         }
     }
 }
+
+private fun viewLabel(view: ContentView): String =
+    if (view == ContentView.GRID) utilityText("Grid", "Сетка") else utilityText("List", "Список")

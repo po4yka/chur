@@ -945,18 +945,22 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         }
     }
     if (choosingImportSource) {
+        var moreImportSources by remember { mutableStateOf(false) }
         PrivateAlertDialog(
             onDismissRequest = { choosingImportSource = false },
             title = { Text(utilityText("Import", "Импорт")) },
             text = {
                 Column {
                     TextButton(onClick = { choosingImportSource = false; importMedia(false) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Photos and videos", "Фото и видео")) }
-                    TextButton(onClick = { choosingImportSource = false; importMedia(true) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Full Live Photos (Photos access)", "Оригиналы Live Photo (доступ к приложению «Фото»)")) }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Media) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Media files", "Медиафайлы")) }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Audio) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Audio files", "Аудиофайлы")) }
-                    TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.LivePhoto) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Live Photo packages", "Пакеты Live Photo")) }
                     TextButton(onClick = { choosingImportSource = false; importFiles() }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Documents and files", "Документы и файлы")) }
-                    TextButton(onClick = { choosingImportSource = false; choosingArchiveImport = true }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Encrypted archive", "Зашифрованный архив")) }
+                    if (!moreImportSources) TextButton(onClick = { moreImportSources = true }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("More sources ▾", "Другие источники ▾")) }
+                    else {
+                        TextButton(onClick = { choosingImportSource = false; importMedia(true) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Full Live Photos (Photos access)", "Оригиналы Live Photo (доступ к приложению «Фото»)")) }
+                        TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Media) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Media files", "Медиафайлы")) }
+                        TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.Audio) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Audio files", "Аудиофайлы")) }
+                        TextButton(onClick = { choosingImportSource = false; importMediaFiles(IosMediaFileSource.LivePhoto) }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Live Photo packages", "Пакеты Live Photo")) }
+                        TextButton(onClick = { choosingImportSource = false; choosingArchiveImport = true }, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Encrypted archive", "Зашифрованный архив")) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { choosingImportSource = false }) { Text(utilityText("Cancel", "Отмена")) } },

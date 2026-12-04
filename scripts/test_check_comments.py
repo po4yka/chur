@@ -5,12 +5,14 @@ import contextlib
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("check_comments", Path(__file__).with_name("check-comments.py"))
 checker = importlib.util.module_from_spec(SPEC)
+sys.modules["check_comments"] = checker
 SPEC.loader.exec_module(checker)
 
 

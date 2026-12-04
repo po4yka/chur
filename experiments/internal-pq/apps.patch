@@ -1,8 +1,8 @@
 diff --git a/apps/iosApp/Chur.xcodeproj/project.pbxproj b/apps/iosApp/Chur.xcodeproj/project.pbxproj
-index da196d41..8250639d 100644
+index 9f38a48..fef7fb2 100644
 --- a/apps/iosApp/Chur.xcodeproj/project.pbxproj
 +++ b/apps/iosApp/Chur.xcodeproj/project.pbxproj
-@@ -228,6 +228,7 @@
+@@ -251,6 +251,7 @@
  			isa = PBXNativeTarget;
  			buildConfigurationList = DC6F1CF36C0FD1FAE79B32D6 /* Build configuration list for PBXNativeTarget "ChurShare" */;
  			buildPhases = (
@@ -10,7 +10,7 @@ index da196d41..8250639d 100644
  				F3612FA111273F5F19BFA0FB /* Sources */,
  			);
  			buildRules = (
-@@ -338,6 +339,25 @@
+@@ -383,6 +384,25 @@
  			shellPath = /bin/sh;
  			shellScript = "set -euo pipefail\n\"$SRCROOT/SpiritRenderer/stage-filament.sh\"\ncd \"$SRCROOT/../..\"\ncase \"$PLATFORM_NAME\" in\n  iphonesimulator) target=IosSimulatorArm64; directory=iosSimulatorArm64; triple=aarch64-apple-ios-sim ;;\n  iphoneos) target=IosArm64; directory=iosArm64; triple=aarch64-apple-ios ;;\n  *) echo \"Unsupported Apple platform: $PLATFORM_NAME\" >&2; exit 1 ;;\nesac\ncase \"$CONFIGURATION\" in\n  Debug|Release) ;;\n  *) echo \"Unsupported configuration: $CONFIGURATION\" >&2; exit 1 ;;\nesac\n./gradlew \":shared:app:link${CONFIGURATION}Framework${target}\"\nvariant=\"$(printf '%s' \"$CONFIGURATION\" | tr '[:upper:]' '[:lower:]')Framework\"\nmkdir -p \"$DERIVED_FILE_DIR\"\nditto \"shared/app/build/bin/$directory/$variant/ChurApp.framework\" \"$DERIVED_FILE_DIR/ChurApp.framework\"\nditto \"rust/target/$triple/${variant%Framework}/libchur_ffi.a\" \"$DERIVED_FILE_DIR/libchur_ffi.a\"\n";
  		};
@@ -36,7 +36,7 @@ index da196d41..8250639d 100644
  /* End PBXShellScriptBuildPhase section */
  
  /* Begin PBXSourcesBuildPhase section */
-@@ -444,6 +464,7 @@
+@@ -503,6 +523,7 @@
  				PRODUCT_BUNDLE_IDENTIFIER = dev.po4yka.chur;
  				SDKROOT = iphoneos;
  				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CHUR_FILAMENT";
@@ -44,7 +44,7 @@ index da196d41..8250639d 100644
  				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/SpiritRenderer/ChurSpirit-Bridging-Header.h";
  				SWIFT_VERSION = 5.0;
  				TARGETED_DEVICE_FAMILY = "1,2";
-@@ -519,6 +540,8 @@
+@@ -578,6 +599,8 @@
  				ARCHS = arm64;
  				CODE_SIGNING_ALLOWED = NO;
  				CODE_SIGN_ENTITLEMENTS = IncomingShare.entitlements;
@@ -53,7 +53,7 @@ index da196d41..8250639d 100644
  				INFOPLIST_FILE = ShareExtension/Info.plist;
  				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
  				LD_RUNPATH_SEARCH_PATHS = (
-@@ -526,9 +549,12 @@
+@@ -585,9 +608,12 @@
  					"@executable_path/Frameworks",
  					"@executable_path/../../Frameworks",
  				);
@@ -66,7 +66,7 @@ index da196d41..8250639d 100644
  				SWIFT_VERSION = 5.0;
  				TARGETED_DEVICE_FAMILY = "1,2";
  			};
-@@ -561,6 +587,8 @@
+@@ -620,6 +646,8 @@
  				ARCHS = arm64;
  				CODE_SIGNING_ALLOWED = NO;
  				CODE_SIGN_ENTITLEMENTS = IncomingShare.entitlements;
@@ -75,7 +75,7 @@ index da196d41..8250639d 100644
  				INFOPLIST_FILE = ShareExtension/Info.plist;
  				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
  				LD_RUNPATH_SEARCH_PATHS = (
-@@ -568,9 +596,12 @@
+@@ -627,9 +655,12 @@
  					"@executable_path/Frameworks",
  					"@executable_path/../../Frameworks",
  				);
@@ -88,7 +88,7 @@ index da196d41..8250639d 100644
  				SWIFT_VERSION = 5.0;
  				TARGETED_DEVICE_FAMILY = "1,2";
  			};
-@@ -601,6 +632,7 @@
+@@ -660,6 +691,7 @@
  				PRODUCT_BUNDLE_IDENTIFIER = dev.po4yka.chur;
  				SDKROOT = iphoneos;
  				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CHUR_FILAMENT";
@@ -97,15 +97,14 @@ index da196d41..8250639d 100644
  				SWIFT_VERSION = 5.0;
  				TARGETED_DEVICE_FAMILY = "1,2";
 diff --git a/apps/iosApp/Package.swift b/apps/iosApp/Package.swift
-index aff4d51c..cc7a9425 100644
+index 199ca4c..ad386f3 100644
 --- a/apps/iosApp/Package.swift
 +++ b/apps/iosApp/Package.swift
-@@ -1,12 +1,19 @@
+@@ -1,12 +1,18 @@
  // swift-tools-version: 6.0
 +import Foundation
  import PackageDescription
  
-+// build-inbox.sh stages the host archive here before the Swift tests link.
 +let inboxLibrary = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 +    .appendingPathComponent(".build/inbox-native/debug/libchur_ffi.a").path
 +
@@ -122,7 +121,7 @@ index aff4d51c..cc7a9425 100644
      ]
  )
 diff --git a/apps/iosApp/README.md b/apps/iosApp/README.md
-index f3c64c73..c31d172a 100644
+index 29a8f56..6265bb4 100644
 --- a/apps/iosApp/README.md
 +++ b/apps/iosApp/README.md
 @@ -26,6 +26,8 @@ xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur \
@@ -148,10 +147,10 @@ index f3c64c73..c31d172a 100644
  One MiB authenticated chunks bind the envelope header and chunk position.
  Random batch names and numbered ciphertext filenames reveal no source names.
 diff --git a/apps/iosApp/ShareExtension/ShareViewController.swift b/apps/iosApp/ShareExtension/ShareViewController.swift
-index bb5b6154..f0a5f79a 100644
+index 3566c11..b28803b 100644
 --- a/apps/iosApp/ShareExtension/ShareViewController.swift
 +++ b/apps/iosApp/ShareExtension/ShareViewController.swift
-@@ -62,7 +62,7 @@ final class ShareViewController: UIViewController {
+@@ -61,7 +61,7 @@ final class ShareViewController: UIViewController {
          }
          DispatchQueue.global(qos: .userInitiated).async {
              do {
@@ -161,10 +160,10 @@ index bb5b6154..f0a5f79a 100644
                  var completed = false
                  defer { if !completed { inbox.discard(batch) } }
 diff --git a/apps/iosApp/Sources/ChurApp.swift b/apps/iosApp/Sources/ChurApp.swift
-index fe497180..588bdf21 100644
+index bc699f3..2e996c9 100644
 --- a/apps/iosApp/Sources/ChurApp.swift
 +++ b/apps/iosApp/Sources/ChurApp.swift
-@@ -37,7 +37,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
+@@ -41,7 +41,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      try IncomingShareSelection.prepareScratch(self.incomingScratch)
                      self.incomingScratchReady = true
                  }
@@ -174,7 +173,7 @@ index fe497180..588bdf21 100644
                      prepared = try IncomingShareSelection(inbox: inbox, batch: batch,
                          scratch: self.incomingScratch, onExpired: { [weak self] in
 diff --git a/apps/iosApp/Sources/IncomingShareInbox.swift b/apps/iosApp/Sources/IncomingShareInbox.swift
-index 9b1ee912..0232ba99 100644
+index bd4057a..d2e1d67 100644
 --- a/apps/iosApp/Sources/IncomingShareInbox.swift
 +++ b/apps/iosApp/Sources/IncomingShareInbox.swift
 @@ -1,3 +1,4 @@
@@ -182,7 +181,7 @@ index 9b1ee912..0232ba99 100644
  import CryptoKit
  import Darwin
  import Foundation
-@@ -13,53 +14,108 @@ final class IncomingShareInbox: @unchecked Sendable {
+@@ -12,53 +13,108 @@ final class IncomingShareInbox: @unchecked Sendable {
      static let itemLimit = 64
      static let lifetime: TimeInterval = 24 * 60 * 60
      static let chunkSize = 1024 * 1024
@@ -325,16 +324,14 @@ index 9b1ee912..0232ba99 100644
      }
  
      private func locked<T>(_ body: () throws -> T) throws -> T {
-@@ -158,7 +214,7 @@ final class IncomingShareInbox: @unchecked Sendable {
+@@ -157,18 +213,13 @@ final class IncomingShareInbox: @unchecked Sendable {
                      guard used <= Self.totalLimit else { throw IncomingShareFailure.limit }
                  }
              }
 -            let overhead: Int64 = (size / Int64(Self.chunkSize) + 1) * 32 + 8192
 +            let overhead: Int64 = (size / Int64(Self.chunkSize) + 2) * 32 + 8192 + Int64(Self.magic.count) + Int64(CHUR_INBOX_ENVELOPE_LEN)
              guard size >= 0, size <= Self.entryLimit, size <= Self.totalLimit - used - overhead else { throw IncomingShareFailure.limit }
-             // Provider names are untrusted. A single Swift Character can contain
-             // thousands of combining scalars; bound UTF-8 bytes, not graphemes.
-@@ -166,12 +222,7 @@ final class IncomingShareInbox: @unchecked Sendable {
+             let cleanName = String(decoding: name.utf8.prefix(1024), as: UTF8.self)
              let cleanType = String(decoding: contentType.utf8.prefix(256), as: UTF8.self)
              let meta = Metadata(name: cleanName.isEmpty ? "Shared file" : cleanName, contentType: cleanType, size: size)
              let key = SymmetricKey(size: .bits256)
@@ -348,7 +345,7 @@ index 9b1ee912..0232ba99 100644
              let output = batch.appendingPathComponent(String(format: "%03d", own.count) + ".cipher")
              let fd = Darwin.open(output.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
              guard fd >= 0 else { throw IncomingShareFailure.unavailable }
-@@ -219,6 +270,7 @@ final class IncomingShareInbox: @unchecked Sendable {
+@@ -215,6 +266,7 @@ final class IncomingShareInbox: @unchecked Sendable {
          }
          return result
      }
@@ -356,7 +353,7 @@ index 9b1ee912..0232ba99 100644
      private static func readFrame(from reader: FileHandle, key: SymmetricKey, aad: Data, limit: Int) throws -> Data {
          let size = try exact(4, from: reader).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
          guard size >= 28, size <= limit + 28 else { throw IncomingShareFailure.invalid }
-@@ -231,10 +283,23 @@ final class IncomingShareInbox: @unchecked Sendable {
+@@ -226,10 +278,23 @@ final class IncomingShareInbox: @unchecked Sendable {
          guard fd >= 0 else { throw IncomingShareFailure.invalid }
          let reader = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
          do {
@@ -384,14 +381,14 @@ index 9b1ee912..0232ba99 100644
              var metadataBytes = try Self.readFrame(from: reader, key: key, aad: header + Self.number(0), limit: 8192)
              defer { metadataBytes.resetBytes(in: 0..<metadataBytes.count) }
              let meta = try JSONDecoder().decode(Metadata.self, from: metadataBytes)
-@@ -308,4 +373,5 @@ final class IncomingShareInbox: @unchecked Sendable {
+@@ -297,4 +362,5 @@ final class IncomingShareInbox: @unchecked Sendable {
              if metadata.size == 0 { guard try handle.read(upToCount: 1)?.isEmpty != false else { throw IncomingShareFailure.invalid } }
          }
      }
 +    #endif
  }
 diff --git a/apps/iosApp/Tests/IncomingShareInboxTests.swift b/apps/iosApp/Tests/IncomingShareInboxTests.swift
-index 6d8e24c8..83cd1417 100644
+index 6d8e24c..83cd141 100644
 --- a/apps/iosApp/Tests/IncomingShareInboxTests.swift
 +++ b/apps/iosApp/Tests/IncomingShareInboxTests.swift
 @@ -1,6 +1,6 @@
@@ -477,7 +474,7 @@ index 6d8e24c8..83cd1417 100644
      }
  }
 diff --git a/apps/iosApp/Tests/IncomingShareSelectionTests.swift b/apps/iosApp/Tests/IncomingShareSelectionTests.swift
-index 08da6074..e020fb60 100644
+index 08da607..e020fb6 100644
 --- a/apps/iosApp/Tests/IncomingShareSelectionTests.swift
 +++ b/apps/iosApp/Tests/IncomingShareSelectionTests.swift
 @@ -1,6 +1,6 @@
@@ -501,7 +498,7 @@ index 08da6074..e020fb60 100644
          try IncomingShareSelection.prepareScratch(scratch)
      }
 diff --git a/apps/iosApp/project.yml b/apps/iosApp/project.yml
-index 6f9d09a9..a47030ad 100644
+index 8964e3d..52eaee9 100644
 --- a/apps/iosApp/project.yml
 +++ b/apps/iosApp/project.yml
 @@ -68,6 +68,7 @@ targets:

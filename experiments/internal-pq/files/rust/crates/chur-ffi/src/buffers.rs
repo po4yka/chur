@@ -1,5 +1,8 @@
 use chur_core::{ChurStatus, Error, Result};
 
+/// # Safety
+///
+/// `out` points to at least 32 writable bytes.
 #[expect(unsafe_code, reason = "the caller's pointer contract is stated above")]
 pub(crate) unsafe fn write_secret(out: *mut u8, secret: &[u8; 32]) -> Result<()> {
     if out.is_null() {
@@ -14,6 +17,9 @@ pub(crate) unsafe fn write_secret(out: *mut u8, secret: &[u8; 32]) -> Result<()>
     Ok(())
 }
 
+/// # Safety
+///
+/// `out` must be null or point to a writable, aligned `T`.
 #[expect(unsafe_code, reason = "the caller's pointer contract is stated above")]
 pub(crate) unsafe fn write_out<T>(out: *mut T, value: T) -> Result<()> {
     if out.is_null() {
@@ -34,6 +40,9 @@ pub(crate) unsafe fn write_out<T>(out: *mut T, value: T) -> Result<()> {
     Ok(())
 }
 
+/// # Safety
+///
+/// `pointer` must be null or point to a valid, aligned `T`.
 #[expect(unsafe_code, reason = "the caller's pointer contract is stated above")]
 pub(crate) unsafe fn read_request<'a, T>(pointer: *const T) -> Result<&'a T> {
     if pointer.is_null() {

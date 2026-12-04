@@ -1,5 +1,8 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.app.theme.PrivateBoundaryMark
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Button
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -281,9 +284,12 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         )
         if (albums.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+                    modifier = Modifier.padding(ChurSpacing.gutter)) {
+                    PrivateBoundaryMark(size = 72.dp, media = true)
                     Text(utilityText("No albums yet", "Альбомов пока нет"), style = MaterialTheme.typography.titleMedium)
-                    Text(utilityText("Group objects you want to find together.", "Объединяйте в альбомы материалы, которые хотите находить вместе."), color = colors.inkMuted)
+                    Text(utilityText("Group items you want to find together.", "Объединяйте в альбомы материалы, которые хотите находить вместе."), color = colors.inkMuted, textAlign = TextAlign.Center)
+                    Button(onClick = actions.onCreateAlbum) { Text(utilityText("New album", "Новый альбом")) }
                 }
             }
         } else if (rows.isEmpty()) {

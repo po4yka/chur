@@ -161,6 +161,7 @@ class PrivateNotesAndroidTest {
         fixture.fieldAction("private-note-editor-scroll") {
             assertTrue(it.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 20_000f) == true)
         }
+        assertTrue(fixture.await { fixture.nodes().any { it.config.getOrNull(SemanticsProperties.TestTag) == "note-folder" && SemanticsProperties.Disabled !in it.config } })
         fixture.fieldAction("note-folder") { assertTrue(it.config.getOrNull(SemanticsActions.SetText)?.action?.invoke(androidx.compose.ui.text.AnnotatedString("Projects")) == true) }
         fixture.fieldAction("note-tags") { assertTrue(it.config.getOrNull(SemanticsActions.SetText)?.action?.invoke(androidx.compose.ui.text.AnnotatedString("todo\nPlan, do")) == true) }
         fixture.clickText("Apply organization")

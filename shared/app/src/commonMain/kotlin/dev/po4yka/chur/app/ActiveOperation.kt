@@ -23,8 +23,11 @@ data class ActiveOperation(
     val item: Int = 0,
     val items: Int = 0,
 ) {
-    val fraction: Float? get() = total.takeIf { it > 0 }
-        ?.let { (processed.coerceIn(0, it).toDouble() / it).toFloat() }
+    val fraction: Float? get() {
+        val part = total.takeIf { it > 0 }?.let { processed.coerceIn(0, it).toDouble() / it }
+        // A batch import reports each item from zero; the bar fills across the batch and never moves back.
+        return if (name == "import" && items > 1 && item > 0) ((item - 1 + (part ?: 0.0)) / items).toFloat() else part?.toFloat()
+    }
 
     /**
      * What the progress card reads: the work in the user's words and where it

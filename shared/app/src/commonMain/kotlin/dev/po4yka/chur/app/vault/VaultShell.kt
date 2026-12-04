@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -933,7 +934,9 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
                 )
             }
             if (state.tiles.isEmpty()) {
-                if (state.searchTerms.isBlank() && state.libraryScopeTitle == null && state.kinds == 0) EmptyLibrary(
+                // The progress card says an import runs; "empty" beside it reads as a failure.
+                if (state.operation?.name == "import") Spacer(Modifier.weight(1f))
+                else if (state.searchTerms.isBlank() && state.libraryScopeTitle == null && state.kinds == 0) EmptyLibrary(
                     onImport = actions.onImport.takeIf { state.operation == null },
                     albumName = album?.name,
                     modifier = Modifier.weight(1f),

@@ -701,7 +701,7 @@ class MediaImporterHostTest {
         }
 
         assertEquals("Importing item 2 of 3 · Preparing", fetching?.description)
-        assertEquals(0.4f, fetching?.fraction)
+        assertEquals(0.46666667f, fetching?.fraction) // item 2 of 3, 40 percent into it
         assertIs<MediaImporter.Outcome.Imported>(outcomes[0])
         assertEquals(listOf(outcomes[0], MediaImporter.Outcome.Refused(ChurStatus.CANCELLED)), outcomes)
         // The first item's copy was released, and the second was never opened.

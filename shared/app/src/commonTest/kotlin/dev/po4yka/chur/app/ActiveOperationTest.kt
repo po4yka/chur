@@ -91,6 +91,10 @@ class ActiveOperationTest {
         val encrypting = batch.copy(stage = 2, processed = 46, total = 100)
         assertEquals("Importing item 3 of 12 · Encrypting", encrypting.description)
         assertEquals("Importing item 3 of 12, 40 percent", encrypting.spoken)
+        // The bar counts the whole batch: two items done, and none of the third while it has no total.
+        assertEquals(0.1667f, batch.fraction!!, 0.001f)
+        assertEquals(0.205f, encrypting.fraction!!, 0.001f)
+        assertEquals(0.46f, encrypting.copy(item = 1, items = 1).fraction)
         assertEquals("Importing item 3 of 12 · Adding to library", batch.copy(stage = 4).description)
         assertEquals("Importing item 3 of 12, Adding to library", batch.copy(stage = 4).spoken)
         assertEquals("Importing · Encrypting", encrypting.copy(item = 1, items = 1).description)

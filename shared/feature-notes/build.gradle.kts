@@ -9,7 +9,11 @@ kotlin {
 
     android {
         namespace = "dev.po4yka.chur.notes"
-        compileSdk = libs.versions.androidCompileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.androidCompileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.androidCompileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.androidMinSdk.get().toInt()
         withHostTest {}
     }

@@ -15,10 +15,11 @@ if (releaseVaultTest) layout.buildDirectory.set(layout.projectDirectory.dir("bui
 
 android {
     namespace = "dev.po4yka.chur.android"
-    compileSdk =
-        libs.versions.androidCompileSdk
-            .get()
-            .toInt()
+    compileSdk {
+        version = release(libs.versions.androidCompileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.androidCompileSdkMinor.get().toInt()
+        }
+    }
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {

@@ -5,11 +5,16 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import dev.po4yka.chur.app.initializeComposeGraphicsForTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ThumbnailMosaicIosTest {
+    @BeforeTest
+    fun initializeGraphics() = initializeComposeGraphicsForTest()
+
     @Test
     fun square_portrait_and_panorama_use_only_the_center_square() {
         for ((width, height) in listOf(32 to 32, 16 to 48, 64 to 16)) {

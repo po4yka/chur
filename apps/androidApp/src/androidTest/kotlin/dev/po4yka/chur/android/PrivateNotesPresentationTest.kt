@@ -38,8 +38,6 @@ import dev.po4yka.chur.app.vault.PrivateNotesScreen
 import dev.po4yka.chur.ffi.PrivateNote
 import dev.po4yka.chur.ffi.PrivateNoteSummary
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -394,32 +392,60 @@ class PrivateNotesPresentationTest {
             }
         }
         fun capture(name: String, dialog: Boolean = false) {
-            val bounds = Rect()
-            val ready = CountDownLatch(1)
+            lateinit var target: View
             main {
                 (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .hideSoftInputFromWindow(view.windowToken, 0)
-                val target = if (dialog) WindowInspector.getGlobalWindowViews().first { root -> root.roots()
+                target = if (dialog) WindowInspector.getGlobalWindowViews().first { root -> root.roots()
                     .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
                     .any { n -> n.labels.any { "Save changes before leaving?" in it } } } else view
-                target.invalidateTree(); target.requestLayout()
-                target.postOnAnimation { target.invalidateTree(); target.postOnAnimation { ready.countDown() } }
-                val position = IntArray(2); target.getLocationOnScreen(position)
-                bounds.set(position[0], position[1], position[0] + target.width, position[1] + target.height)
             }
-            assertTrue(ready.await(5, TimeUnit.SECONDS))
-            instrumentation.waitForIdleSync()
-            val screen = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-            try {
-                assertTrue(bounds.intersect(0, 0, screen.width, screen.height))
-                val crop = Bitmap.createBitmap(screen, bounds.left, bounds.top, bounds.width(), bounds.height())
-                try {
-                    val colors = mutableSetOf<Int>()
-                    for (y in 0 until crop.height step 4) for (x in 0 until crop.width step 4) colors.add(crop.getPixel(x, y))
-                    assertTrue("public fixture capture must not be blank", colors.size > 16)
-                    File(requireNotNull(activity.getExternalFilesDir(null)), name).outputStream().use { assertTrue(crop.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                } finally { if (crop !== screen) crop.recycle() }
-            } finally { screen.recycle() }
+            val deadline = SystemClock.uptimeMillis() + 5_000
+            var focused = false
+            var colorCount = 0
+            do {
+                val bounds = Rect()
+                main {
+                    focused = target.hasWindowFocus()
+                    if (focused && target.isShown) {
+                        val position = IntArray(2)
+                        target.getLocationOnScreen(position)
+                        bounds.set(position[0], position[1], position[0] + target.width, position[1] + target.height)
+                        target.invalidateTree()
+                    }
+                }
+                if (!bounds.isEmpty) {
+                    instrumentation.waitForIdleSync()
+                    val screen = instrumentation.uiAutomation.takeScreenshot()
+                    if (screen != null) {
+                        try {
+                            if (bounds.intersect(0, 0, screen.width, screen.height)) {
+                                val crop = Bitmap.createBitmap(screen, bounds.left, bounds.top, bounds.width(), bounds.height())
+                                try {
+                                    val colors = mutableSetOf<Int>()
+                                    for (y in 0 until crop.height step 4) for (x in 0 until crop.width step 4) {
+                                        colors.add(crop.getPixel(x, y))
+                                    }
+                                    colorCount = colors.size
+                                    if (colorCount > 16) {
+                                        File(requireNotNull(activity.getExternalFilesDir(null)), name).outputStream().use {
+                                            assertTrue(crop.compress(Bitmap.CompressFormat.PNG, 100, it))
+                                        }
+                                        return
+                                    }
+                                } finally { if (crop !== screen) crop.recycle() }
+                            }
+                        } finally { screen.recycle() }
+                    }
+                }
+                SystemClock.sleep(50)
+            } while (SystemClock.uptimeMillis() < deadline)
+            var secure: Boolean? = null
+            main {
+                val params = target.rootView.layoutParams as? android.view.WindowManager.LayoutParams
+                secure = params?.let { it.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0 }
+            }
+            throw AssertionError("public fixture capture must not be blank: $name (focused=$focused, secure=$secure, colors=$colorCount)")
         }
     }
     private val SemanticsNode.labels get() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +

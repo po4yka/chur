@@ -9,6 +9,7 @@ composeMaterial3 = "1.13.0"
 
 androidMinSdk = "29"
 androidCompileSdk = "37"
+androidCompileSdkMinor = "1"
 androidTargetSdk = "37"
 
 ndk = "30.0.16248370"

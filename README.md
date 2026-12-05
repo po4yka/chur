@@ -225,7 +225,7 @@ The checked-in version catalog, wrapper, and Cargo manifests are the version sou
 | Local recognition | bundled Tesseract4Android 4.9.0 English/Russian models; Apple Vision |
 | Device sync | Direct ephemeral TCP, native authenticated encryption |
 | Serialization | kotlinx.serialization for host/control records; Rust owns canonical bytes |
-| Android host | API 29 minimum, API 37 compile/target, pinned NDK |
+| Android host | API 29 minimum, API 37.1 compile, API 37 target, pinned NDK |
 | iOS host | UIKit, Compose framework, embedded Share Extension, iOS 18.0 minimum |
 | Build | Gradle 9.8.1, AGP 9.4.1, JDK 21, pinned Rust toolchain, Xcode 27 for local host builds |
 | Native boundary | hand-written C ABI 6.0, JNI on Android, cinterop and Swift C calls on iOS |

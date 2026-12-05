@@ -11,12 +11,17 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.initializeComposeGraphicsForTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class MosaicRasterIosTest {
+    @BeforeTest
+    fun initializeGraphics() = initializeComposeGraphicsForTest()
+
     @Test
     fun an_opaque_frame_has_no_feather_and_a_replacement_frame_clears_old_pixels() {
         val raster = raster(feather = false)

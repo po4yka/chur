@@ -230,6 +230,8 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}
           restore-keys: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+      - name: install the Android compile SDK
+        run: bash scripts/install-android-compile-sdk.sh
       - name: install the pinned toolchain
         working-directory: rust
         run: rustup show
@@ -260,6 +262,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: install the Android compile SDK
+        run: bash scripts/install-android-compile-sdk.sh
       - name: install the pinned toolchain
         working-directory: rust
         run: rustup show
@@ -501,6 +505,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: install the Android compile SDK
+        if: matrix.target == 'android'
+        run: bash scripts/install-android-compile-sdk.sh
       - name: install the Rust checks for the pinned toolchain
         if: matrix.target == 'test'
         working-directory: rust

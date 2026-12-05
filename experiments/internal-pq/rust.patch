@@ -1,5 +1,5 @@
 diff --git a/rust/Cargo.lock b/rust/Cargo.lock
-index 4d3d5d2..5fbe18f 100644
+index 114bfb4350b4c9ed0f8ca7fe822218fba924b3c2..610be4119e497fdc1fc3142a4798795734059eb7 100644
 --- a/rust/Cargo.lock
 +++ b/rust/Cargo.lock
 @@ -270,6 +270,8 @@ dependencies = [
@@ -35,8 +35,8 @@ index 4d3d5d2..5fbe18f 100644
 +
  [[package]]
  name = "constant_time_eq"
- version = "0.4.2"
-@@ -442,6 +450,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ version = "0.6.2"
+@@ -445,6 +453,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
  dependencies = [
   "hybrid-array",
@@ -44,7 +44,7 @@ index 4d3d5d2..5fbe18f 100644
  ]
  
  [[package]]
-@@ -462,7 +471,6 @@ dependencies = [
+@@ -465,7 +474,6 @@ dependencies = [
   "cfg-if",
   "cpufeatures",
   "curve25519-dalek-derive",
@@ -52,7 +52,7 @@ index 4d3d5d2..5fbe18f 100644
   "fiat-crypto",
   "rustc_version",
   "subtle",
-@@ -480,6 +488,16 @@ dependencies = [
+@@ -483,6 +491,16 @@ dependencies = [
   "syn 2.0.119",
  ]
  
@@ -69,7 +69,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "digest"
  version = "0.11.3"
-@@ -491,28 +509,6 @@ dependencies = [
+@@ -494,28 +512,6 @@ dependencies = [
   "zeroize",
  ]
  
@@ -98,7 +98,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "fallible-iterator"
  version = "0.3.0"
-@@ -603,9 +599,14 @@ dependencies = [
+@@ -606,9 +602,14 @@ dependencies = [
   "getrandom",
   "hkdf",
   "hybrid-array",
@@ -113,7 +113,7 @@ index 4d3d5d2..5fbe18f 100644
   "x25519-dalek",
   "zeroize",
  ]
-@@ -616,6 +617,7 @@ version = "0.4.15"
+@@ -619,6 +620,7 @@ version = "0.4.15"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
  dependencies = [
@@ -121,7 +121,7 @@ index 4d3d5d2..5fbe18f 100644
   "typenum",
   "zeroize",
  ]
-@@ -873,6 +875,26 @@ version = "0.1.0"
+@@ -876,6 +878,26 @@ version = "0.1.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "fb9652713a34bd7a2f539adcab233163943bed9c685970db62eb3cb264d625a1"
  
@@ -148,7 +148,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "libc"
  version = "0.2.191"
-@@ -914,6 +936,49 @@ version = "2.8.3"
+@@ -917,6 +939,49 @@ version = "2.8.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
  
@@ -198,7 +198,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "moxcms"
  version = "0.8.1"
-@@ -992,6 +1057,16 @@ version = "0.2.19"
+@@ -995,6 +1060,16 @@ version = "0.2.19"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
  
@@ -215,7 +215,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "pkg-config"
  version = "0.3.34"
-@@ -1197,6 +1272,28 @@ dependencies = [
+@@ -1206,6 +1281,28 @@ dependencies = [
   "digest",
  ]
  
@@ -244,7 +244,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "shlex"
  version = "2.0.1"
-@@ -1208,6 +1305,9 @@ name = "signature"
+@@ -1217,6 +1314,9 @@ name = "signature"
  version = "3.0.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
@@ -254,7 +254,7 @@ index 4d3d5d2..5fbe18f 100644
  
  [[package]]
  name = "simd_cesu8"
-@@ -1231,6 +1331,25 @@ version = "1.16.4"
+@@ -1240,6 +1340,25 @@ version = "1.16.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
  
@@ -280,7 +280,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "sqlcipher-src"
  version = "420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2"
-@@ -1336,6 +1455,17 @@ dependencies = [
+@@ -1345,6 +1464,17 @@ dependencies = [
   "once_cell",
  ]
  
@@ -298,7 +298,7 @@ index 4d3d5d2..5fbe18f 100644
  [[package]]
  name = "typenum"
  version = "1.20.1"
-@@ -1419,6 +1549,20 @@ dependencies = [
+@@ -1428,6 +1558,20 @@ dependencies = [
   "windows-link",
  ]
  
@@ -320,7 +320,7 @@ index 4d3d5d2..5fbe18f 100644
  name = "x25519-dalek"
  version = "3.0.0"
 diff --git a/rust/Cargo.toml b/rust/Cargo.toml
-index 362c198..79cd204 100644
+index c19077c509f00207087a434c95e10d773018d673..910bb389d6b007cd1aa42996439b3f5e43086a8a 100644
 --- a/rust/Cargo.toml
 +++ b/rust/Cargo.toml
 @@ -33,9 +33,9 @@ chur-sync-protocol = { path = "crates/chur-sync-protocol", version = "0.1.0" }
@@ -328,8 +328,8 @@ index 362c198..79cd204 100644
  blake3 = { version = "1", features = ["zeroize"] }
  chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 -ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
--hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "getrandom", "x25519", "chacha"] }
-+hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "getrandom", "x25519", "chacha", "mlkem"] }
+-hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "getrandom", "x25519", "chacha"] }
++hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "getrandom", "x25519", "chacha", "mlkem"] }
  x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 +ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc", "zeroize"] }
  getrandom = "0.4"
@@ -6896,7 +6896,7 @@ index 4f4bdae..3f3512b 100644
      .expect("operation");
  
 diff --git a/rust/fuzz/Cargo.lock b/rust/fuzz/Cargo.lock
-index dcb2a76..ed6c6f7 100644
+index c47358d138bfff671d03e04dfcfec24d018af049..a43c0b08da588ec5bdb9ea6310558412aecd90db 100644
 --- a/rust/fuzz/Cargo.lock
 +++ b/rust/fuzz/Cargo.lock
 @@ -200,6 +200,8 @@ dependencies = [
@@ -6930,8 +6930,8 @@ index dcb2a76..ed6c6f7 100644
 +
  [[package]]
  name = "constant_time_eq"
- version = "0.4.2"
-@@ -313,6 +319,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ version = "0.6.2"
+@@ -316,6 +322,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
  dependencies = [
   "hybrid-array",
@@ -6939,7 +6939,7 @@ index dcb2a76..ed6c6f7 100644
  ]
  
  [[package]]
-@@ -333,7 +340,6 @@ dependencies = [
+@@ -336,7 +343,6 @@ dependencies = [
   "cfg-if",
   "cpufeatures",
   "curve25519-dalek-derive",
@@ -6947,7 +6947,7 @@ index dcb2a76..ed6c6f7 100644
   "fiat-crypto",
   "rustc_version",
   "subtle",
-@@ -351,6 +357,16 @@ dependencies = [
+@@ -354,6 +360,16 @@ dependencies = [
   "syn 2.0.119",
  ]
  
@@ -6964,7 +6964,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "derive_arbitrary"
  version = "1.5.0"
-@@ -359,7 +375,7 @@ checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+@@ -362,7 +378,7 @@ checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
  dependencies = [
   "proc-macro2",
   "quote",
@@ -6973,7 +6973,7 @@ index dcb2a76..ed6c6f7 100644
  ]
  
  [[package]]
-@@ -372,28 +388,6 @@ dependencies = [
+@@ -375,28 +391,6 @@ dependencies = [
   "zeroize",
  ]
  
@@ -7002,7 +7002,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "fallible-iterator"
  version = "0.3.0"
-@@ -456,9 +450,14 @@ dependencies = [
+@@ -459,9 +453,14 @@ dependencies = [
   "getrandom",
   "hkdf",
   "hybrid-array",
@@ -7017,7 +7017,7 @@ index dcb2a76..ed6c6f7 100644
   "x25519-dalek",
   "zeroize",
  ]
-@@ -469,6 +468,7 @@ version = "0.4.15"
+@@ -472,6 +471,7 @@ version = "0.4.15"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
  dependencies = [
@@ -7025,7 +7025,7 @@ index dcb2a76..ed6c6f7 100644
   "typenum",
   "zeroize",
  ]
-@@ -675,6 +675,26 @@ dependencies = [
+@@ -678,6 +678,26 @@ dependencies = [
   "tracing",
  ]
  
@@ -7052,7 +7052,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "libc"
  version = "0.2.191"
-@@ -710,6 +730,49 @@ version = "2.8.3"
+@@ -713,6 +733,49 @@ version = "2.8.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
  
@@ -7102,7 +7102,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "moxcms"
  version = "0.8.1"
-@@ -782,6 +845,16 @@ version = "0.2.19"
+@@ -785,6 +848,16 @@ version = "0.2.19"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
  
@@ -7119,7 +7119,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "pkg-config"
  version = "0.3.34"
-@@ -899,7 +972,7 @@ checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+@@ -908,7 +981,7 @@ checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
  dependencies = [
   "proc-macro2",
   "quote",
@@ -7128,7 +7128,7 @@ index dcb2a76..ed6c6f7 100644
  ]
  
  [[package]]
-@@ -926,6 +999,28 @@ dependencies = [
+@@ -935,6 +1008,28 @@ dependencies = [
   "digest",
  ]
  
@@ -7157,7 +7157,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "shlex"
  version = "2.0.1"
-@@ -937,6 +1032,9 @@ name = "signature"
+@@ -946,6 +1041,9 @@ name = "signature"
  version = "3.0.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
@@ -7167,7 +7167,7 @@ index dcb2a76..ed6c6f7 100644
  
  [[package]]
  name = "smallvec"
-@@ -944,6 +1042,25 @@ version = "1.16.4"
+@@ -953,6 +1051,25 @@ version = "1.16.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
  
@@ -7193,7 +7193,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "sqlcipher-src"
  version = "420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2"
-@@ -980,9 +1097,9 @@ dependencies = [
+@@ -989,9 +1106,9 @@ dependencies = [
  
  [[package]]
  name = "syn"
@@ -7205,7 +7205,7 @@ index dcb2a76..ed6c6f7 100644
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -1006,7 +1123,7 @@ checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+@@ -1015,7 +1132,7 @@ checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
  dependencies = [
   "proc-macro2",
   "quote",
@@ -7214,7 +7214,7 @@ index dcb2a76..ed6c6f7 100644
  ]
  
  [[package]]
-@@ -1034,6 +1151,17 @@ dependencies = [
+@@ -1043,6 +1160,17 @@ dependencies = [
   "once_cell",
  ]
  
@@ -7232,7 +7232,7 @@ index dcb2a76..ed6c6f7 100644
  [[package]]
  name = "typenum"
  version = "1.20.1"
-@@ -1071,6 +1199,20 @@ version = "0.2.15"
+@@ -1080,6 +1208,20 @@ version = "0.2.15"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
  

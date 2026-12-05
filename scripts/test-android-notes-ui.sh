@@ -111,6 +111,18 @@ actual_sdk=$("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r'
 [[ "$actual_sdk" == "$sdk" ]] || { echo "Expected API $sdk, got $actual_sdk" >&2; exit 1; }
 
 if [[ "$sdk" == 37 ]]; then
+    timeout 90 "$adb" -s "$serial" shell am wait-for-broadcast-idle > "$results/boot-idle.txt" 2>&1
+    home_component="$(timeout 15 "$adb" -s "$serial" shell cmd package resolve-activity --brief --user 0 \
+        -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -n 1)"
+    home_package="${home_component%%/*}"
+    focus="$(timeout 15 "$adb" -s "$serial" shell dumpsys window displays | tr -d '\r' | sed -n '/mCurrentFocus=/p')"
+    printf '%s\n' "$focus" > "$results/release-window.txt"
+    if [[ "$home_component" == */* && "$home_package" =~ ^([A-Za-z0-9_]+[.])+[A-Za-z0-9_]+$ \
+        && "$home_package" != "$application" && "$focus" == *"Application Not Responding: $home_package}"* ]]; then
+        timeout 15 "$adb" -s "$serial" shell am force-stop --user 0 "$home_package"
+        timeout 30 "$adb" -s "$serial" shell am start -W --user 0 \
+            -a android.intent.action.MAIN -c android.intent.category.HOME > "$results/home-restart.txt" 2>&1
+    fi
     release="$repository_root/apps/androidApp/build/release-vault-test/outputs/apk"
     timeout 90 "$adb" -s "$serial" install -t "$release/release/androidApp-release.apk"
     timeout 90 "$adb" -s "$serial" install -t "$release/androidTest/release/androidApp-release-androidTest.apk"

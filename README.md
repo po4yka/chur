@@ -216,7 +216,7 @@ The checked-in version catalog, wrapper, and Cargo manifests are the version sou
 
 | Area | Implementation |
 | --- | --- |
-| Shared UI | Kotlin 2.4.20, Compose Multiplatform 1.12.1, Material 3 1.9.0 |
+| Shared UI | Kotlin, Compose Multiplatform, and Material 3 ([version catalog](gradle/libs.versions.toml)) |
 | Navigation and state | shared route state, `ChurController`, StateFlow, coroutines |
 | Composition | explicit host construction and session-scoped owners |
 | Public persistence | JSON Notes, platform preferences, local public camera files |
@@ -227,8 +227,8 @@ The checked-in version catalog, wrapper, and Cargo manifests are the version sou
 | Serialization | kotlinx.serialization for host/control records; Rust owns canonical bytes |
 | Android host | API 29 minimum, API 37.1 compile, API 37 target, pinned NDK |
 | iOS host | UIKit, Compose framework, embedded Share Extension, iOS 18.0 minimum |
-| Build | Gradle 9.8.1, AGP 9.4.1, JDK 21, pinned Rust toolchain, Xcode 27 for local host builds |
-| Native boundary | hand-written C ABI 6.0, JNI on Android, cinterop and Swift C calls on iOS |
+| Build | [Gradle wrapper](gradle/wrapper/gradle-wrapper.properties), AGP ([version catalog](gradle/libs.versions.toml)), and pinned JDK, Rust, and Xcode ([development guide](DEVELOPMENT.md#target-toolchain)) |
+| Native boundary | [Hand-written C ABI](rust/crates/chur-ffi/src/lib.rs), JNI on Android, cinterop and Swift C calls on iOS |
 | Cryptography | XChaCha20-Poly1305, Argon2id, HKDF-SHA-256, HPKE, Ed25519 |
 
 Room, DataStore, Koin, Coil, Navigation 3, Kermit, and generated UniFFI bindings are not part of the current dependency graph. Do not infer a dependency from an illustrative interface in a design document.

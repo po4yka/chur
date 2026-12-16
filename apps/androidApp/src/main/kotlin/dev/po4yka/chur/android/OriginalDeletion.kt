@@ -22,17 +22,71 @@ import androidx.compose.ui.platform.LocalContext
 import dev.po4yka.chur.app.ChurController
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.SourceDeletionCopy
+import dev.po4yka.chur.vault.VaultState
+import java.io.DataInputStream
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val originalLocation: String get() = utilityText("your Photos or Files app", "приложение «Фото» или «Файлы»")
 
+internal class ImportedOriginal(val uri: Uri, val objectId: ByteArray, val generation: Long)
+
+internal fun matchesImportedBytes(source: InputStream, size: Long, read: (Long, Int) -> ByteArray): Boolean {
+    if (size <= 0L) return false
+    val input = DataInputStream(source)
+    var offset = 0L
+    while (offset < size) {
+        val length = minOf(size - offset, 256L * 1024).toInt()
+        val expected = read(offset, length)
+        val actual = ByteArray(length)
+        try {
+            if (expected.size != length) return false
+            input.readFully(actual)
+            if (!actual.contentEquals(expected)) return false
+        } catch (_: java.io.EOFException) {
+            return false
+        } finally {
+            expected.fill(0)
+            actual.fill(0)
+        }
+        offset += length
+    }
+    return input.read() == -1
+}
+
+private suspend fun ImportedOriginal.verifiedRow(resolver: ContentResolver, controller: ChurController): Uri? {
+    val row = originalRow(resolver, uri) ?: return null
+    val vault = controller.vault
+    return try {
+        val reader = vault.leaseReader(objectId, expectedGeneration = generation)
+        try {
+            val info = vault.readerContentInfo(reader)
+            if (!info.complete) return null
+            resolver.openInputStream(row)?.use { source ->
+                row.takeIf {
+                    matchesImportedBytes(source, info.plaintextSize) { offset, length ->
+                        vault.readLeased(reader, offset, length)
+                    }
+                }
+            }
+        } finally {
+            vault.releaseReader(reader)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
-internal fun rememberOriginalDeletion(controller: ChurController): (List<Uri>) -> Unit {
+internal fun rememberOriginalDeletion(controller: ChurController): (List<ImportedOriginal>) -> Unit {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var picked by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var picked by remember { mutableStateOf<List<ImportedOriginal>>(emptyList()) }
     var found by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var prompt by remember { mutableStateOf<Long?>(null) }
     val answered = {
@@ -51,8 +105,9 @@ internal fun rememberOriginalDeletion(controller: ChurController): (List<Uri>) -
     val access = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (!answered()) return@rememberLauncherForActivityResult
         scope.launch {
-            found = withContext(Dispatchers.IO) { picked.mapNotNull { originalRow(resolver, it) } }
-            val request = if (found.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            found = withContext(Dispatchers.IO) { picked.mapNotNull { it.verifiedRow(resolver, controller) } }
+            val current = (controller.vaultState.value as? VaultState.Unlocked)?.generation
+            val request = if (found.isNotEmpty() && picked.all { it.generation == current } && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 runCatching { MediaStore.createDeleteRequest(resolver, found) }.getOrNull()
             } else {
                 null
@@ -72,7 +127,7 @@ internal fun rememberOriginalDeletion(controller: ChurController): (List<Uri>) -
             finish(0)
         } else {
             prompt = controller.beginPrompt()
-            access.launch(readPermissions(resolver, uris))
+            access.launch(readPermissions(resolver, uris.map { it.uri }))
         }
     }
 }

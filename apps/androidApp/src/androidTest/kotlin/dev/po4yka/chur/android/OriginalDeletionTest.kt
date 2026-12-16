@@ -61,6 +61,18 @@ class OriginalDeletionTest {
     }
 
     @Test
+    fun reviewRequiresTheExactCommittedBytesAcrossChunkBoundaries() {
+        val saved = ByteArray(262145) { it.toByte() }
+        fun eligible(current: ByteArray) = matchesImportedBytes(current.inputStream(), saved.size.toLong()) { offset, length ->
+            saved.copyOfRange(offset.toInt(), offset.toInt() + length)
+        }
+        assertTrue(eligible(saved))
+        assertTrue(!eligible(saved.copyOf().apply { this[lastIndex] = 42 }))
+        assertTrue(!eligible(saved.copyOf(saved.size - 1)))
+        assertTrue(!eligible(saved + 1.toByte()))
+    }
+
+    @Test
     fun arbitraryMediaPathCannotBorrowALocalId() {
         val source = Uri.parse("content://media/other/42")
         assertNull(originalRow(ContentResolver.wrap(SourceProvider(source)), source))

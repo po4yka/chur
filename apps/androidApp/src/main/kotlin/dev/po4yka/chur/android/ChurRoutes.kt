@@ -91,7 +91,6 @@ import dev.po4yka.chur.app.vault.RecoveryPhraseScreen
 import dev.po4yka.chur.app.vault.RecoveryScreen
 import dev.po4yka.chur.app.vault.RestoreBackupScreen
 import dev.po4yka.chur.app.vault.SourceDeletionDialog
-import dev.po4yka.chur.app.vault.importedOriginals
 import dev.po4yka.chur.app.vault.ThumbnailCache
 import dev.po4yka.chur.app.vault.ThumbnailRendition
 import dev.po4yka.chur.app.vault.rememberGalleryThumbnails
@@ -714,7 +713,7 @@ private fun VaultRoute(controller: ChurController) {
     }
     var choosingImport by remember { mutableStateOf(false) }
     var importAlbumId by remember { mutableStateOf<ByteArray?>(null) }
-    var originals by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var originals by remember { mutableStateOf<List<ImportedOriginal>>(emptyList()) }
     val launcherRequest by controller.launcherRequest.collectAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val guideNavigationBusy = incomingShare != null || shellNavigationBusy || privateNotesBusy || selection.isNotEmpty() ||
@@ -802,8 +801,14 @@ private fun VaultRoute(controller: ChurController) {
         importAlbumId = null
         if (uris.isNotEmpty()) {
             scope.launch {
-                val outcomes = controller.importAll(importer, uris.size, albumId) { index, _ -> codec.open(uris[index]) }
-                if (controller.vaultState.value is VaultState.Unlocked) originals = importedOriginals(uris, outcomes)
+                val outcomes = controller.importAll(importer, uris.size, albumId, generation) { index, _ -> codec.open(uris[index]) }
+                if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
+                    originals = outcomes.mapIndexedNotNull { index, outcome ->
+                        (outcome as? MediaImporter.Outcome.Imported)?.let {
+                            ImportedOriginal(uris[index], it.objectId, generation)
+                        }
+                    }
+                }
             }
         }
     }

@@ -115,9 +115,10 @@ class ChurController(
     private var launcherToken = 0L
     private var launcherNavigationBusy = false
     private var guideNavigationBusy = false
-    private var launcherLocking = false
+    private val lifecycle = SessionCoordinator()
+    private val lockEpoch get() = lifecycle.epoch
+    private val launcherLocking get() = lifecycle.closing
     private var pendingLock: Job? = null
-    private var cleanupToken = 0L
     private val appleEntryMutex = Mutex()
     private val _launcherRequest = MutableStateFlow<LauncherRequest?>(null)
     val launcherRequest: StateFlow<LauncherRequest?> = _launcherRequest.asStateFlow()
@@ -148,7 +149,6 @@ class ChurController(
     private var operationToken = 0L
     private val _recoveryPhrase = MutableStateFlow<String?>(null)
     private val _deviceUnlockOffered = MutableStateFlow(false)
-    private val _unlocking = MutableStateFlow(false)
 
     private val thumbnails = ThumbnailCache()
 
@@ -276,7 +276,6 @@ class ChurController(
 
     private var prompts = 0
     private var promptEpoch = 0L
-    private var lockEpoch = 0L
 
     private var promptHeldLock = false
 
@@ -319,7 +318,7 @@ class ChurController(
 
     val deviceUnlockOffered: StateFlow<Boolean> = _deviceUnlockOffered.asStateFlow()
 
-    val unlocking: StateFlow<Boolean> = _unlocking.asStateFlow()
+    val unlocking: StateFlow<Boolean> = lifecycle.unlocking
 
     val vault: VaultRepository get() = repository
 
@@ -419,7 +418,7 @@ class ChurController(
         val action = pendingLauncherAction ?: return
         when (val state = repository.state.value) {
             is VaultState.Unlocked -> {
-                if (_unlocking.value && _route.value != AppRoute.Vault) return
+                if (unlocking.value && _route.value != AppRoute.Vault) return
                 privacy.setEnabled(true)
                 if (_route.value != AppRoute.Vault) setRoute(AppRoute.Vault)
                 _launcherRequest.value = LauncherRequest(launcherToken, action, state.generation)
@@ -447,21 +446,18 @@ class ChurController(
         }
     }
 
-    private var phraseRequested = false
-    private var entryRequestToken = 0L
     private val nativeEntries = MutableStateFlow<Set<CompletableDeferred<Unit>>>(emptySet())
 
     private fun requestPhrase(body: suspend () -> Unit) {
-        if (phraseRequested || _unlocking.value || _recoveryPhrase.value != null) return
-        phraseRequested = true
-        val token = ++entryRequestToken
+        if (_recoveryPhrase.value != null) return
+        val token = lifecycle.begin(SessionCoordinator.Entry.PHRASE) ?: return
         val epoch = lockEpoch
         guarded {
             try {
-                if (token != entryRequestToken || !awaitLockCleanup(epoch)) return@guarded
+                if (!lifecycle.current(token) || !awaitLockCleanup(epoch)) return@guarded
                 body()
             } finally {
-                if (token == entryRequestToken) phraseRequested = false
+                lifecycle.finish(token)
             }
         }
     }
@@ -493,14 +489,13 @@ class ChurController(
 
     fun acknowledgeRecoveryPhrase() {
         if (_recoveryPhrase.value == null) return
+        val token = lifecycle.begin(SessionCoordinator.Entry.PHRASE) ?: return
         _recoveryPhrase.value = null
         val creating = vaultState.value is VaultState.Creating
         val epoch = lockEpoch
-        phraseRequested = true
-        val token = ++entryRequestToken
         guarded {
             try {
-                if (token != entryRequestToken || epoch != lockEpoch) return@guarded
+                if (!lifecycle.current(token) || epoch != lockEpoch) return@guarded
                 val confirmed = nativeEntry(epoch) { repository.confirmRecoveryPhrase() }
                 if (epoch != lockEpoch) {
                     closeStaleSession()
@@ -513,7 +508,7 @@ class ChurController(
                     say(utilityText("This recovery phrase was not saved.", "Не удалось сохранить фразу восстановления."))
                 }
             } finally {
-                if (token == entryRequestToken) phraseRequested = false
+                lifecycle.finish(token)
             }
         }
     }
@@ -777,19 +772,15 @@ class ChurController(
         reencryption?.cancel()
         reencryption = null
         _reencryptionNotice.value = null
-        lockEpoch += 1
-        entryRequestToken += 1
-        phraseRequested = false
-        _unlocking.value = false
+        lifecycle.conceal()
         clearPrivateProjections()
-        launcherLocking = true
         setRoute(if (_appLockEnabled.value) AppRoute.AppUnlock else AppRoute.PublicShell)
     }
 
     private fun queueNativeLock(reason: LockReason, drafts: List<LockDrafts.Save> = emptyList()) {
         val previous = pendingLock
         val epoch = lockEpoch
-        val token = ++cleanupToken
+        val token = lifecycle.beginCleanup()
         val entriesBeforeLock = nativeEntries.value
         pendingLock = scope.launch {
             previous?.join()
@@ -806,9 +797,8 @@ class ChurController(
                 withContext(NonCancellable) { closeAfterLockSaves(reason) }
                 throw interrupted
             }
-            if (epoch == lockEpoch && token == cleanupToken) {
+            if (lifecycle.finishCleanup(epoch, token)) {
                 privacy.setEnabled(needsPrivacyCover(repository.state.value, _route.value, _recoveryPhrase.value != null))
-                launcherLocking = false
             }
         }
     }
@@ -828,7 +818,6 @@ class ChurController(
             if (expectedEpoch != lockEpoch) throw CancellationException("entry authorization expired")
             val result = withContext(Dispatchers.Default) { body() }
             if (expectedEpoch != lockEpoch) {
-                launcherLocking = true
                 queueNativeLock(LockReason.BACKGROUND)
                 throw CancellationException("entry authorization expired")
             }
@@ -865,7 +854,6 @@ class ChurController(
     }
 
     private suspend fun closeTrackedSession(reason: LockReason) {
-        launcherLocking = true
         queueNativeLock(reason)
         val cleanup = pendingLock ?: return
         cleanup.join()
@@ -940,7 +928,7 @@ class ChurController(
             return true
         }
         clearLauncherAction()
-        lockEpoch += 1
+        lifecycle.invalidate()
         return false
     }
 
@@ -974,7 +962,7 @@ class ChurController(
                 exports.cancelPending()
                 if (concealedEpoch != lockEpoch || _route.value != concealedRoute) return@withContext
                 privacy.setEnabled(needsPrivacyCover(repository.state.value, _route.value, _recoveryPhrase.value != null))
-                launcherLocking = false
+                lifecycle.finishCleanup(lockEpoch)
             }
         }
     }
@@ -2448,7 +2436,7 @@ class ChurController(
         val previousEpoch = lockEpoch
         if (repository.state.value is VaultState.Unlocked) guide.conceal()
         if (!awaitLockCleanup(previousEpoch) || repository.state.value !is VaultState.Unlocked) return previousEpoch
-        lockEpoch += 1
+        lifecycle.replaceSession()
         val epoch = lockEpoch
         clearPrivateProjections()
         closeTrackedSession(LockReason.USER)
@@ -2556,16 +2544,14 @@ class ChurController(
     }
 
     private fun attempt(copy: (ChurStatus) -> String = ::userCopy, body: suspend () -> Unit) {
-        if (_unlocking.value || phraseRequested) return
-        _unlocking.value = true
-        val token = ++entryRequestToken
+        val token = lifecycle.begin(SessionCoordinator.Entry.UNLOCK) ?: return
         val epoch = lockEpoch
         guarded(copy = copy) {
             try {
-                if (token != entryRequestToken || !awaitLockCleanup(epoch)) return@guarded
+                if (!lifecycle.current(token) || !awaitLockCleanup(epoch)) return@guarded
                 body()
             } finally {
-                if (token == entryRequestToken) _unlocking.value = false
+                lifecycle.finish(token)
             }
         }
     }

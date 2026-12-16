@@ -11,6 +11,30 @@ import kotlin.test.*
 
 class PeerSyncHostTest {
     @Test
+    fun failed_peer_cleanup_releases_the_run_for_the_next_connection(): Unit = runBlocking {
+        val directory = Files.createTempDirectory("chur-peer-cleanup-").toFile()
+        val source = NativeBoundary(directory)
+        try {
+            source.session = ChurVault.activateCreation(ChurVault.beginCreation(source.runtime, PASSWORD.encodeToByteArray()))
+            val sync = PeerSyncCoordinator { NOW }
+            sync.bind(object : SyncVaultBoundary by source {
+                override suspend fun peerCall(input: ByteArray): ByteArray {
+                    val result = source.peerCall(input)
+                    if (input.singleOrNull() == 6.toByte()) error("provider close failed")
+                    return result
+                }
+            })
+            assertFailsWith<IllegalStateException> { sync.listen("invalid") }
+            assertFalse(sync.status.value.busy)
+            sync.bind(source)
+            val listener = launch(Dispatchers.IO) { sync.listen("127.0.0.1") }
+            withTimeout(10_000) { sync.status.first { it.invitation != null } }
+            listener.cancelAndJoin()
+            assertFalse(sync.status.value.busy)
+        } finally { source.close(); directory.deleteRecursively() }
+    }
+
+    @Test
     fun paired_devices_transfer_originals_and_album_edits_in_both_directions_and_reconnect() = runBlocking {
         val directory = Files.createTempDirectory("chur-peer-sync-").toFile()
         val source = NativeBoundary(File(directory, "source"))

@@ -135,6 +135,13 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     }
     private suspend fun runPeer(block: suspend () -> PeerMessage) {
         if (!runMutex.tryLock()) throw ChurFailure(ChurStatus.CONFLICT, "a peer connection is already active")
+        try {
+            runLocked(block)
+        } finally {
+            runMutex.unlock()
+        }
+    }
+    private suspend fun runLocked(block: suspend () -> PeerMessage) {
         val generation = epoch
         publish(generation) { it.copy(busy = true, failure = null, invitation = null, phase = PeerSyncPhase.PREPARING, pendingChanges = 0, missingOriginals = 0) }
         try {
@@ -158,10 +165,12 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             throw ChurFailure(ChurStatus.INVALID_INPUT, "invalid peer invitation or peer record")
         } finally {
             if (generation == epoch) {
-                withContext(NonCancellable) { try { io(byteArrayOf(6)) } catch (_: ChurFailure) { } }
-                publish(generation) { it.copy(busy = false, invitation = null) }
+                try {
+                    withContext(NonCancellable + PeerRun(generation)) { io(byteArrayOf(6)) }
+                } finally {
+                    publish(generation) { it.copy(busy = false, invitation = null) }
+                }
             }
-            runMutex.unlock()
         }
     }
     private fun publish(generation: Int, transform: (PeerSyncStatus) -> PeerSyncStatus) {

@@ -1018,83 +1018,105 @@ class ChurController(
         publishPrivate(_slots) { repository.slots() }
     }
 
-    fun setFavorite(objectId: ByteArray, favorite: Boolean, onSuccess: () -> Unit = {}) = guarded {
+    private fun libraryAction(action: suspend LibraryMutation.() -> Unit) = guarded {
+        val session = privateSession() ?: return@guarded
+        repository.noteActivity()
+        val mutation = LibraryMutation()
+        val before = _notice.value
+        mutation.action()
+        if (mutation.stale && session.isCurrent()) {
+            val warning = utilityText("Refresh the library to see the changes.", "Обновите библиотеку, чтобы увидеть изменения.")
+            val notice = _notice.value
+            if (notice != null && notice !== before) {
+                _notice.value = notice.copy(text = notice.text + " " + warning)
+            } else say(warning)
+        }
+    }
+
+    fun setFavorite(objectId: ByteArray, favorite: Boolean, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.setFavorite(objectId, favorite) }
-        reload()
+        refresh { reload() }
         onSuccess()
     }
 
     fun setFavoritesForAll(objectIds: List<ByteArray>, favorite: Boolean,
-                           onSuccess: () -> Unit = {}) = guarded {
+                           onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.setFavorites(objectIds, favorite) }
-        reload()
+        refresh { reload() }
         say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
-    fun delete(objectId: ByteArray, onSuccess: () -> Unit = {}) = guarded {
+    fun delete(objectId: ByteArray, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.delete(objectId) }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         sayTrashed(listOf(objectId))
         onSuccess()
     }
 
-    fun deleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = guarded {
+    fun deleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.deleteAll(objectIds) }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         sayTrashed(objectIds)
         onSuccess()
     }
 
-    fun restoreAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = guarded {
+    fun restoreAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.restoreAll(objectIds) }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         say(utilityText("Restored ${items(objectIds.size)}.", "Восстановлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
-    fun permanentlyDeleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = guarded {
-        try {
-            withContext(Dispatchers.Default) { objectIds.forEach { repository.permanentlyDelete(it) } }
+    fun permanentlyDeleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction {
+        val result = try {
+            withContext(Dispatchers.Default) { deleteBatch(objectIds, repository::permanentlyDelete) }
         } finally {
-            thumbnails.clear()
-            reload()
-            refreshAlbums()
+            refresh { thumbnails.clear() }
+            refresh { reload() }
+            refresh { refreshAlbums() }
+        }
+        if (result.failed != null) {
+            say(utilityText(
+                "Confirmed deletions: ${result.confirmed}. One deletion is unconfirmed. Not attempted: ${result.unattempted}. ",
+                "Удалено: ${result.confirmed}. Удаление одного объекта не подтверждено. Осталось без обработки: ${result.unattempted}. ",
+            ) + userCopy(result.failed), security = result.failed in SECURITY_STATUSES)
+            return@libraryAction
         }
         say(utilityText("Deleted permanently.", "Объекты удалены безвозвратно."))
         onSuccess()
     }
 
-    fun deleteDamagedFiles() = guarded {
+    fun deleteDamagedFiles() = libraryAction {
         try {
             withContext(Dispatchers.Default) { repository.deleteDamagedFiles() }
         } finally {
-            thumbnails.clear()
-            reload()
-            refreshAlbums()
+            refresh { thumbnails.clear() }
+            refresh { reload() }
+            refresh { refreshAlbums() }
         }
         say(utilityText("Damaged copies removed from this device.", "Повреждённые копии удалены с этого устройства."))
     }
 
-    fun emptyTrash(onSuccess: () -> Unit = {}) = guarded {
+    fun emptyTrash(onSuccess: () -> Unit = {}) = libraryAction {
         try {
             withContext(Dispatchers.Default) { repository.emptyTrash() }
         } finally {
-            thumbnails.clear()
-            reload()
-            refreshAlbums()
+            refresh { thumbnails.clear() }
+            refresh { reload() }
+            refresh { refreshAlbums() }
         }
         say(utilityText("Deleted permanently.", "Объекты удалены безвозвратно."))
         onSuccess()
     }
 
-    fun restoreTrash(onSuccess: () -> Unit = {}) = guarded {
+    fun restoreTrash(onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.restoreTrash() }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         say(utilityText("Restored everything in Trash.", "Все объекты восстановлены из корзины."))
         onSuccess()
     }
@@ -1103,12 +1125,12 @@ class ChurController(
         albumId: ByteArray,
         objectIds: List<ByteArray>,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) {
             repository.removeAlbumObjects(albumId, objectIds)
         }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         say(utilityText("Removed ${items(objectIds.size)} from the album.", "Убрано из альбома: ${objectIds.size}."))
         onSuccess()
     }
@@ -1120,13 +1142,13 @@ class ChurController(
         move: Boolean = false,
         expectedGeneration: Long? = null,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) {
             repository.placeAlbumObjects(albumId, "", null, fromAlbumId.takeIf { move }, objectIds, move, expectedGeneration)
         }
-        if (expectedGeneration != null && (repository.state.value as? VaultState.Unlocked)?.generation != expectedGeneration) return@guarded
-        reload()
-        refreshAlbums()
+        if (expectedGeneration != null && (repository.state.value as? VaultState.Unlocked)?.generation != expectedGeneration) return@libraryAction
+        refresh { reload() }
+        refresh { refreshAlbums() }
         sayPlaced(objectIds.size, move)
         onSuccess()
     }
@@ -1138,30 +1160,30 @@ class ChurController(
         fromAlbumId: ByteArray? = null,
         move: Boolean = false,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) {
             repository.placeAlbumObjects(null, name, parentId, fromAlbumId.takeIf { move }, objectIds, move)
         }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         sayPlaced(objectIds.size, move)
         onSuccess()
     }
 
-    fun createAlbum(name: String) = guarded {
+    fun createAlbum(name: String) = libraryAction {
         withContext(Dispatchers.Default) { repository.createAlbum(name) }
-        refreshAlbums()
+        refresh { refreshAlbums() }
     }
 
-    fun renameAlbum(albumId: ByteArray, name: String) = guarded {
+    fun renameAlbum(albumId: ByteArray, name: String) = libraryAction {
         withContext(Dispatchers.Default) { repository.renameAlbum(albumId, name) }
-        refreshAlbums()
+        refresh { refreshAlbums() }
     }
 
-    fun deleteAlbum(albumId: ByteArray, onSuccess: () -> Unit = {}) = guarded {
+    fun deleteAlbum(albumId: ByteArray, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.deleteAlbum(albumId) }
-        reload()
-        refreshAlbums()
+        refresh { reload() }
+        refresh { refreshAlbums() }
         say(utilityText("Album deleted.", "Альбом удалён."))
         onSuccess()
     }
@@ -1171,9 +1193,9 @@ class ChurController(
         parentId: ByteArray?,
         beforeId: ByteArray?,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) { repository.moveAlbum(albumId, parentId, beforeId) }
-        refreshAlbums()
+        refresh { refreshAlbums() }
         onSuccess()
     }
 
@@ -1182,9 +1204,9 @@ class ChurController(
         objectId: ByteArray,
         beforeId: ByteArray?,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) { repository.moveAlbumMember(albumId, objectId, beforeId) }
-        reload()
+        refresh { reload() }
         onSuccess()
     }
 
@@ -1193,40 +1215,40 @@ class ChurController(
         objectIds: List<ByteArray>,
         tagged: Boolean,
         onSuccess: () -> Unit = {},
-    ) = guarded {
+    ) = libraryAction {
         withContext(Dispatchers.Default) {
             repository.applyTagSelection(tagId, "", objectIds, tagged)
         }
-        reload()
+        refresh { reload() }
         say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
-    fun createTagWithObjects(name: String, objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = guarded {
+    fun createTagWithObjects(name: String, objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) {
             repository.applyTagSelection(null, name, objectIds, true)
         }
-        reload()
-        publishPrivate(_tags) { repository.tags() }
+        refresh { reload() }
+        refresh { publishPrivate(_tags) { repository.tags() } }
         say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }
 
-    fun createTag(name: String) = guarded {
+    fun createTag(name: String) = libraryAction {
         withContext(Dispatchers.Default) { repository.createTag(name) }
-        publishPrivate(_tags) { repository.tags() }
+        refresh { publishPrivate(_tags) { repository.tags() } }
     }
 
-    fun renameTag(tagId: ByteArray, name: String) = guarded {
+    fun renameTag(tagId: ByteArray, name: String) = libraryAction {
         withContext(Dispatchers.Default) { repository.renameTag(tagId, name) }
-        reload()
-        publishPrivate(_tags) { repository.tags() }
+        refresh { reload() }
+        refresh { publishPrivate(_tags) { repository.tags() } }
     }
 
-    fun deleteTag(tagId: ByteArray, onSuccess: () -> Unit = {}) = guarded {
+    fun deleteTag(tagId: ByteArray, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.deleteTag(tagId) }
-        reload()
-        publishPrivate(_tags) { repository.tags() }
+        refresh { reload() }
+        refresh { publishPrivate(_tags) { repository.tags() } }
         say(utilityText("Tag deleted.", "Метка удалена."))
         onSuccess()
     }
@@ -1297,7 +1319,12 @@ class ChurController(
     }
 
     internal suspend fun <T> withSyncCatalogRefresh(generation: Long, operation: suspend () -> T): T =
-        try { operation() } finally { refreshAlbums(generation); reload(generation) }
+        try { operation() } finally {
+            val mutation = LibraryMutation()
+            mutation.refresh { refreshAlbums(generation) }
+            mutation.refresh { reload(generation) }
+            if (mutation.stale) say(utilityText("Refresh the library to see the changes.", "Обновите библиотеку, чтобы увидеть изменения."))
+        }
 
     fun prepareDevicePairing() = pairingAction {
         val request = (sync ?: return@pairingAction).prepareDevicePairing()

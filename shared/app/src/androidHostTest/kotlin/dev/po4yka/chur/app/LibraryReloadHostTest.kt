@@ -94,6 +94,30 @@ class LibraryReloadHostTest {
         assertEquals(1, previous.objects.size)
     }
 
+    @Test
+    fun partial_deletion_reports_what_committed_and_keeps_unattempted_items(): Unit = runBlocking {
+        val first = importOne(1)
+        val last = importOne(2)
+        val vault = controller.vault
+        vault.deleteAll(listOf(first, last))
+        val result = deleteBatch(listOf(first, ByteArray(16), last), vault::permanentlyDelete)
+        assertEquals(1, result.confirmed)
+        assertTrue(result.failed != null)
+        assertEquals(1, result.unattempted)
+        val trash = vault.page(ObjectQuery(scope = dev.po4yka.chur.ffi.QueryScope.TRASH))
+        assertTrue(trash.objects.single().objectId.contentEquals(last))
+    }
+
+    @Test
+    fun projection_failure_keeps_the_committed_mutation(): Unit = runBlocking {
+        val id = importOne(1)
+        val mutation = LibraryMutation()
+        controller.vault.setFavorite(id, true)
+        mutation.refresh { controller.vault.page(ObjectQuery(limit = 501)) }
+        assertTrue(mutation.stale)
+        assertTrue(controller.vault.page(ObjectQuery()).objects.single().favorite)
+    }
+
     private suspend fun importOne(n: Int): ByteArray {
         val source = File(root, "picked-$n.jpg").apply { writeBytes(ByteArray(2_048) { n.toByte() }) }
         return RandomAccessFile(source, "r").use { file ->

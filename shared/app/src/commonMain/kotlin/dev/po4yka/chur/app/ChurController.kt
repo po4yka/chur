@@ -1975,15 +1975,14 @@ class ChurController(
                 if (_activeOperation.value?.id != token) {
                     throw ChurFailure(ChurStatus.CANCELLED, "the backup")
                 }
-                if (target == ExportTarget.SHARE) {
-                    say(utilityText("Backup ready. Choose where to save or share it.", "Резервная копия готова. Выберите, куда её сохранить или отправить."))
-                }
                 if (!withContext(Dispatchers.Default) { destination.publishChecked() }) {
                     throw ChurFailure(ChurStatus.IO_FAILURE, "the backup destination")
                 }
                 published = true
-                if (target != ExportTarget.SHARE) {
-                    say(utilityText("Backup written. It opens with the password or phrase you use now.", "Резервная копия записана. Для открытия нужен текущий пароль или фраза восстановления."))
+                if (target == ExportTarget.SHARE) {
+                    say(utilityText("Backup ready. Choose where to save or share it.", "Резервная копия готова. Выберите, куда её сохранить или отправить."))
+                } else {
+                    say(utilityText("Backup prepared. It opens with the password or phrase you use now.", "Резервная копия подготовлена. Для открытия нужен текущий пароль или фраза восстановления."))
                 }
             } finally {
                 try {
@@ -2798,9 +2797,7 @@ interface ExportSink {
     interface Destination {
         val descriptor: Int
 
-        fun publish()
-
-        fun publishChecked(): Boolean { publish(); return true }
+        fun publishChecked(): Boolean
 
         fun discard()
 

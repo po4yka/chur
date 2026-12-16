@@ -125,8 +125,12 @@ Document status describes a whole document. Individual statements inside a docum
 - [`format/CATALOG_SCHEMA_V11.md`](format/CATALOG_SCHEMA_V11.md) — durable pending album additions.
 - [`format/CATALOG_SCHEMA_V12.md`](format/CATALOG_SCHEMA_V12.md) — explicit private-note format.
 - [`format/CATALOG_SCHEMA_V13.md`](format/CATALOG_SCHEMA_V13.md) — note-owned encrypted attachments.
-- [`format/CATALOG_SCHEMA_V14.md`](format/CATALOG_SCHEMA_V14.md) — encrypted note organization and bounded revision/file recovery; current physical schema.
+- [`format/CATALOG_SCHEMA_V14.md`](format/CATALOG_SCHEMA_V14.md) — encrypted note organization and bounded revision/file recovery.
 - [`format/CATALOG_SCHEMA_V15.md`](format/CATALOG_SCHEMA_V15.md) — peer-only pairing state without network credentials.
+- [`format/CATALOG_SCHEMA_V16.md`](format/CATALOG_SCHEMA_V16.md) — compatible video derivatives.
+- [`format/CATALOG_SCHEMA_V17.md`](format/CATALOG_SCHEMA_V17.md) — video resume positions and storyboard streams.
+- [`format/CATALOG_SCHEMA_V18.md`](format/CATALOG_SCHEMA_V18.md) — trusted retention time.
+- [`format/CATALOG_SCHEMA_V19.md`](format/CATALOG_SCHEMA_V19.md) — issuer membership generation marks.
 - [`format/NOTE_PACKAGE_V1.md`](format/NOTE_PACKAGE_V1.md) — portable plaintext note source and attachments.
 - [`format/BACKUP_FORMAT_V1.md`](format/BACKUP_FORMAT_V1.md)
 - [`format/TEST_VECTORS.md`](format/TEST_VECTORS.md)

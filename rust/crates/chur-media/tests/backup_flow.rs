@@ -695,6 +695,25 @@ fn recovery_phrase_restores_backups_with_and_without_a_password_slot() {
 
     let mut both_slots = Cursor::new(Vec::new());
     backup::create(&mut session, &mut both_slots, NOW, &mut Uninterrupted).expect("backup");
+    let (occupied, existing) = new_vault();
+    let existing_id = existing.vault_id();
+    drop(existing);
+    assert_eq!(
+        rejection(backup::restore(
+            &occupied,
+            &mut both_slots,
+            phrase.as_bytes(),
+            &mut Uninterrupted
+        )),
+        ChurStatus::Conflict
+    );
+    assert_eq!(occupied.registry_names().unwrap().len(), 1);
+    assert_eq!(
+        vault::unlock_with_password(&occupied, PASSWORD, NOW)
+            .unwrap()
+            .vault_id(),
+        existing_id
+    );
     let destination = scratch_root();
     backup::restore(
         &destination,

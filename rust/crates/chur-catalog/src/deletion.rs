@@ -537,7 +537,7 @@ mod tests {
                     plaintext_size: 4_096,
                     chunk_size: 262_144,
                     complete_verified_ms: None,
-                    final_commitment: [0u8; 32],
+                    final_commitment: [1u8; 32],
                 },
                 envelope: envelope(vault.collection, object_id),
                 envelope_generation: 1,

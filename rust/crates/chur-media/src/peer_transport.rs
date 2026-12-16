@@ -50,14 +50,18 @@ impl Peer {
         secret: Key,
         credential: PeerCredential,
     ) -> Result<Self> {
+        Self::attach(Self::dial(address, port)?, secret, credential)
+    }
+    pub fn dial(address: IpAddr, port: u16) -> Result<TcpStream> {
         ensure!(
             port != 0 && !address.is_unspecified() && !address.is_multicast(),
             InvalidInput,
             "invalid peer address"
         );
-        let stream =
-            TcpStream::connect_timeout(&SocketAddr::new(address, port), Duration::from_secs(3))
-                .map_err(network)?;
+        TcpStream::connect_timeout(&SocketAddr::new(address, port), Duration::from_secs(3))
+            .map_err(network)
+    }
+    pub fn attach(stream: TcpStream, secret: Key, credential: PeerCredential) -> Result<Self> {
         let mut peer = Self::new(secret, true, credential);
         peer.channel = Some(Channel::create(stream, RECORD_LEN, CANDIDATE_TIMEOUT)?);
         Ok(peer)

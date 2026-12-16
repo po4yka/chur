@@ -53,12 +53,17 @@ pub unsafe extern "C" fn chur_peer_call(
                 "peer owner is not a session",
             ));
         };
-        let mut guard = registry::lock(session);
-        guard.root_secret()?;
-        let bytes = zeroize::Zeroizing::new(if let Some(body) = input.strip_prefix(&[17]) {
-            crate::sharing_publish::peer_sources(owner, &guard, body)?
+        let bytes = zeroize::Zeroizing::new(if let Some(body) = input.strip_prefix(&[2]) {
+            connect(session, peer, body, Peer::dial)?;
+            Vec::new()
         } else {
-            call(&mut guard, &mut registry::lock(peer), input)?
+            let mut guard = registry::lock(session);
+            guard.root_secret()?;
+            if let Some(body) = input.strip_prefix(&[17]) {
+                crate::sharing_publish::peer_sources(owner, &guard, body)?
+            } else {
+                call(&mut guard, &mut registry::lock(peer), input)?
+            }
         });
         ensure!(
             bytes.len() <= destination.len(),
@@ -70,6 +75,41 @@ pub unsafe extern "C" fn chur_peer_call(
         unsafe { write_out(written, bytes.len()) }
     })
 }
+fn connect(
+    session: &std::sync::Mutex<chur_catalog::vault::Session>,
+    state: &std::sync::Mutex<Option<Box<Peer>>>,
+    body: &[u8],
+    dial: impl FnOnce(std::net::IpAddr, u16) -> Result<std::net::TcpStream>,
+) -> Result<()> {
+    let mut reader = Reader::new(body, ChurStatus::InvalidInput);
+    let address = reader
+        .string(128)?
+        .parse()
+        .map_err(|_| Error::new(ChurStatus::InvalidInput, "enter a device IP address"))?;
+    let port = reader.u16()?;
+    let secret = Key::new(reader.fixed()?);
+    reader.finish()?;
+    {
+        let mut guard = registry::lock(session);
+        ensure!(
+            registry::lock(state).is_none(),
+            Conflict,
+            "a peer session already exists"
+        );
+        credential(&mut guard)?;
+    }
+    let stream = dial(address, port)?;
+    let mut guard = registry::lock(session);
+    let mut peer = registry::lock(state);
+    ensure!(peer.is_none(), Conflict, "a peer session already exists");
+    *peer = Some(Box::new(Peer::attach(
+        stream,
+        secret,
+        credential(&mut guard)?,
+    )?));
+    Ok(())
+}
+
 fn call(
     session: &mut chur_catalog::vault::Session,
     state: &mut Option<Box<Peer>>,
@@ -112,22 +152,6 @@ fn dispatch(
             let (peer, port, secret) = Peer::listen(address, credential(session)?)?;
             writer.u16(port).fixed(secret.expose());
             *state = Some(Box::new(peer));
-        }
-        2 => {
-            let address = reader
-                .string(128)?
-                .parse()
-                .map_err(|_| Error::new(ChurStatus::InvalidInput, "enter a device IP address"))?;
-            let port = reader.u16()?;
-            let secret = Key::new(reader.fixed()?);
-            reader.finish()?;
-            ensure!(state.is_none(), Conflict, "a peer session already exists");
-            *state = Some(Box::new(Peer::connect(
-                address,
-                port,
-                secret,
-                credential(session)?,
-            )?));
         }
         3 | 5 | 7 => {
             reader.finish()?;
@@ -495,6 +519,37 @@ mod tests {
         let mut writer = Writer::new();
         writer.u8(12).fixed(object.as_bytes()).u64(0).u32(1024);
         writer.finish()
+    }
+
+    #[test]
+    fn locking_during_a_dial_prevents_the_socket_from_becoming_a_peer() {
+        let directory = root();
+        let mut source = vault::create(&directory, PASSWORD, NOW)
+            .unwrap()
+            .activate()
+            .unwrap();
+        let secret = source.root_secret().unwrap().duplicate();
+        let vault_id = source.vault_id();
+        sync_receive::provision_local_identity(source.catalog().unwrap(), &secret, vault_id)
+            .unwrap();
+        let session = std::sync::Mutex::new(source);
+        let state = std::sync::Mutex::new(None);
+        let listener = std::net::TcpListener::bind((LOOPBACK, 0)).unwrap();
+        let mut request = Writer::new();
+        request
+            .string("127.0.0.1")
+            .unwrap()
+            .u16(listener.local_addr().unwrap().port())
+            .fixed(&[42; 32]);
+        let result = connect(&session, &state, &request.finish(), |address, port| {
+            session.try_lock().unwrap().lock().unwrap();
+            assert!(state.try_lock().unwrap().is_none());
+            Peer::dial(address, port)
+        });
+        assert_eq!(result.unwrap_err().status(), ChurStatus::VaultLocked);
+        assert!(state.into_inner().unwrap().is_none());
+        drop(session);
+        std::fs::remove_dir_all(directory.base()).unwrap();
     }
 
     #[test]

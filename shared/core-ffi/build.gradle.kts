@@ -66,7 +66,7 @@ val cargoBuildAppleRelease =
         )
     }
 
-val generateChurJni by tasks.registering {
+val generateChurJni = tasks.register("generateChurJni") {
     val contract = layout.projectDirectory.file("src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurNative.kt")
     val template = layout.projectDirectory.file("src/androidMain/ChurJni.kt.in")
     val directory = layout.buildDirectory.dir("generated/churJni")

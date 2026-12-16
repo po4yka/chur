@@ -2567,7 +2567,7 @@ class ChurController(
         setRoute(AppRoute.Vault)
         dispatchLauncherAction()
         post(notice)
-        val initialPage = withContext(Dispatchers.Default) { repository.page(ObjectQuery()) }
+        val initialPage = withContext(Dispatchers.Default + repository.sessionContext()) { repository.page(ObjectQuery()) }
         if (epoch != lockEpoch || (repository.state.value as? VaultState.Unlocked)?.generation != generation) return
         if (queryRevision == initialQueryRevision) _page.value = initialPage
         startReencryption(epoch)
@@ -2585,7 +2585,7 @@ class ChurController(
         body: suspend () -> Unit,
     ) {
         val session = SessionVisit(lockEpoch, (repository.state.value as? VaultState.Unlocked)?.generation)
-        scope.launch(context + RouteVisit(routeVisit) + session) {
+        scope.launch(context + RouteVisit(routeVisit) + session + repository.sessionContext()) {
             try {
                 if (clearMessage) say(null)
                 body()

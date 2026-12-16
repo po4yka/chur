@@ -42,6 +42,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -259,15 +262,15 @@ class VaultRepository(
 
     suspend fun restoreTrash() = withSession { ChurVault.restoreTrash(it) }
 
-    suspend fun beginSelectiveExport(generation: Long, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long = withNoteSession(generation) { ChurVault.beginSelectiveExport(it, objectIds, albumIds, notes, password, destinationFd, maxOutputBytes) }
-    suspend fun beginSelectiveImport(generation: Long, sourceFd: Int, password: ByteArray): Long = withNoteSession(generation) { ChurVault.beginSelectiveImport(it, sourceFd, password) }
+    suspend fun beginSelectiveExport(generation: Long, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long = withSession(generation) { ChurVault.beginSelectiveExport(it, objectIds, albumIds, notes, password, destinationFd, maxOutputBytes) }
+    suspend fun beginSelectiveImport(generation: Long, sourceFd: Int, password: ByteArray): Long = withSession(generation) { ChurVault.beginSelectiveImport(it, sourceFd, password) }
 
-    suspend fun privateNotes(generation: Long, terms: String = "", trashed: Boolean = false, limit: Int = 50, cursor: ByteArray? = null): PrivateNotePage = withNoteSession(generation) { ChurVault.privateNotes(it, terms, trashed, limit, cursor) }
-    suspend fun privateNoteDraft(generation: Long) = withNoteSession(generation, noteActivity = false) { ChurVault.privateNoteDraft(it) }
+    suspend fun privateNotes(generation: Long, terms: String = "", trashed: Boolean = false, limit: Int = 50, cursor: ByteArray? = null): PrivateNotePage = withSession(generation) { ChurVault.privateNotes(it, terms, trashed, limit, cursor) }
+    suspend fun privateNoteDraft(generation: Long) = withSession(generation) { ChurVault.privateNoteDraft(it) }
     suspend fun writePrivateNoteDraft(generation: Long, draft: dev.po4yka.chur.ffi.PrivateNoteDraft?) =
-        withNoteSession(generation, noteActivity = false) { ChurVault.writePrivateNoteDraft(it, draft) }
-    suspend fun privateNote(generation: Long, id: ByteArray): PrivateNote = withNoteSession(generation) { ChurVault.privateNote(it, id) }
-    suspend fun savePrivateNote(generation: Long, id: ByteArray? = null, expectedRevision: Long = 0, title: String, body: String, pinned: Boolean = false, format: PrivateNoteFormat = PrivateNoteFormat.PLAIN_TEXT, proceed: () -> Boolean = { true }, preserveDraft: Boolean = false): PrivateNote = withNoteSession(generation) {
+        withSession(generation) { ChurVault.writePrivateNoteDraft(it, draft) }
+    suspend fun privateNote(generation: Long, id: ByteArray): PrivateNote = withSession(generation) { ChurVault.privateNote(it, id) }
+    suspend fun savePrivateNote(generation: Long, id: ByteArray? = null, expectedRevision: Long = 0, title: String, body: String, pinned: Boolean = false, format: PrivateNoteFormat = PrivateNoteFormat.PLAIN_TEXT, proceed: () -> Boolean = { true }, preserveDraft: Boolean = false): PrivateNote = withSession(generation) {
         if (!proceed()) throw ChurFailure(ChurStatus.VAULT_LOCKED, "the lock no longer waits for this save")
         if (preserveDraft) {
             ChurVault.writePrivateNoteDraft(it, dev.po4yka.chur.ffi.PrivateNoteDraft(id, expectedRevision, title, body, pinned, format))
@@ -277,10 +280,10 @@ class VaultRepository(
         if (preserveDraft) ChurVault.writePrivateNoteDraft(it, null)
         saved
     }
-    suspend fun changePrivateNote(generation: Long, id: ByteArray, expectedRevision: Long, action: PrivateNoteAction): PrivateNote? = withNoteSession(generation) { ChurVault.changePrivateNote(it, id, expectedRevision, action) }
+    suspend fun changePrivateNote(generation: Long, id: ByteArray, expectedRevision: Long, action: PrivateNoteAction): PrivateNote? = withSession(generation) { ChurVault.changePrivateNote(it, id, expectedRevision, action) }
 
     suspend fun trashPrivateNoteFromEditor(generation: Long, id: ByteArray, expectedRevision: Long): PrivateNote? =
-        withNoteSession(generation) { session ->
+        withSession(generation) { session ->
             val draft = ChurVault.privateNoteDraft(session)?.takeIf {
                 it.noteId?.contentEquals(id) == true && it.revision == expectedRevision
             }
@@ -293,47 +296,47 @@ class VaultRepository(
             }
         }
 
-    suspend fun beginPrivateNoteExport(generation: Long, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long = withNoteSession(generation) { ChurVault.beginPrivateNoteExport(it, id, expectedRevision, destinationFd) }
-    suspend fun privateNoteAttachments(generation: Long, id: ByteArray): List<PrivateNoteAttachment> = withNoteSession(generation) { ChurVault.privateNoteAttachments(it,id) }
-    suspend fun readPrivateNoteAttachment(generation: Long, id: ByteArray, attachmentId: ByteArray): ByteArray = withNoteSession(generation) { ChurVault.readPrivateNoteAttachment(it,id,attachmentId) }
-    suspend fun putPrivateNoteAttachment(generation: Long, id: ByteArray, expectedRevision: Long, attachment: PrivateNoteAttachmentData): PrivateNote = withNoteSession(generation) { ChurVault.putPrivateNoteAttachment(it,id,expectedRevision,attachment) }
-    suspend fun removePrivateNoteAttachment(generation: Long, id: ByteArray, expectedRevision: Long, attachmentId: ByteArray): PrivateNote = withNoteSession(generation) { ChurVault.removePrivateNoteAttachment(it,id,expectedRevision,attachmentId) }
-    suspend fun importPrivateNotePackage(generation: Long, title: String, body: String, format: PrivateNoteFormat, attachments: List<PrivateNoteAttachmentData>): PrivateNote = withNoteSession(generation) { ChurVault.importPrivateNotePackage(it,title,body,format,attachments) }
+    suspend fun beginPrivateNoteExport(generation: Long, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long = withSession(generation) { ChurVault.beginPrivateNoteExport(it, id, expectedRevision, destinationFd) }
+    suspend fun privateNoteAttachments(generation: Long, id: ByteArray): List<PrivateNoteAttachment> = withSession(generation) { ChurVault.privateNoteAttachments(it,id) }
+    suspend fun readPrivateNoteAttachment(generation: Long, id: ByteArray, attachmentId: ByteArray): ByteArray = withSession(generation) { ChurVault.readPrivateNoteAttachment(it,id,attachmentId) }
+    suspend fun putPrivateNoteAttachment(generation: Long, id: ByteArray, expectedRevision: Long, attachment: PrivateNoteAttachmentData): PrivateNote = withSession(generation) { ChurVault.putPrivateNoteAttachment(it,id,expectedRevision,attachment) }
+    suspend fun removePrivateNoteAttachment(generation: Long, id: ByteArray, expectedRevision: Long, attachmentId: ByteArray): PrivateNote = withSession(generation) { ChurVault.removePrivateNoteAttachment(it,id,expectedRevision,attachmentId) }
+    suspend fun importPrivateNotePackage(generation: Long, title: String, body: String, format: PrivateNoteFormat, attachments: List<PrivateNoteAttachmentData>): PrivateNote = withSession(generation) { ChurVault.importPrivateNotePackage(it,title,body,format,attachments) }
     suspend fun beginPrivateNoteAttachmentExport(
         generation: Long,
         id: ByteArray,
         expectedRevision: Long,
         attachmentId: ByteArray,
         destinationFd: Int,
-    ): Long = withNoteSession(generation) {
+    ): Long = withSession(generation) {
         ChurVault.beginPrivateNoteAttachmentExport(it, id, expectedRevision, attachmentId, destinationFd)
     }
-    suspend fun privateNoteActivity(generation: Long) { withNoteSession(generation) { Unit } }
+    suspend fun privateNoteActivity(generation: Long) { withSession(generation) { touch() } }
 
     suspend fun privateNoteOrganization(generation: Long, id: ByteArray): dev.po4yka.chur.ffi.PrivateNoteOrganization =
-        withNoteSession(generation) { ChurVault.privateNoteOrganization(it, id) }
+        withSession(generation) { ChurVault.privateNoteOrganization(it, id) }
     suspend fun organizePrivateNote(generation: Long, id: ByteArray, revision: Long, organization: dev.po4yka.chur.ffi.PrivateNoteOrganization): PrivateNote =
-        withNoteSession(generation) { ChurVault.organizePrivateNote(it, id, revision, organization) }
+        withSession(generation) { ChurVault.organizePrivateNote(it, id, revision, organization) }
     suspend fun privateNoteHistory(generation: Long, id: ByteArray): List<dev.po4yka.chur.ffi.PrivateNoteRevision> =
-        withNoteSession(generation) { ChurVault.privateNoteHistory(it, id) }
+        withSession(generation) { ChurVault.privateNoteHistory(it, id) }
     suspend fun privateNoteRevision(generation: Long, id: ByteArray, revision: Long): dev.po4yka.chur.ffi.PrivateNoteRevisionDetail =
-        withNoteSession(generation) { ChurVault.privateNoteRevision(it, id, revision) }
+        withSession(generation) { ChurVault.privateNoteRevision(it, id, revision) }
     suspend fun restorePrivateNoteRevision(generation: Long, id: ByteArray, expectedRevision: Long, historicalRevision: Long): PrivateNote =
-        withNoteSession(generation) { ChurVault.restorePrivateNoteRevision(it, id, expectedRevision, historicalRevision) }
+        withSession(generation) { ChurVault.restorePrivateNoteRevision(it, id, expectedRevision, historicalRevision) }
     suspend fun privateNoteWorkspace(generation: Long, terms: String, trashed: Boolean, limit: Int, cursor: ByteArray?, folder: String, tag: String): dev.po4yka.chur.ffi.PrivateNoteWorkspacePage =
-        withNoteSession(generation) { ChurVault.privateNoteWorkspace(it, terms, trashed, limit, cursor, folder, tag) }
+        withSession(generation) { ChurVault.privateNoteWorkspace(it, terms, trashed, limit, cursor, folder, tag) }
 
     suspend fun contentIndexCandidates(generation: Long, afterId: ByteArray? = null, rebuild: Boolean = false, limit: Int = 25): List<ContentIndexCandidate> =
-        withGenerationSession(generation) { ChurVault.contentIndexCandidates(it, afterId, rebuild, limit) }
+        withSession(generation) { ChurVault.contentIndexCandidates(it, afterId, rebuild, limit) }
 
     suspend fun putContentIndex(generation: Long, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) =
-        withGenerationSession(generation) { ChurVault.putContentIndex(it, candidate, text, partial) }
+        withSession(generation) { ChurVault.putContentIndex(it, candidate, text, partial) }
 
     suspend fun clearContentIndex(generation: Long) =
-        withGenerationSession(generation) { ChurVault.clearContentIndex(it) }
+        withSession(generation) { ChurVault.clearContentIndex(it) }
 
     suspend fun leaseContentIndexReader(generation: Long, objectId: ByteArray): Long =
-        withGenerationSession(generation) { ChurVault.openReader(it, objectId, StreamKind.ORIGINAL) }
+        withSession(generation) { ChurVault.openReader(it, objectId, StreamKind.ORIGINAL) }
 
     suspend fun albums(): List<AlbumSummary> = withSession { ChurVault.albums(it) }
 
@@ -531,10 +534,10 @@ class VaultRepository(
         withSession(expectedGeneration) { ChurVault.readDerived(it, objectId, kind) }
 
     suspend fun playbackPosition(objectId: ByteArray, expectedGeneration: Long): Long =
-        withGenerationSession(expectedGeneration) { ChurVault.playbackPosition(it, objectId) }
+        withSession(expectedGeneration) { ChurVault.playbackPosition(it, objectId) }
 
     suspend fun savePlaybackPosition(objectId: ByteArray, positionMs: Long, durationMs: Long, expectedGeneration: Long) =
-        withGenerationSession(expectedGeneration) { ChurVault.savePlaybackPosition(it, objectId, positionMs, durationMs) }
+        withSession(expectedGeneration) { ChurVault.savePlaybackPosition(it, objectId, positionMs, durationMs) }
 
     suspend fun readRange(objectId: ByteArray, offset: Long, length: Int): ByteArray =
         withSession { current ->
@@ -567,10 +570,10 @@ class VaultRepository(
     suspend fun beginExport(objectId: ByteArray, destinationFd: Int): Long =
         withSession { ChurVault.beginExport(it, objectId, destinationFd) }
 
-    suspend fun beginReencryption(): Long = withQuietSession { ChurVault.beginReencryption(it) }
+    suspend fun beginReencryption(): Long = withSession { ChurVault.beginReencryption(it) }
 
     suspend fun reencryptionCounts(): dev.po4yka.chur.ffi.ReencryptionCounts =
-        withQuietSession { ChurVault.reencryptionCounts(it) }
+        withSession { ChurVault.reencryptionCounts(it) }
 
     suspend fun beginIntegrityScan(objectId: ByteArray?): Long =
         withSession { ChurVault.beginIntegrityScan(it, objectId) }
@@ -605,7 +608,7 @@ class VaultRepository(
         return progress
     }
 
-    suspend fun noteActivity() = mutex.withLock {
+    suspend fun noteActivity() = withVisit {
         if (session != 0L) touch()
     }
 
@@ -618,79 +621,88 @@ class VaultRepository(
         kind: SyncRecordKind,
         stagedAtMs: Long,
         record: ByteArray,
-    ) = mutex.withLock {
+    ) = withVisit {
         requireRuntime()
         ChurVault.stageSync(runtime, vaultId, kind, stagedAtMs, record)
     }
 
-    suspend fun processSync(): SyncProcessReport? = mutex.withLock {
+    suspend fun processSync(): SyncProcessReport? = withVisit {
         if (session == 0L) null else ChurVault.processSync(session, clock())
     }
 
-    suspend fun syncHeads(): List<dev.po4yka.chur.ffi.SyncDeviceHead>? = mutex.withLock {
+    suspend fun syncHeads(): List<dev.po4yka.chur.ffi.SyncDeviceHead>? = withVisit {
         if (session == 0L) null else ChurVault.syncHeads(session)
     }
 
-    suspend fun ownSyncCollections(): List<ByteArray>? = mutex.withLock {
+    suspend fun ownSyncCollections(): List<ByteArray>? = withVisit {
         if (session == 0L) null else ChurVault.ownSyncCollections(session)
     }
 
-    suspend fun ownSyncOperations(after: ULong): List<dev.po4yka.chur.ffi.OwnSyncOperation>? = mutex.withLock {
+    suspend fun ownSyncOperations(after: ULong): List<dev.po4yka.chur.ffi.OwnSyncOperation>? = withVisit {
         if (session == 0L) null else ChurVault.ownSyncOperations(session, after)
     }
 
-    suspend fun ownSyncPlan(collectionId: ByteArray): SharedReceivePlan? = mutex.withLock {
+    suspend fun ownSyncPlan(collectionId: ByteArray): SharedReceivePlan? = withVisit {
         if (session == 0L) null else ChurVault.ownSyncPlan(session, collectionId)
     }
 
-    suspend fun ownSyncAuthor(source: SharedSourceObject): SharedSourceObject? = mutex.withLock {
+    suspend fun ownSyncAuthor(source: SharedSourceObject): SharedSourceObject? = withVisit {
         if (session == 0L) null else ChurVault.ownSyncAuthor(session, source)
     }
 
-    suspend fun peerCall(input: ByteArray): ByteArray = mutex.withLock {
-        if (session == 0L) throw dev.po4yka.chur.ffi.ChurFailure(ChurStatus.VAULT_LOCKED, "peer requires an unlocked vault")
-        ChurVault.peerCall(session, input)
+    suspend fun peerCall(input: ByteArray): ByteArray {
+        val handle = withSession { it }
+        val output = ChurVault.peerCall(handle, input)
+        try {
+            return withSession {
+                if (it != handle) throw ChurFailure(ChurStatus.VAULT_LOCKED, "peer session ended")
+                output
+            }
+        } catch (failure: Throwable) {
+            output.fill(0)
+            throw failure
+        }
     }
 
-    suspend fun prepareDevicePairing(): dev.po4yka.chur.ffi.DevicePairingRequest? = mutex.withLock {
+    suspend fun prepareDevicePairing(): dev.po4yka.chur.ffi.DevicePairingRequest? = withVisit {
         if (session == 0L) null else ChurVault.prepareDevicePairing(session)
     }
 
-    suspend fun inspectDevicePairing(request: ByteArray): dev.po4yka.chur.ffi.DevicePairingPreview? = mutex.withLock {
+    suspend fun inspectDevicePairing(request: ByteArray): dev.po4yka.chur.ffi.DevicePairingPreview? = withVisit {
         if (session == 0L) null else ChurVault.inspectDevicePairing(session, request)
     }
 
-    suspend fun approveDevicePairing(request: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDevicePairing? = mutex.withLock {
+    suspend fun approveDevicePairing(request: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDevicePairing? = withVisit {
         if (session == 0L) null else ChurVault.approveDevicePairing(session, request, nowMs)
     }
 
-    suspend fun startDevicePairing(approval: ByteArray): dev.po4yka.chur.ffi.DevicePairingCredentials? = mutex.withLock {
+    suspend fun startDevicePairing(approval: ByteArray): dev.po4yka.chur.ffi.DevicePairingCredentials? = withVisit {
         if (session == 0L) null else ChurVault.startDevicePairing(session, approval)
     }
 
-    suspend fun finishDevicePairing(nowMs: Long): ByteArray? = mutex.withLock {
+    suspend fun finishDevicePairing(nowMs: Long): ByteArray? = withVisit {
         if (session == 0L) null else ChurVault.finishDevicePairing(session, nowMs)
     }
 
-    suspend fun currentDeviceCheckpoint(nowMs: Long): ByteArray? = mutex.withLock {
+    suspend fun currentDeviceCheckpoint(nowMs: Long): ByteArray? = withVisit {
         if (session == 0L) null else ChurVault.currentDeviceCheckpoint(session, nowMs)
     }
 
 
-    suspend fun pairedDevices(): List<dev.po4yka.chur.ffi.PairedDevice>? = mutex.withLock {
+    suspend fun pairedDevices(): List<dev.po4yka.chur.ffi.PairedDevice>? = withVisit {
         if (session == 0L) null else ChurVault.pairedDevices(session)
     }
 
-    suspend fun prepareDeviceRevocation(deviceId: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDeviceRevocation? = mutex.withLock {
+    suspend fun prepareDeviceRevocation(deviceId: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDeviceRevocation? = withVisit {
         if (session == 0L) null else ChurVault.prepareDeviceRevocation(session, deviceId, nowMs)
     }
 
 
-    suspend fun syncForkState(): SyncForkState? = mutex.withLock {
+    suspend fun syncForkState(): SyncForkState? = withVisit {
         if (session == 0L) null else ChurVault.syncForkState(session)
     }
 
-    suspend fun acknowledgeSyncForks(): Boolean = mutex.withLock {
+    suspend fun acknowledgeSyncForks(): Boolean = withVisit {
         if (session == 0L) {
             false
         } else {
@@ -699,11 +711,11 @@ class VaultRepository(
         }
     }
 
-    suspend fun syncIdentity(): SharingIdentity? = mutex.withLock {
+    suspend fun syncIdentity(): SharingIdentity? = withVisit {
         if (session == 0L) null else ChurVault.sharingIdentity(session)
     }
 
-    suspend fun sharingOverview(): SharingOverview = mutex.withLock {
+    suspend fun sharingOverview(): SharingOverview = withVisit {
         require(session != 0L) { "the vault is locked" }
         ChurVault.sharingOverview(session)
     }
@@ -715,7 +727,7 @@ class VaultRepository(
         collectionId: ByteArray,
         enrollment: ByteArray,
         permission: SharingPermission,
-    ): PreparedShare = mutex.withLock {
+    ): PreparedShare = withVisit {
         require(session != 0L) { "the vault is locked" }
         ChurVault.prepareShare(session, collectionId, enrollment, permission, true)
     }
@@ -724,55 +736,55 @@ class VaultRepository(
         collectionId: ByteArray,
         recipientVaultId: ByteArray,
         recipientDeviceId: ByteArray,
-    ): PreparedShareRevocation = mutex.withLock {
+    ): PreparedShareRevocation = withVisit {
         require(session != 0L) { "the vault is locked" }
         ChurVault.revokeShare(session, collectionId, recipientVaultId, recipientDeviceId, clock())
     }
 
-    suspend fun acceptSharePackage(packageBytes: ByteArray): Boolean = mutex.withLock {
+    suspend fun acceptSharePackage(packageBytes: ByteArray): Boolean = withVisit {
         if (session == 0L) false else {
             ChurVault.acceptSharePackage(session, packageBytes)
             true
         }
     }
 
-    suspend fun objectKeyRequest(collectionId: ByteArray, objectId: ByteArray): ByteArray? = mutex.withLock {
+    suspend fun objectKeyRequest(collectionId: ByteArray, objectId: ByteArray): ByteArray? = withVisit {
         require(session != 0L) { "the vault is locked" }
         ChurVault.objectKeyRequest(session, collectionId, objectId)
     }
 
-    suspend fun objectKeyAccept(packageBytes: ByteArray, grant: ByteArray): Boolean = mutex.withLock {
+    suspend fun objectKeyAccept(packageBytes: ByteArray, grant: ByteArray): Boolean = withVisit {
         if (session == 0L) false else {
             ChurVault.objectKeyAccept(session, packageBytes, grant)
             true
         }
     }
 
-    suspend fun outboundCollectionOperations(after: ULong): List<dev.po4yka.chur.ffi.CollectionOutbound>? = mutex.withLock {
+    suspend fun outboundCollectionOperations(after: ULong): List<dev.po4yka.chur.ffi.CollectionOutbound>? = withVisit {
         if (session == 0L) null else ChurVault.outboundCollectionOperations(session, after)
     }
 
     suspend fun receiveSharedOperations(
         packageBytes: ByteArray,
         operations: List<ByteArray>,
-    ): SharedReceivePlan? = mutex.withLock {
+    ): SharedReceivePlan? = withVisit {
         if (session == 0L) null else ChurVault.receiveSharedOperations(session, packageBytes, operations)
     }
 
-    suspend fun sourceCollectionId(): ByteArray? = mutex.withLock {
+    suspend fun sourceCollectionId(): ByteArray? = withVisit {
         if (session == 0L) null else ChurVault.sharingOverview(session)
             .takeIf { it.members.isNotEmpty() }?.collectionId
     }
 
-    suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray): List<SharedSourceObject>? = mutex.withLock {
+    suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray): List<SharedSourceObject>? = withVisit {
         if (session == 0L) null else ChurVault.sharedSourcePage(session, collectionId, afterObjectId)
     }
 
-    suspend fun sourceAuthor(source: SharedSourceObject): SharedSourceObject? = mutex.withLock {
+    suspend fun sourceAuthor(source: SharedSourceObject): SharedSourceObject? = withVisit {
         if (session == 0L) null else ChurVault.sharedSourceAuthor(session, source)
     }
 
-    suspend fun sharedDownloadOffset(collectionId: ByteArray, objectId: ByteArray): ULong? = mutex.withLock {
+    suspend fun sharedDownloadOffset(collectionId: ByteArray, objectId: ByteArray): ULong? = withVisit {
         if (session == 0L) null else ChurVault.sharedDownloadOffset(session, collectionId, objectId)
     }
 
@@ -781,7 +793,7 @@ class VaultRepository(
         objectId: ByteArray,
         offset: ULong,
         bytes: ByteArray,
-    ): Boolean = mutex.withLock {
+    ): Boolean = withVisit {
         if (session == 0L) false else {
             ChurVault.appendSharedDownload(session, collectionId, objectId, offset, bytes)
             true
@@ -792,7 +804,7 @@ class VaultRepository(
         collectionId: ByteArray,
         objectId: ByteArray,
         nowMs: Long,
-    ): Boolean = mutex.withLock {
+    ): Boolean = withVisit {
         if (session == 0L) false else {
             ChurVault.finishSharedDownload(session, collectionId, objectId, nowMs)
             true
@@ -857,36 +869,29 @@ class VaultRepository(
         return if (present) VaultState.Locked(failure) else VaultState.NoVault
     }
 
-    private suspend inline fun <T> withSession(expectedGeneration: Long? = null, body: (Long) -> T): T = mutex.withLock {
-        if (session == 0L || (expectedGeneration != null &&
-                (generation != expectedGeneration || _state.value !is VaultState.Unlocked))) {
-            throw ChurFailure(ChurStatus.VAULT_LOCKED, "no session is open")
-        }
-        val result = body(session)
-        touch()
-        result
+    private class Visit(val owner: VaultRepository, val generation: Long?) : AbstractCoroutineContextElement(Visit) {
+        companion object Key : CoroutineContext.Key<Visit>
     }
-    private suspend inline fun <T> withQuietSession(body: (Long) -> T): T = mutex.withLock {
-        if (session == 0L || _state.value !is VaultState.Unlocked) {
+
+    fun sessionContext(): CoroutineContext = Visit(this, currentGeneration())
+
+    private fun currentGeneration() = (_state.value as? VaultState.Unlocked)?.generation
+
+    private suspend inline fun <T> withVisit(body: () -> T): T {
+        val visit = currentCoroutineContext()[Visit]
+        val expected = if (visit == null) currentGeneration() else visit.generation
+        return mutex.withLock {
+            if ((visit != null && visit.owner !== this) || currentGeneration() != expected) {
+                throw ChurFailure(ChurStatus.VAULT_LOCKED, "the authorized session ended")
+            }
+            body()
+        }
+    }
+
+    private suspend inline fun <T> withSession(expectedGeneration: Long? = null, body: (Long) -> T): T = withVisit {
+        if (session == 0L || currentGeneration() == null || (expectedGeneration != null && generation != expectedGeneration)) {
             throw ChurFailure(ChurStatus.VAULT_LOCKED, "no session is open")
         }
         body(session)
     }
-    private suspend inline fun <T> withGenerationSession(expectedGeneration: Long, body: (Long) -> T): T = mutex.withLock {
-        if (session == 0L || generation != expectedGeneration || _state.value !is VaultState.Unlocked) {
-            throw ChurFailure(ChurStatus.VAULT_LOCKED, "the content index session has ended")
-        }
-        val result = body(session)
-        touch()
-        result
-    }
-    private suspend inline fun <T> withNoteSession(expectedGeneration: Long, noteActivity: Boolean = true, body: (Long) -> T): T = mutex.withLock {
-        if (session == 0L || generation != expectedGeneration || _state.value !is VaultState.Unlocked) {
-            throw ChurFailure(ChurStatus.VAULT_LOCKED, "the private note session has ended")
-        }
-        val result = body(session)
-        if (noteActivity) touch()
-        result
-    }
-
 }

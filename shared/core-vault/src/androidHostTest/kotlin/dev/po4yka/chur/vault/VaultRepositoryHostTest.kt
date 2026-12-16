@@ -22,6 +22,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class VaultRepositoryHostTest {
     private val roots = mutableListOf<File>()
@@ -40,6 +41,22 @@ class VaultRepositoryHostTest {
         directory.mkdirs()
         roots.add(directory)
         return VaultRepository(directory.absolutePath, { now }, policy, destroyPlatformSlot)
+    }
+
+    @Test
+    fun a_queued_action_cannot_mutate_a_reopened_session() = runBlocking {
+        val repository = repository()
+        repository.start()
+        repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
+        val previous = repository.sessionContext()
+        repository.lock(LockReason.USER)
+        repository.unlock(PASSWORD.encodeToByteArray())
+        withContext(previous) {
+            assertEquals(ChurStatus.VAULT_LOCKED, assertFailsWith<ChurFailure> { repository.emptyTrash() }.status)
+            assertEquals(ChurStatus.VAULT_LOCKED, assertFailsWith<ChurFailure> { repository.processSync() }.status)
+        }
+        repository.emptyTrash()
+        repository.shutdown()
     }
 
     @Test
@@ -139,15 +156,18 @@ class VaultRepositoryHostTest {
     }
 
     @Test
-    fun a_call_refreshes_the_idle_clock() = runBlocking {
+    fun only_explicit_activity_refreshes_the_idle_clock() = runBlocking {
         val repository = repository(LockPolicy(idleTimeoutMs = 1_000))
         repository.start()
         repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
 
         now += 900
-        repository.page(ObjectQuery())
+        repository.noteActivity()
         now += 900
-        assertEquals(false, repository.lockIfIdle(), "the query moved the clock forward")
+        assertFalse(repository.lockIfIdle())
+        repository.page(ObjectQuery())
+        now += 101
+        assertTrue(repository.lockIfIdle())
         repository.shutdown()
     }
 

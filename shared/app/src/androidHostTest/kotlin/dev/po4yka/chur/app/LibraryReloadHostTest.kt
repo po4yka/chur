@@ -82,19 +82,20 @@ class LibraryReloadHostTest {
         val id = importOne(1)
         importOne(2)
         val previous = controller.vault.page(ObjectQuery(limit = 1))
-        var favorite = true
+        val changes = listOf(true, false).iterator()
         val pages = LibraryController { query ->
             val result = controller.vault.page(query.copy(limit = 1))
-            if (query.cursor == null) {
-                controller.vault.setFavorite(id, favorite)
-                favorite = !favorite
+            if (query.cursor == null && changes.hasNext()) {
+                controller.vault.setFavorite(id, changes.next())
             }
             result
         }
         pages.replace(previous)
         assertEquals(ChurStatus.CONFLICT, assertFailsWith<ChurFailure> { pages.refresh(2) }.status)
+        assertTrue(!changes.hasNext())
         assertEquals(previous, pages.page.value)
         pages.next()
+        assertEquals(controller.vault.page(ObjectQuery()).catalogGeneration, pages.page.value.catalogGeneration)
         assertEquals(2, pages.page.value.objects.size)
         assertEquals(1, previous.objects.size)
     }

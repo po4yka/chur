@@ -72,7 +72,7 @@ class ChurBufferIosTest {
         try {
             withChurBuffer(17) { buffer ->
                 buffer.copyIn(ByteArray(17) { 0x5a })
-                assertEquals(0, chur_vault_present(runtime.toULong(), buffer.pointer))
+                assertEquals(0, chur_vault_present(runtime.raw.toULong(), buffer.pointer))
                 val result = buffer.copyOut(17)
                 assertEquals(0, result[0].toInt(), "An empty real runtime contains no vault")
                 assertTrue(result.drop(1).all { it == 0x5a.toByte() }, "The Rust scalar write must not touch adjacent bytes")

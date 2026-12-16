@@ -36,7 +36,6 @@ public interface SyncVaultBoundary {
     public suspend fun forkState(): SyncForkState?
     public suspend fun objectKeyRequest(collectionId: ByteArray, objectId: ByteArray): ByteArray?
     public suspend fun objectKeyAccept(packageBytes: ByteArray, grant: ByteArray): Boolean
-    public suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray): List<SharedSourceObject>?
     public suspend fun sharedDownloadOffset(collectionId: ByteArray, objectId: ByteArray): ULong?
     public suspend fun appendSharedDownload(collectionId: ByteArray, objectId: ByteArray, offset: ULong, bytes: ByteArray): Boolean
     public suspend fun finishSharedDownload(collectionId: ByteArray, objectId: ByteArray, nowMs: Long): Boolean

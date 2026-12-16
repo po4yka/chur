@@ -97,7 +97,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         val octets = address.split('.')
         require(octets.size == 4 && octets.all { part -> part.toIntOrNull()?.let { it in 0..255 && it.toString() == part } == true } && address != "0.0.0.0") { "enter this device's IPv4 address" }
         require(refresh()) { "finish pairing before offering a connection" }
-        prepareMedia()
+        val preparation = prepareMedia()
         val encoded = io(byteArrayOf(1) + record(address.encodeToByteArray()))
         val response = PeerBytes(encoded)
         val port = response.number(2)
@@ -109,7 +109,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         hello()
         publishCurrent { it.copy(invitation = null, phase = PeerSyncPhase.SYNCING) }
         val remote = serve("turn")
-        val local = pull()
+        val local = pull().plusPending(preparation)
         request(local.copy(kind = "complete"))
         local.plusPending(remote)
     }
@@ -130,8 +130,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         awaitReady()
         hello()
         publishCurrent { it.copy(phase = PeerSyncPhase.SYNCING) }
-        val local = pull()
-        prepareMedia()
+        val local = pull().plusPending(prepareMedia())
         send(local.copy(kind = "turn"))
         val remote = serve("complete")
         send(PeerMessage("complete"))
@@ -229,20 +228,39 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         val remote = io(byteArrayOf(9))
         require(remote.size == 16) { "peer device is not authenticated" }
     }
-    private suspend fun prepareMedia() {
+    private suspend fun prepareMedia(): PeerMessage {
         val vault = boundary ?: locked()
         vault.ownSyncOperations(0uL) ?: locked()
+        var missing = 0L
         for (collection in vault.ownSyncCollections() ?: locked()) {
             var after = ByteArray(16)
             while (true) {
-                val page = vault.sourcePage(collection, after) ?: locked()
-                if (page.isEmpty()) break
-                for (source in page) vault.ownSyncAuthor(source) ?: locked()
-                val next = page.last().objectId
-                require(next.hex() > after.hex())
-                after = next
+                val page = PeerBytes(io(byteArrayOf(17) + collection + after))
+                val count = page.number(1).toInt()
+                require(count <= 64)
+                repeat(count) {
+                    val id = page.take(16)
+                    require(id.hex() > after.hex())
+                    after = id
+                    when (page.number(1)) {
+                        0uL -> missing++
+                        1uL -> {
+                            val source = SharedSourceObject(collection, id, page.take(16), page.number(8), page.take(32), byteArrayOf(), byteArrayOf())
+                            try {
+                                vault.ownSyncAuthor(source) ?: locked()
+                            } catch (failure: ChurFailure) {
+                                if (failure.status != ChurStatus.NOT_FOUND) throw failure
+                                missing++
+                            }
+                        }
+                        else -> throw IllegalArgumentException("invalid source availability")
+                    }
+                }
+                page.end()
+                if (count == 0) break
             }
         }
+        return PeerMessage("result", missingOriginals = missing)
     }
     private suspend fun serve(stopKind: String): PeerMessage {
         val vault = boundary ?: locked()

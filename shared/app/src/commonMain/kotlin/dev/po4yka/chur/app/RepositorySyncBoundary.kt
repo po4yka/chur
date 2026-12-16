@@ -67,7 +67,5 @@ class RepositorySyncBoundary(
         nowMs: Long,
     ): Boolean = repository.finishSharedDownload(collectionId, objectId, nowMs)
 
-    override suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray): List<SharedSourceObject>? =
-        repository.sourcePage(collectionId, afterObjectId)
 
 }

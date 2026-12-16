@@ -33,6 +33,7 @@ pub unsafe extern "C" fn chur_peer_call(
                     Some(3 | 7 | 14) => 1,
                     Some(15) => 1 + 32 * 24,
                     Some(16) => 2,
+                    Some(17) => 1 + 64 * 73,
                     Some(5) => FRAME_MAX + 1,
                     Some(8) => FRAME_MAX / 8,
                     Some(9) if input.len() == 1 => 16,
@@ -54,7 +55,11 @@ pub unsafe extern "C" fn chur_peer_call(
         };
         let mut guard = registry::lock(session);
         guard.root_secret()?;
-        let bytes = zeroize::Zeroizing::new(call(&mut guard, &mut registry::lock(peer), input)?);
+        let bytes = zeroize::Zeroizing::new(if let Some(body) = input.strip_prefix(&[17]) {
+            crate::sharing_publish::peer_sources(owner, &guard, body)?
+        } else {
+            call(&mut guard, &mut registry::lock(peer), input)?
+        });
         ensure!(
             bytes.len() <= destination.len(),
             ResourceLimitExceeded,

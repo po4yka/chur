@@ -84,12 +84,16 @@ class PeerSyncHostTest {
                     source.root.walkTopDown().single { it.isFile && it.name == name.drop(2) && it.parentFile?.name == name.take(2) }
                 }
             assertEquals(2, files.size)
+            val offline = File(directory, "offline-before-listen")
+            val extraBytes = "still reaches the connector".encodeToByteArray()
+            val extra = import(source.session, directory, extraBytes)
+            Files.move(files.first().toPath(), offline.toPath())
             val reverseBytes = "still reaches the other device".encodeToByteArray()
             val reverse = import(target.session, directory, reverseBytes)
             coroutineScope {
                 val listening = async(Dispatchers.IO) { left.listen("127.0.0.1") }
                 val invitation = withTimeout(10_000) { left.status.first { it.invitation != null }.invitation!! }
-                val held = files.mapIndexed { index, file ->
+                val held = files.drop(1).mapIndexed { index, file ->
                     File(directory, "offline-$index").also { Files.move(file.toPath(), it.toPath()) }
                 }
                 try {
@@ -103,8 +107,10 @@ class PeerSyncHostTest {
                         assertEquals(0L, peer.status.value.pendingChanges)
                     }
                     assertContentEquals(reverseBytes, export(source.session, directory, reverse))
+                    assertContentEquals(extraBytes, export(target.session, directory, extra))
                 } finally {
-                    for ((stored, original) in held.zip(files)) Files.move(stored.toPath(), original.toPath())
+                    Files.move(offline.toPath(), files.first().toPath())
+                    for ((stored, original) in held.zip(files.drop(1))) Files.move(stored.toPath(), original.toPath())
                 }
             }
             connect(left, right)
@@ -254,7 +260,6 @@ class PeerSyncHostTest {
             ChurVault.stageSync(runtime, vaultId, kind, stagedAtMs, record)
         override suspend fun process() = ChurVault.processSync(session, 1_700_000_000_000L)
         override suspend fun forkState() = ChurVault.syncForkState(session)
-        override suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray) = ChurVault.sharedSourcePage(session, collectionId, afterObjectId)
         override suspend fun ownSyncCollections() = ChurVault.ownSyncCollections(session)
         override suspend fun ownSyncOperations(after: ULong) = ChurVault.ownSyncOperations(session, after)
         override suspend fun ownSyncPlan(collectionId: ByteArray) = ChurVault.ownSyncPlan(session, collectionId)

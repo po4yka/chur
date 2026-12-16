@@ -131,6 +131,48 @@ struct VerifiedContainer {
     sha256: [u8; 32],
 }
 
+pub(crate) fn peer_sources(
+    owner: Handle,
+    session: &chur_catalog::vault::Session,
+    input: &[u8],
+) -> Result<Vec<u8>> {
+    let mut reader = chur_format::codec::Reader::new(input, ChurStatus::InvalidInput);
+    let collection = reader.id()?;
+    let after = reader.fixed()?;
+    reader.finish()?;
+    let db = session.catalog_ref()?;
+    ensure!(
+        chur_catalog::own_sync::is_local_collection(db, &collection)?,
+        AuthenticationFailed,
+        "peer source collection does not belong to this vault"
+    );
+    let candidates = sharing_publication::candidates(db, &collection, &after)?;
+    let mut writer = Writer::new();
+    writer.u8(u8::try_from(candidates.len()).map_err(|_| {
+        Error::new(
+            ChurStatus::ResourceLimitExceeded,
+            "peer source page is too large",
+        )
+    })?);
+    for item in candidates {
+        writer.id(&item.object_id);
+        match cached_sha256(owner, session, &item) {
+            Ok(hash) => {
+                writer
+                    .u8(1)
+                    .id(&item.store_id)
+                    .u64(item.container_length)
+                    .fixed(&hash);
+            }
+            Err(error) if error.status() == ChurStatus::NotFound => {
+                writer.u8(0);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(writer.finish())
+}
+
 fn hash_with_cache(
     cache: &mut VerificationCache,
     session: &chur_catalog::vault::Session,

@@ -223,7 +223,7 @@ index cbfd0a4..2eb4ca5 100644
              assertContentEquals(first.deviceId, after.deviceId)
              assertEquals(first.sequence, after.sequence)
 diff --git a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
-index e623211..839642c 100644
+index 656d0cf..1fd7639 100644
 --- a/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
 +++ b/shared/core-ffi/src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurVault.kt
 @@ -232,13 +232,13 @@ object ChurVault {
@@ -236,7 +236,7 @@ index e623211..839642c 100644
      }
  
  
-     fun objectKeyAccept(session: Long, packageBytes: ByteArray, grant: ByteArray) {
+     fun objectKeyAccept(session: SessionHandle, packageBytes: ByteArray, grant: ByteArray) {
 -        require(packageBytes.size <= 16_776_000 && grant.size == 346)
 +        require(packageBytes.size <= SHARING_BUNDLE_CAPACITY - OBJECT_GRANT_LENGTH - 8 && grant.size == OBJECT_GRANT_LENGTH)
          fun length(value: Int) = byteArrayOf((value ushr 24).toByte(), (value ushr 16).toByte(),
@@ -249,7 +249,7 @@ index e623211..839642c 100644
 -        withChurBuffer(512) { output ->
 +        withChurBuffer(maxOf(1 + OBJECT_PREKEY_LENGTH, OBJECT_GRANT_LENGTH)) { output ->
              val written = IntArray(1)
-             ChurFailure.check(call(session, input, bytes.size, output, written), "object key delivery")
+             ChurFailure.check(call(session.raw, input, bytes.size, output, written), "object key delivery")
              output.copyOut(written[0])
 @@ -390,10 +390,10 @@ object ChurVault {
          pairingCall(session, input, ChurNative::peerCall, when (input.firstOrNull()?.toInt()) {
@@ -265,26 +265,26 @@ index e623211..839642c 100644
              12 -> 1024 * 1024
              15 -> 1 + 32 * 24
              16 -> 2
-@@ -401,7 +401,7 @@ object ChurVault {
+@@ -402,7 +402,7 @@ object ChurVault {
          })
  
-     fun prepareDevicePairing(session: Long): DevicePairingRequest =
+     fun prepareDevicePairing(session: SessionHandle): DevicePairingRequest =
 -        decodeDevicePairingRequest(pairingCall(session, byteArrayOf(), ChurNative::devicePairingPrepare, 512))
 +        decodeDevicePairingRequest(pairingCall(session, byteArrayOf(), ChurNative::devicePairingPrepare, 8 * 1024))
  
-     fun inspectDevicePairing(session: Long, request: ByteArray): DevicePairingPreview =
+     fun inspectDevicePairing(session: SessionHandle, request: ByteArray): DevicePairingPreview =
          decodeDevicePairingPreview(pairingCall(session, request, ChurNative::devicePairingInspect, 128))
-@@ -415,7 +415,7 @@ object ChurVault {
+@@ -416,7 +416,7 @@ object ChurVault {
      }
  
-     fun startDevicePairing(session: Long, approval: ByteArray): DevicePairingCredentials {
+     fun startDevicePairing(session: SessionHandle, approval: ByteArray): DevicePairingCredentials {
 -        val response = pairingCall(session, approval, ChurNative::devicePairingStart, 8_192)
 +        val response = pairingCall(session, approval, ChurNative::devicePairingStart, PAIRING_CREDENTIALS_CAPACITY)
          return try { decodeDevicePairingCredentials(response) } finally { response.fill(0) }
      }
  
-@@ -437,7 +437,7 @@ object ChurVault {
-         session: Long,
+@@ -438,7 +438,7 @@ object ChurVault {
+         session: SessionHandle,
          input: ByteArray,
          call: (Long, ChurBuffer, Int, ChurBuffer, IntArray) -> Int,
 -        outputCapacity: Int = 16 * 1024 * 1024 + 8_192,
@@ -292,7 +292,7 @@ index e623211..839642c 100644
      ): ByteArray {
          require(input.size <= 16 * 1024 * 1024) { "device pairing input is too large" }
          return withChurBuffer(maxOf(1, input.size)) { source ->
-@@ -603,8 +603,8 @@ object ChurVault {
+@@ -604,8 +604,8 @@ object ChurVault {
      }
  
      private fun requirePlaybackPositionAbi() {
@@ -303,7 +303,7 @@ index e623211..839642c 100644
          }
      }
  
-@@ -1139,8 +1139,8 @@ object ChurVault {
+@@ -1140,8 +1140,8 @@ object ChurVault {
      }
  
      private fun requireCurrentAbi() {
@@ -314,7 +314,7 @@ index e623211..839642c 100644
          }
      }
  
-@@ -1516,13 +1516,17 @@ object ChurVault {
+@@ -1517,13 +1517,17 @@ object ChurVault {
  
      private const val KEYSTORE_MATERIAL_CAPACITY = 4 + 2 * (4 + 64 + 4 + 160 + 12 + 48)
  
@@ -439,7 +439,7 @@ index e3ffb59..f4b849a 100644
          val text = fingerprint.encodeToByteArray()
          return ByteArray(16) { id.toByte() } + byteArrayOf(0, 0, 0, text.size.toByte()) + text +
 diff --git a/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt b/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
-index c01bb1f..d11708d 100644
+index a3f7e5f..8f69046 100644
 --- a/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
 +++ b/shared/core-sync/src/androidHostTest/kotlin/dev/po4yka/chur/sync/PeerSyncHostTest.kt
 @@ -5,11 +5,27 @@ import dev.po4yka.chur.ffi.*
@@ -468,9 +468,9 @@ index c01bb1f..d11708d 100644
 +    }
 +
      @Test
-     fun paired_devices_transfer_originals_and_album_edits_in_both_directions_and_reconnect() = runBlocking {
-         val directory = Files.createTempDirectory("chur-peer-sync-").toFile()
-@@ -32,6 +48,10 @@ class PeerSyncHostTest {
+     fun failed_peer_cleanup_releases_the_run_for_the_next_connection(): Unit = runBlocking {
+         val directory = Files.createTempDirectory("chur-peer-cleanup-").toFile()
+@@ -56,6 +72,10 @@ class PeerSyncHostTest {
              ChurVault.closeSession(target.session)
              target.session = ChurVault.unlockWithPassword(target.runtime, PASSWORD.encodeToByteArray())
              assertFalse(right.refresh())
@@ -482,10 +482,10 @@ index c01bb1f..d11708d 100644
              val first = import(source.session, directory, original)
              val album = ChurVault.createAlbum(source.session, "From first device")
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
-index 2402aff..1360798 100644
+index 80f5c43..40229d3 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerSyncCoordinator.kt
-@@ -94,7 +94,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+@@ -103,7 +103,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          val port = response.number(2)
          val secret = response.take(32)
          response.end()
@@ -494,7 +494,7 @@ index 2402aff..1360798 100644
          finally { secret.fill(0); encoded.fill(0) }
          awaitReady()
          hello()
-@@ -108,13 +108,17 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+@@ -117,13 +117,17 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          invitation: String,
          openConnection: suspend (suspend () -> Unit) -> Unit = { it() },
      ) = runPeer {
@@ -512,24 +512,24 @@ index 2402aff..1360798 100644
          require(port in 1..65535)
 +        refresh()
          val secret = parts[1].unhex()
-         val request = byteArrayOf(2) + record(endpoint[0].encodeToByteArray()) + number(port.toULong(), 2) + secret
+         val request = PeerCommand.connect(endpoint[0], port, secret)
          try { openConnection { io(request) } } finally { secret.fill(0); request.fill(0) }
-@@ -245,12 +249,8 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+@@ -281,12 +285,8 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                      }
                      "history" -> {
                          require(request.id.size == 16)
--                        val page = PeerBytes(io(byteArrayOf(8) + request.id + number(request.offset.toULong(), 8) + request.bytes))
+-                        val page = PeerBytes(io(PeerCommand.history(request)))
 -                        val count = page.number(4).toInt()
 -                        require(count in 0..256)
 -                        var last = request.offset
 -                        val records = List(count) { last = page.number(8).toString(); page.record() }
 -                        PeerMessage("history", records = records, offset = last).also { page.end() }
-+                        val page = io(byteArrayOf(8) + request.id + number(request.offset.toULong(), 8) + request.bytes)
++                        val page = io(PeerCommand.history(request))
 +                        PeerMessage("history", history = encodeHistoryPage(page))
                      }
                      "checkpoint" -> PeerMessage("checkpoint", bytes = checkpoint ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "request peer heads first"))
-                     "key" -> PeerMessage("key", bytes = io(byteArrayOf(11) + request.bytes))
-@@ -324,18 +324,9 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+                     "key" -> PeerMessage("key", bytes = io(PeerCommand.objectKey(request.bytes)))
+@@ -355,18 +355,9 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
              val target = head.sequence.toULong()
              while (after < target) {
                  val response = request(PeerMessage("history", bytes = number(target, 8), id = head.device, offset = after.toString()))
@@ -550,15 +550,15 @@ index 2402aff..1360798 100644
 +                val next = page.lastSequence
                  val now = clock()
                  require(now >= 0)
-                 val result = PeerBytes(io(byteArrayOf(16) + head.device + number(after, 8) + number(now.toULong(), 8) + record(encoded)))
-@@ -429,3 +420,5 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
+                 val result = PeerBytes(io(PeerCommand.stage(head.device, after, now, encoded)))
+@@ -460,3 +451,5 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
          if (report.rejected > 0) throw ChurFailure(ChurStatus.fromValue(report.firstRejection), "signed peer history was rejected")
      }
  }
 +
 +private const val INVITATION_PREFIX = "chur-p2p3/"
 diff --git a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
-index d35d85a..b543bf0 100644
+index b967847..92cfca2 100644
 --- a/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
 +++ b/shared/core-sync/src/commonMain/kotlin/dev/po4yka/chur/sync/PeerWire.kt
 @@ -2,6 +2,7 @@ package dev.po4yka.chur.sync
@@ -578,10 +578,10 @@ index d35d85a..b543bf0 100644
      val heads: List<PeerHead> = emptyList(),
      val failure: Int? = null,
      val pendingChanges: Long = 0,
-@@ -42,3 +43,37 @@ internal fun String.unhex(): ByteArray {
-     return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+@@ -87,3 +88,37 @@ internal object PeerCommand {
+         return input
+     }
  }
- internal fun locked(): Nothing = throw ChurFailure(ChurStatus.VAULT_LOCKED, "the peer vault locked")
 +
 +internal const val HISTORY_PAGE_MAX = 2 * 1024 * 1024
 +

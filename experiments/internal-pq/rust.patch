@@ -2579,12 +2579,12 @@ index 77cfb4b..fa1b8e6 100644
          let (handle, runtime, path) = registered_handle();
          assert_eq!(
 diff --git a/rust/crates/chur-ffi/src/peer.rs b/rust/crates/chur-ffi/src/peer.rs
-index 10357c8..47b3348 100644
+index c9a4e12..fb37d7e 100644
 --- a/rust/crates/chur-ffi/src/peer.rs
 +++ b/rust/crates/chur-ffi/src/peer.rs
-@@ -34,10 +34,10 @@ pub unsafe extern "C" fn chur_peer_call(
-                     Some(15) => 1 + 32 * 24,
+@@ -35,10 +35,10 @@ pub unsafe extern "C" fn chur_peer_call(
                      Some(16) => 2,
+                     Some(17) => 1 + 64 * 73,
                      Some(5) => FRAME_MAX + 1,
 -                    Some(8) => FRAME_MAX / 8,
 +                    Some(8) => FRAME_MAX / 2,
@@ -2596,7 +2596,7 @@ index 10357c8..47b3348 100644
                      Some(12) => crate::sharing_publish::RANGE_MAX as usize,
                      _ => 0,
                  },
-@@ -287,7 +287,7 @@ fn dispatch(
+@@ -316,7 +316,7 @@ fn dispatch(
                  if sequence > until {
                      break;
                  }
@@ -3184,7 +3184,7 @@ index fa9fa19..2503b77 100644
          None => None,
      };
 diff --git a/rust/crates/chur-media/src/peer_transport.rs b/rust/crates/chur-media/src/peer_transport.rs
-index ab2382b..b4bb4b9 100644
+index 3eaa2b0..81820cc 100644
 --- a/rust/crates/chur-media/src/peer_transport.rs
 +++ b/rust/crates/chur-media/src/peer_transport.rs
 @@ -1,5 +1,5 @@
@@ -3224,10 +3224,10 @@ index ab2382b..b4bb4b9 100644
          peer.listener = Some(listener);
          Ok((peer, port, secret))
      }
-@@ -58,17 +53,20 @@ impl Peer {
-         let stream =
-             TcpStream::connect_timeout(&SocketAddr::new(address, port), Duration::from_secs(3))
-                 .map_err(network)?;
+@@ -62,17 +57,20 @@ impl Peer {
+             .map_err(network)
+     }
+     pub fn attach(stream: TcpStream, secret: Key, credential: PeerCredential) -> Result<Self> {
 -        let mut peer = Self::new(secret, true, credential);
 -        peer.channel = Some(Channel::create(stream, RECORD_LEN, CANDIDATE_TIMEOUT)?);
 +        let mut peer = Self::new(secret, credential);
@@ -3249,7 +3249,7 @@ index ab2382b..b4bb4b9 100644
              deadline: Instant::now() + IDLE_TIMEOUT,
              failures: 0,
              credential,
-@@ -88,8 +86,9 @@ impl Peer {
+@@ -92,8 +90,9 @@ impl Peer {
              return Ok(false);
          };
          channel.pump(self.remote.is_some())?;
@@ -3260,7 +3260,7 @@ index ab2382b..b4bb4b9 100644
          }
          if self.remote.is_none()
              && let Some(record) = channel.open()?
-@@ -117,7 +116,7 @@ impl Peer {
+@@ -121,7 +120,7 @@ impl Peer {
              }
          }
          for stream in accepted {
@@ -3269,7 +3269,7 @@ index ab2382b..b4bb4b9 100644
                  Ok(candidate) => self.candidates.push(candidate),
                  Err(_) => self.reject()?,
              }
-@@ -132,6 +131,7 @@ impl Peer {
+@@ -136,6 +135,7 @@ impl Peer {
                      self.listener = None;
                      self.remote = Some(channel.verify(&self.credential, INITIATOR, &record)?);
                      channel.authenticate(&self.credential, LISTENER)?;
@@ -3277,7 +3277,7 @@ index ab2382b..b4bb4b9 100644
                      channel.frame_max = FRAME_MAX;
                      channel.deadline = Instant::now() + IDLE_TIMEOUT;
                      self.channel = Some(channel);
-@@ -220,7 +220,8 @@ impl Peer {
+@@ -224,7 +224,8 @@ impl Peer {
  
  struct Channel {
      stream: TcpStream,
@@ -3287,7 +3287,7 @@ index ab2382b..b4bb4b9 100644
      tx_key: Option<Key>,
      rx_key: Option<Key>,
      tx_sequence: u64,
-@@ -230,24 +231,21 @@ struct Channel {
+@@ -234,24 +235,21 @@ struct Channel {
      sent: usize,
      deadline: Instant,
      frame_max: usize,
@@ -3318,7 +3318,7 @@ index ab2382b..b4bb4b9 100644
              tx_key: None,
              rx_key: None,
              tx_sequence: 0,
-@@ -256,15 +254,14 @@ impl Channel {
+@@ -260,15 +258,14 @@ impl Channel {
              outgoing,
              sent: 0,
              deadline: Instant::now() + timeout,
@@ -3336,7 +3336,7 @@ index ab2382b..b4bb4b9 100644
          self.open()
      }
      fn pump(&mut self, extend: bool) -> Result<()> {
-@@ -294,8 +291,14 @@ impl Channel {
+@@ -298,8 +295,14 @@ impl Channel {
              self.sent = 0;
          }
          let mut chunk = [0; 64 * 1024];
@@ -3353,7 +3353,7 @@ index ab2382b..b4bb4b9 100644
          for _ in 0..16 {
              let available = (limit - self.incoming.len()).min(chunk.len());
              if available == 0 {
-@@ -304,9 +307,10 @@ impl Channel {
+@@ -308,9 +311,10 @@ impl Channel {
              match self.stream.read(&mut chunk[..available]) {
                  Ok(0) => {
                      let complete = if self.tx_key.is_none() {
@@ -3366,7 +3366,7 @@ index ab2382b..b4bb4b9 100644
                      } else {
                          false
                      };
-@@ -329,42 +333,38 @@ impl Channel {
+@@ -333,42 +337,38 @@ impl Channel {
          }
          Ok(())
      }
@@ -3435,7 +3435,7 @@ index ab2382b..b4bb4b9 100644
          let (tx, rx) = if initiator {
              (keys.initiator, keys.listener)
          } else {
-@@ -662,7 +662,7 @@ mod tests {
+@@ -666,7 +666,7 @@ mod tests {
          let (mut listener, port, secret) = invitation();
          let _idle = TcpStream::connect((LOOPBACK, port)).unwrap();
          let mut garbage = TcpStream::connect((LOOPBACK, port)).unwrap();
@@ -3444,7 +3444,7 @@ index ab2382b..b4bb4b9 100644
          await_failures(&mut listener, 1, || {});
          let mut right = join(&mut listener, port, secret);
          assert_eq!(
-@@ -675,7 +675,7 @@ mod tests {
+@@ -679,7 +679,7 @@ mod tests {
          let (mut listener, port, _) = invitation();
          listener.failures = ATTEMPTS_MAX - 1;
          let mut garbage = TcpStream::connect((LOOPBACK, port)).unwrap();
@@ -3453,7 +3453,7 @@ index ab2382b..b4bb4b9 100644
          let error = listener_failure(&mut listener, || {});
          assert_eq!(error.status(), ChurStatus::AuthenticationFailed);
          let (mut expired, _, _) = invitation();
-@@ -686,34 +686,36 @@ mod tests {
+@@ -690,34 +690,36 @@ mod tests {
          );
      }
      #[test]
@@ -3518,7 +3518,7 @@ index ab2382b..b4bb4b9 100644
      }
      #[test]
      fn a_handshake_with_a_key_other_than_the_enrolled_device_key_fails() {
-@@ -763,13 +765,14 @@ mod tests {
+@@ -767,13 +769,14 @@ mod tests {
          let (mut second, port, _) = invitation();
          second.secret = secret.duplicate();
          let stream = TcpStream::connect((LOOPBACK, port)).unwrap();

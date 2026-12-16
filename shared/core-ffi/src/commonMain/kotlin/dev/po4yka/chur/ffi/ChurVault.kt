@@ -17,89 +17,89 @@ object ChurVault {
 
     fun statusIsKnown(value: Int): Boolean = ChurNative.statusIsKnown(value)
 
-    fun openRuntime(root: String): Long =
+    fun openRuntime(root: String): RuntimeHandle =
         handleOf("runtime open") { out ->
             ChurNative.runtimeOpen(root, out)
-        }
+        }.let(::RuntimeHandle)
 
-    fun closeRuntime(runtime: Long) {
-        ChurFailure.check(ChurNative.runtimeClose(runtime), "runtime close")
+    fun closeRuntime(runtime: RuntimeHandle) {
+        ChurFailure.check(ChurNative.runtimeClose(runtime.raw), "runtime close")
     }
 
-    fun vaultPresent(runtime: Long): Boolean {
+    fun vaultPresent(runtime: RuntimeHandle): Boolean {
         val out = ByteArray(1)
-        ChurFailure.check(ChurNative.vaultPresent(runtime, out), "vault present")
+        ChurFailure.check(ChurNative.vaultPresent(runtime.raw, out), "vault present")
         return out[0].toInt() == 1
     }
 
     fun beginCreation(
-        runtime: Long,
+        runtime: RuntimeHandle,
         password: ByteArray,
-    ): Long =
+    ): CreationHandle =
         handleOf("vault create") { out ->
-            ChurNative.vaultCreateBegin(runtime, password, 0, 0, 0, out)
-        }
+            ChurNative.vaultCreateBegin(runtime.raw, password, 0, 0, 0, out)
+        }.let(::CreationHandle)
 
-    fun creationAddRecoverySlot(creation: Long): String =
+    fun creationAddRecoverySlot(creation: CreationHandle): String =
         phraseOf("creation recovery slot") { buffer, written ->
-            ChurNative.vaultCreationAddRecoverySlot(creation, buffer, written)
+            ChurNative.vaultCreationAddRecoverySlot(creation.raw, buffer, written)
         }
 
-    fun activateCreation(creation: Long): Long =
+    fun activateCreation(creation: CreationHandle): SessionHandle =
         handleOf("vault activate") { out ->
-            ChurNative.vaultCreationActivate(creation, out)
-        }
+            ChurNative.vaultCreationActivate(creation.raw, out)
+        }.let(::SessionHandle)
 
-    fun abandonCreation(creation: Long) {
-        ChurFailure.check(ChurNative.vaultCreationAbandon(creation), "vault abandon")
+    fun abandonCreation(creation: CreationHandle) {
+        ChurFailure.check(ChurNative.vaultCreationAbandon(creation.raw), "vault abandon")
     }
 
     fun unlockWithPassword(
-        runtime: Long,
+        runtime: RuntimeHandle,
         password: ByteArray,
-    ): Long = handleOf("unlock") { out -> ChurNative.vaultUnlock(runtime, FACTOR_PASSWORD, password, out) }
+    ): SessionHandle = handleOf("unlock") { out -> ChurNative.vaultUnlock(runtime.raw, FACTOR_PASSWORD, password, out) }.let(::SessionHandle)
 
     fun unlockWithRecovery(
-        runtime: Long,
+        runtime: RuntimeHandle,
         phrase: ByteArray,
-    ): Long =
+    ): SessionHandle =
         handleOf("recover") { out ->
-            ChurNative.vaultUnlock(runtime, FACTOR_RECOVERY, phrase, out)
-        }
+            ChurNative.vaultUnlock(runtime.raw, FACTOR_RECOVERY, phrase, out)
+        }.let(::SessionHandle)
 
     fun unlockWithDeviceSecret(
-        runtime: Long,
+        runtime: RuntimeHandle,
         secret: ByteArray,
-    ): Long =
+    ): SessionHandle =
         handleOf("device unlock") { out ->
-            ChurNative.vaultUnlock(runtime, FACTOR_DEVICE, secret, out)
-        }
+            ChurNative.vaultUnlock(runtime.raw, FACTOR_DEVICE, secret, out)
+        }.let(::SessionHandle)
 
     fun lock(
-        session: Long,
+        session: SessionHandle,
         reason: LockReason,
     ) {
-        ChurFailure.check(ChurNative.vaultLock(session, reason.code), "lock")
+        ChurFailure.check(ChurNative.vaultLock(session.raw, reason.code), "lock")
     }
 
-    fun closeSession(session: Long) {
-        ChurFailure.check(ChurNative.sessionClose(session), "session close")
+    fun closeSession(session: SessionHandle) {
+        ChurFailure.check(ChurNative.sessionClose(session.raw), "session close")
     }
 
-    fun sharingIdentity(session: Long): SharingIdentity =
+    fun sharingIdentity(session: SessionHandle): SharingIdentity =
         withChurBuffer(SHARING_IDENTITY_CAPACITY) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.sharingIdentity(session, buffer, written),
+                ChurNative.sharingIdentity(session.raw, buffer, written),
                 "sharing identity",
             )
             decodeSharingIdentity(buffer.copyOut(written[0]), written[0])
         }
 
-    fun sharingOverview(session: Long): SharingOverview =
+    fun sharingOverview(session: SessionHandle): SharingOverview =
         withChurBuffer(SHARING_OVERVIEW_CAPACITY) { buffer ->
             val written = IntArray(1)
-            ChurFailure.check(ChurNative.sharingOverview(session, buffer, written), "sharing overview")
+            ChurFailure.check(ChurNative.sharingOverview(session.raw, buffer, written), "sharing overview")
             decodeSharingOverview(buffer.copyOut(written[0]), written[0])
         }
 
@@ -114,7 +114,7 @@ object ChurVault {
         }
 
     fun prepareShare(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         recipientEnrollment: ByteArray,
         permissions: SharingPermission,
@@ -124,7 +124,7 @@ object ChurVault {
             val written = IntArray(1)
             ChurFailure.check(
                 ChurNative.sharingPrepare(
-                    session,
+                    session.raw,
                     collectionId,
                     recipientEnrollment,
                     permissions.code,
@@ -138,7 +138,7 @@ object ChurVault {
         }
 
     fun prepareShareForDevice(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         recipient: SharingIssuerEvidence,
         recipientDeviceId: ByteArray,
@@ -152,7 +152,7 @@ object ChurVault {
                 val written = IntArray(1)
                 ChurFailure.check(
                     ChurNative.sharingPrepareDevice(
-                        session,
+                        session.raw,
                         collectionId,
                         evidenceBuffer,
                         evidence.size,
@@ -170,25 +170,25 @@ object ChurVault {
     }
 
     fun acceptShare(
-        session: Long,
+        session: SessionHandle,
         share: ShareAcceptance,
     ) = acceptSharePackage(session, encodeShareAcceptance(share))
 
     fun acceptSharePackage(
-        session: Long,
+        session: SessionHandle,
         packageBytes: ByteArray,
     ) {
         withChurBuffer(packageBytes.size) { buffer ->
             buffer.copyIn(packageBytes)
             ChurFailure.check(
-                ChurNative.sharingAccept(session, buffer, packageBytes.size),
+                ChurNative.sharingAccept(session.raw, buffer, packageBytes.size),
                 "sharing accept",
             )
         }
     }
 
     fun sharedSourcePage(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         afterObjectId: ByteArray = ByteArray(16),
     ): List<SharedSourceObject> {
@@ -196,21 +196,21 @@ object ChurVault {
         return withChurBuffer(8 * 1024) { output ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.sharingPublication(session, collectionId, afterObjectId, output, written),
+                ChurNative.sharingPublication(session.raw, collectionId, afterObjectId, output, written),
                 "sharing publication",
             )
             decodeSharedSourcePage(collectionId, output.copyOut(written[0]), written[0])
         }
     }
 
-    fun sharedSourceAuthor(session: Long, source: SharedSourceObject): SharedSourceObject {
+    fun sharedSourceAuthor(session: SessionHandle, source: SharedSourceObject): SharedSourceObject {
         require(source.collectionId.size == 16 && source.objectId.size == 16 && source.storeId.size == 16)
         require(source.length <= Long.MAX_VALUE.toULong() && source.fullSha256.size == 32)
         return withChurBuffer(1024 * 1024) { output ->
             val written = IntArray(1)
             ChurFailure.check(
                 ChurNative.sharingAuthor(
-                    session, source.collectionId, source.objectId, source.storeId,
+                    session.raw, source.collectionId, source.objectId, source.storeId,
                     source.length.toLong(), source.fullSha256, output, written,
                 ),
                 "sharing author",
@@ -227,7 +227,7 @@ object ChurVault {
         }
     }
 
-    fun objectKeyRequest(session: Long, collectionId: ByteArray, objectId: ByteArray): ByteArray? {
+    fun objectKeyRequest(session: SessionHandle, collectionId: ByteArray, objectId: ByteArray): ByteArray? {
         require(collectionId.size == 16 && objectId.size == 16)
         val result = objectKeyCall(session, collectionId + objectId, ChurNative::objectKeyRequest)
         require(result.isNotEmpty() && (result[0] == 0.toByte() || result[0] == 1.toByte()))
@@ -237,7 +237,7 @@ object ChurVault {
     }
 
 
-    fun objectKeyAccept(session: Long, packageBytes: ByteArray, grant: ByteArray) {
+    fun objectKeyAccept(session: SessionHandle, packageBytes: ByteArray, grant: ByteArray) {
         require(packageBytes.size <= 16_776_000 && grant.size == 346)
         fun length(value: Int) = byteArrayOf((value ushr 24).toByte(), (value ushr 16).toByte(),
             (value ushr 8).toByte(), value.toByte())
@@ -246,28 +246,28 @@ object ChurVault {
     }
 
     private fun objectKeyCall(
-        session: Long, bytes: ByteArray,
+        session: SessionHandle, bytes: ByteArray,
         call: (Long, ChurBuffer, Int, ChurBuffer, IntArray) -> Int,
     ): ByteArray = withChurBuffer(bytes.size) { input ->
         input.copyIn(bytes)
         withChurBuffer(512) { output ->
             val written = IntArray(1)
-            ChurFailure.check(call(session, input, bytes.size, output, written), "object key delivery")
+            ChurFailure.check(call(session.raw, input, bytes.size, output, written), "object key delivery")
             output.copyOut(written[0])
         }
     }
 
-    fun outboundCollectionOperations(session: Long, after: ULong): List<CollectionOutbound> {
+    fun outboundCollectionOperations(session: SessionHandle, after: ULong): List<CollectionOutbound> {
         require(after <= Long.MAX_VALUE.toULong())
         return withChurBuffer(16 * 1024 * 1024) { output ->
             val written = IntArray(1)
-            ChurFailure.check(ChurNative.sharingOutbound(session, after.toLong(), output, written), "collection outbox")
+            ChurFailure.check(ChurNative.sharingOutbound(session.raw, after.toLong(), output, written), "collection outbox")
             decodeCollectionOutbound(output.copyOut(written[0]), written[0])
         }
     }
 
     fun receiveSharedOperations(
-        session: Long,
+        session: SessionHandle,
         packageBytes: ByteArray,
         operations: List<ByteArray>,
     ): SharedReceivePlan {
@@ -280,7 +280,7 @@ object ChurVault {
                     val written = IntArray(1)
                     ChurFailure.check(
                         ChurNative.sharingReceive(
-                            session, bundle, packageBytes.size, records, page.size,
+                            session.raw, bundle, packageBytes.size, records, page.size,
                             output, written,
                         ),
                         "sharing receive",
@@ -291,12 +291,12 @@ object ChurVault {
         }
     }
 
-    fun sharedDownloadOffset(session: Long, collectionId: ByteArray, objectId: ByteArray): ULong {
+    fun sharedDownloadOffset(session: SessionHandle, collectionId: ByteArray, objectId: ByteArray): ULong {
         require(collectionId.size == 16 && objectId.size == 16) { "invalid shared download ID" }
         requireCurrentAbi()
         val out = LongArray(1)
         ChurFailure.check(
-            ChurNative.sharingDownloadOffset(session, collectionId, objectId, out),
+            ChurNative.sharingDownloadOffset(session.raw, collectionId, objectId, out),
             "sharing download offset",
         )
         require(out[0] >= 0) { "shared download offset exceeds the ABI" }
@@ -304,7 +304,7 @@ object ChurVault {
     }
 
     fun appendSharedDownload(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         objectId: ByteArray,
         offset: ULong,
@@ -317,7 +317,7 @@ object ChurVault {
             buffer.copyIn(bytes)
             ChurFailure.check(
                 ChurNative.sharingDownloadAppend(
-                    session, collectionId, objectId, offset.toLong(), buffer, bytes.size,
+                    session.raw, collectionId, objectId, offset.toLong(), buffer, bytes.size,
                 ),
                 "sharing download append",
             )
@@ -325,7 +325,7 @@ object ChurVault {
     }
 
     fun finishSharedDownload(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         objectId: ByteArray,
         nowMs: Long,
@@ -333,13 +333,13 @@ object ChurVault {
         require(collectionId.size == 16 && objectId.size == 16) { "invalid shared download ID" }
         require(nowMs >= 0) { "shared download time is negative" }
         ChurFailure.check(
-            ChurNative.sharingDownloadFinish(session, collectionId, objectId, nowMs),
+            ChurNative.sharingDownloadFinish(session.raw, collectionId, objectId, nowMs),
             "sharing download finish",
         )
     }
 
     fun revokeShare(
-        session: Long,
+        session: SessionHandle,
         collectionId: ByteArray,
         recipientVaultId: ByteArray,
         recipientDeviceId: ByteArray,
@@ -350,7 +350,7 @@ object ChurVault {
             val written = IntArray(1)
             ChurFailure.check(
                 ChurNative.sharingRevoke(
-                    session,
+                    session.raw,
                     collectionId,
                     recipientVaultId,
                     recipientDeviceId,
@@ -364,21 +364,21 @@ object ChurVault {
         }
     }
 
-    fun ownSyncCollections(session: Long): List<ByteArray> =
+    fun ownSyncCollections(session: SessionHandle): List<ByteArray> =
         decodeOwnSyncCollections(pairingCall(session, byteArrayOf(), ChurNative::ownSyncCollections, 65_536))
 
-    fun ownSyncOperations(session: Long, after: ULong): List<OwnSyncOperation> {
+    fun ownSyncOperations(session: SessionHandle, after: ULong): List<OwnSyncOperation> {
         require(after <= Long.MAX_VALUE.toULong())
         return decodeOwnSyncOperations(pairingCall(session, encodeDevicePairingTime(after.toLong()), ChurNative::ownSyncOperations))
     }
 
-    fun ownSyncPlan(session: Long, collectionId: ByteArray): SharedReceivePlan {
+    fun ownSyncPlan(session: SessionHandle, collectionId: ByteArray): SharedReceivePlan {
         require(collectionId.size == 16)
         val bytes = pairingCall(session, collectionId, ChurNative::ownSyncPlan, 65_536)
         return decodeSharedReceivePlan(bytes, bytes.size)
     }
 
-    fun ownSyncAuthor(session: Long, source: SharedSourceObject): SharedSourceObject {
+    fun ownSyncAuthor(session: SessionHandle, source: SharedSourceObject): SharedSourceObject {
         require(source.collectionId.size == 16 && source.objectId.size == 16 && source.storeId.size == 16 && source.fullSha256.size == 32)
         require(source.length <= Long.MAX_VALUE.toULong())
         val input = source.collectionId + source.objectId + source.storeId + encodeDevicePairingTime(source.length.toLong()) + source.fullSha256
@@ -386,7 +386,7 @@ object ChurVault {
         return decodeSharedSourcePage(source.collectionId, bytes, bytes.size).single()
     }
 
-    fun peerCall(session: Long, input: ByteArray): ByteArray =
+    fun peerCall(session: SessionHandle, input: ByteArray): ByteArray =
         pairingCall(session, input, ChurNative::peerCall, when (input.firstOrNull()?.toInt()) {
             1 -> 34
             5 -> 4 * 1024 * 1024 + 1
@@ -401,13 +401,13 @@ object ChurVault {
             else -> 1
         })
 
-    fun prepareDevicePairing(session: Long): DevicePairingRequest =
+    fun prepareDevicePairing(session: SessionHandle): DevicePairingRequest =
         decodeDevicePairingRequest(pairingCall(session, byteArrayOf(), ChurNative::devicePairingPrepare, 512))
 
-    fun inspectDevicePairing(session: Long, request: ByteArray): DevicePairingPreview =
+    fun inspectDevicePairing(session: SessionHandle, request: ByteArray): DevicePairingPreview =
         decodeDevicePairingPreview(pairingCall(session, request, ChurNative::devicePairingInspect, 128))
 
-    fun approveDevicePairing(session: Long, request: ByteArray, nowMs: Long): PreparedDevicePairing {
+    fun approveDevicePairing(session: SessionHandle, request: ByteArray, nowMs: Long): PreparedDevicePairing {
         val encoded = encodeDevicePairingApproval(request, nowMs)
         return try {
             val response = pairingCall(session, encoded, ChurNative::devicePairingApprove)
@@ -415,27 +415,27 @@ object ChurVault {
         } finally { encoded.fill(0) }
     }
 
-    fun startDevicePairing(session: Long, approval: ByteArray): DevicePairingCredentials {
+    fun startDevicePairing(session: SessionHandle, approval: ByteArray): DevicePairingCredentials {
         val response = pairingCall(session, approval, ChurNative::devicePairingStart, 8_192)
         return try { decodeDevicePairingCredentials(response) } finally { response.fill(0) }
     }
 
-    fun finishDevicePairing(session: Long, nowMs: Long): ByteArray =
+    fun finishDevicePairing(session: SessionHandle, nowMs: Long): ByteArray =
         decodeFinishedDevicePairing(pairingCall(session, encodeDevicePairingTime(nowMs), ChurNative::devicePairingFinish, 18))
 
-    fun pairedDevices(session: Long): List<PairedDevice> =
+    fun pairedDevices(session: SessionHandle): List<PairedDevice> =
         decodePairedDevices(pairingCall(session, byteArrayOf(), ChurNative::devicePairingOverview, 1024 * 1024))
 
-    fun prepareDeviceRevocation(session: Long, deviceId: ByteArray, nowMs: Long): PreparedDeviceRevocation {
+    fun prepareDeviceRevocation(session: SessionHandle, deviceId: ByteArray, nowMs: Long): PreparedDeviceRevocation {
         require(deviceId.size == 16)
         return decodePreparedDeviceRevocation(pairingCall(session, deviceId + encodeDevicePairingTime(nowMs), ChurNative::devicePairingRevoke, 65_536))
     }
 
-    fun currentDeviceCheckpoint(session: Long, nowMs: Long): ByteArray =
+    fun currentDeviceCheckpoint(session: SessionHandle, nowMs: Long): ByteArray =
         pairingCall(session, encodeDevicePairingTime(nowMs), ChurNative::devicePairingCheckpoint, 65_536)
 
     private fun pairingCall(
-        session: Long,
+        session: SessionHandle,
         input: ByteArray,
         call: (Long, ChurBuffer, Int, ChurBuffer, IntArray) -> Int,
         outputCapacity: Int = 16 * 1024 * 1024 + 8_192,
@@ -445,14 +445,14 @@ object ChurVault {
             source.copyIn(input)
             withChurBuffer(outputCapacity) { destination ->
                 val written = IntArray(1)
-                ChurFailure.check(call(session, source, input.size, destination, written), "device pairing")
+                ChurFailure.check(call(session.raw, source, input.size, destination, written), "device pairing")
                 destination.copyOut(written[0])
             }
         }
     }
 
     fun stageSync(
-        runtime: Long,
+        runtime: RuntimeHandle,
         vaultId: ByteArray,
         kind: SyncRecordKind,
         stagedAtMs: Long,
@@ -461,127 +461,127 @@ object ChurVault {
         withChurBuffer(record.size) { buffer ->
             buffer.copyIn(record)
             ChurFailure.check(
-                ChurNative.syncStage(runtime, vaultId, kind.code, stagedAtMs, buffer, record.size),
+                ChurNative.syncStage(runtime.raw, vaultId, kind.code, stagedAtMs, buffer, record.size),
                 "sync stage",
             )
         }
     }
 
-    fun syncHeads(session: Long): List<SyncDeviceHead> = withChurBuffer(6 + 32 * 24) { buffer ->
+    fun syncHeads(session: SessionHandle): List<SyncDeviceHead> = withChurBuffer(6 + 32 * 24) { buffer ->
         val written = IntArray(1)
-        ChurFailure.check(ChurNative.syncHeads(session, buffer, written), "sync heads")
+        ChurFailure.check(ChurNative.syncHeads(session.raw, buffer, written), "sync heads")
         decodeSyncHeads(buffer.copyOut(written[0]), written[0])
     }
 
     fun processSync(
-        session: Long,
+        session: SessionHandle,
         nowMs: Long,
     ): SyncProcessReport {
         val counts = LongArray(4)
         val status = IntArray(1)
-        ChurFailure.check(ChurNative.syncProcess(session, nowMs, counts, status), "sync process")
+        ChurFailure.check(ChurNative.syncProcess(session.raw, nowMs, counts, status), "sync process")
         return SyncProcessReport(counts[0], counts[1], counts[2], counts[3], status[0])
     }
 
-    fun syncForkState(session: Long): SyncForkState {
+    fun syncForkState(session: SessionHandle): SyncForkState {
         val counts = LongArray(2)
-        ChurFailure.check(ChurNative.syncForkState(session, counts), "sync fork state")
+        ChurFailure.check(ChurNative.syncForkState(session.raw, counts), "sync fork state")
         return SyncForkState(detected = counts[0], acknowledged = counts[1])
     }
 
-    fun acknowledgeSyncForks(session: Long) {
-        ChurFailure.check(ChurNative.syncForkAcknowledge(session), "sync fork acknowledge")
+    fun acknowledgeSyncForks(session: SessionHandle) {
+        ChurFailure.check(ChurNative.syncForkAcknowledge(session.raw), "sync fork acknowledge")
     }
 
-    fun addRecoverySlot(session: Long): String =
+    fun addRecoverySlot(session: SessionHandle): String =
         phraseOf("add recovery slot") { buffer, written ->
-            ChurNative.vaultAddRecoverySlot(session, buffer, written)
+            ChurNative.vaultAddRecoverySlot(session.raw, buffer, written)
         }
 
-    fun beginRecoverySlot(session: Long): String =
+    fun beginRecoverySlot(session: SessionHandle): String =
         phraseOf("recovery begin") { buffer, written ->
-            ChurNative.vaultRecoveryBegin(session, buffer, written)
+            ChurNative.vaultRecoveryBegin(session.raw, buffer, written)
         }
 
-    fun commitRecoverySlot(session: Long) {
-        ChurFailure.check(ChurNative.vaultRecoveryCommit(session), "recovery commit")
+    fun commitRecoverySlot(session: SessionHandle) {
+        ChurFailure.check(ChurNative.vaultRecoveryCommit(session.raw), "recovery commit")
     }
 
     fun addDeviceSlot(
-        session: Long,
+        session: SessionHandle,
         keychainItemId: ByteArray,
     ): ByteArray =
         secretOf("add device slot") { out ->
-            ChurNative.vaultAddDeviceSlot(session, keychainItemId, out)
+            ChurNative.vaultAddDeviceSlot(session.raw, keychainItemId, out)
         }
 
-    fun beginKeystoreSlot(session: Long): KeystoreEnrollment =
+    fun beginKeystoreSlot(session: SessionHandle): KeystoreEnrollment =
         withChurBuffer(KEYSTORE_ENROLLMENT_CAPACITY) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.vaultKeystoreBegin(session, buffer, written),
+                ChurNative.vaultKeystoreBegin(session.raw, buffer, written),
                 "keystore begin",
             )
             decodeKeystoreEnrollment(buffer.copyOut(written[0]), written[0])
         }
 
     fun commitKeystoreSlot(
-        session: Long,
+        session: SessionHandle,
         gcmNonce: ByteArray,
         wrappedRootSecret: ByteArray,
     ) {
         ChurFailure.check(
-            ChurNative.vaultKeystoreCommit(session, gcmNonce, wrappedRootSecret),
+            ChurNative.vaultKeystoreCommit(session.raw, gcmNonce, wrappedRootSecret),
             "keystore commit",
         )
     }
 
-    fun keystoreMaterial(runtime: Long): List<KeystoreMaterial> =
+    fun keystoreMaterial(runtime: RuntimeHandle): List<KeystoreMaterial> =
         withChurBuffer(KEYSTORE_MATERIAL_CAPACITY) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.vaultKeystoreMaterial(runtime, buffer, written),
+                ChurNative.vaultKeystoreMaterial(runtime.raw, buffer, written),
                 "keystore material",
             )
             decodeKeystoreMaterial(buffer.copyOut(written[0]), written[0])
         }
 
     fun unlockWithKeystoreRoot(
-        runtime: Long,
+        runtime: RuntimeHandle,
         rootSecret: ByteArray,
-    ): Long =
+    ): SessionHandle =
         handleOf("keystore unlock") { out ->
-            ChurNative.vaultUnlock(runtime, FACTOR_KEYSTORE, rootSecret, out)
-        }
+            ChurNative.vaultUnlock(runtime.raw, FACTOR_KEYSTORE, rootSecret, out)
+        }.let(::SessionHandle)
 
     fun removeSlot(
-        session: Long,
+        session: SessionHandle,
         slotId: ByteArray,
     ) {
-        ChurFailure.check(ChurNative.vaultRemoveSlot(session, slotId), "remove slot")
+        ChurFailure.check(ChurNative.vaultRemoveSlot(session.raw, slotId), "remove slot")
     }
 
     fun changePassword(
-        session: Long,
+        session: SessionHandle,
         password: ByteArray,
     ) {
-        ChurFailure.check(ChurNative.vaultChangePassword(session, password), "change password")
+        ChurFailure.check(ChurNative.vaultChangePassword(session.raw, password), "change password")
     }
 
-    fun slots(session: Long): List<SlotSummary> =
+    fun slots(session: SessionHandle): List<SlotSummary> =
         withChurBuffer(SLOT_LIST_CAPACITY) { buffer ->
             val written = IntArray(1)
-            ChurFailure.check(ChurNative.vaultSlots(session, buffer, written), "slots")
+            ChurFailure.check(ChurNative.vaultSlots(session.raw, buffer, written), "slots")
             decodeSlotList(buffer.copyOut(written[0]), written[0])
         }
 
-    fun platformSlotIdentifier(session: Long, slotId: ByteArray): ByteArray {
+    fun platformSlotIdentifier(session: SessionHandle, slotId: ByteArray): ByteArray {
         require(slotId.size == 16) { "invalid slot ID" }
         requireCurrentAbi()
         return withChurBuffer(64) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.vaultPlatformSlotIdentifier(session, slotId, buffer, written),
+                ChurNative.vaultPlatformSlotIdentifier(session.raw, slotId, buffer, written),
                 "platform slot identifier",
             )
             require(written[0] in 16..64) { "invalid platform slot identifier length" }
@@ -589,18 +589,18 @@ object ChurVault {
         }
     }
 
-    fun playbackPosition(session: Long, objectId: ByteArray): Long {
+    fun playbackPosition(session: SessionHandle, objectId: ByteArray): Long {
         require(objectId.size == ID_LENGTH)
         requirePlaybackPositionAbi()
         val output = LongArray(1)
-        ChurFailure.check(ChurNative.playbackPosition(session, objectId, output), "read playback position")
+        ChurFailure.check(ChurNative.playbackPosition(session.raw, objectId, output), "read playback position")
         return output[0]
     }
 
-    fun savePlaybackPosition(session: Long, objectId: ByteArray, positionMs: Long, durationMs: Long) {
+    fun savePlaybackPosition(session: SessionHandle, objectId: ByteArray, positionMs: Long, durationMs: Long) {
         require(objectId.size == ID_LENGTH && positionMs >= 0 && durationMs in 1..14_400_000L && positionMs <= durationMs)
         requirePlaybackPositionAbi()
-        ChurFailure.check(ChurNative.savePlaybackPosition(session, objectId, positionMs, durationMs), "save playback position")
+        ChurFailure.check(ChurNative.savePlaybackPosition(session.raw, objectId, positionMs, durationMs), "save playback position")
     }
 
     private fun requirePlaybackPositionAbi() {
@@ -610,7 +610,7 @@ object ChurVault {
     }
 
     fun query(
-        session: Long,
+        session: SessionHandle,
         query: ObjectQuery,
     ): ObjectPage {
         val limit = if (query.limit == 0) DEFAULT_PAGE_LIMIT else query.limit
@@ -619,7 +619,7 @@ object ChurVault {
             val written = IntArray(1)
             ChurFailure.check(
                 ChurNative.catalogQuery(
-                    session,
+                    session.raw,
                     query.scope.code,
                     query.sort.code,
                     query.kinds,
@@ -637,121 +637,121 @@ object ChurVault {
     }
 
     fun detail(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
     ): ObjectDetail =
         withChurBuffer(DETAIL_CAPACITY) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.objectMetadata(session, objectId, buffer, written),
+                ChurNative.objectMetadata(session.raw, objectId, buffer, written),
                 "object metadata",
             )
             decodeObjectDetail(buffer.copyOut(written[0]), written[0])
         }
 
     fun setFavorite(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
         favorite: Boolean,
     ) {
         ChurFailure.check(
-            ChurNative.objectSetFavorite(session, objectId, favorite),
+            ChurNative.objectSetFavorite(session.raw, objectId, favorite),
             "set favourite",
         )
     }
 
-    fun setFavorites(session: Long, objectIds: List<ByteArray>, favorite: Boolean) {
-        ChurFailure.check(ChurNative.favoritesSet(session, packSelection(objectIds), favorite),
+    fun setFavorites(session: SessionHandle, objectIds: List<ByteArray>, favorite: Boolean) {
+        ChurFailure.check(ChurNative.favoritesSet(session.raw, packSelection(objectIds), favorite),
             "set favourites")
     }
 
     fun deleteObject(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
     ) {
         deleteObjects(session, listOf(objectId))
     }
 
-    fun deleteObjects(session: Long, objectIds: List<ByteArray>) {
-        ChurFailure.check(ChurNative.trashSet(session, packSelection(objectIds), false), "move to trash")
+    fun deleteObjects(session: SessionHandle, objectIds: List<ByteArray>) {
+        ChurFailure.check(ChurNative.trashSet(session.raw, packSelection(objectIds), false), "move to trash")
     }
 
-    fun restoreObjects(session: Long, objectIds: List<ByteArray>) {
-        ChurFailure.check(ChurNative.trashSet(session, packSelection(objectIds), true), "restore from trash")
+    fun restoreObjects(session: SessionHandle, objectIds: List<ByteArray>) {
+        ChurFailure.check(ChurNative.trashSet(session.raw, packSelection(objectIds), true), "restore from trash")
     }
 
-    fun permanentlyDeleteObject(session: Long, objectId: ByteArray) {
-        ChurFailure.check(ChurNative.objectDelete(session, objectId), "delete permanently")
+    fun permanentlyDeleteObject(session: SessionHandle, objectId: ByteArray) {
+        ChurFailure.check(ChurNative.objectDelete(session.raw, objectId), "delete permanently")
     }
 
-    fun deleteDamagedFiles(session: Long) {
-        ChurFailure.check(ChurNative.corruptEmpty(session), "delete damaged files")
+    fun deleteDamagedFiles(session: SessionHandle) {
+        ChurFailure.check(ChurNative.corruptEmpty(session.raw), "delete damaged files")
     }
 
-    fun emptyTrash(session: Long) {
-        ChurFailure.check(ChurNative.trashEmpty(session), "empty trash")
+    fun emptyTrash(session: SessionHandle) {
+        ChurFailure.check(ChurNative.trashEmpty(session.raw), "empty trash")
     }
 
-    fun restoreTrash(session: Long) {
-        ChurFailure.check(ChurNative.trashRestoreAll(session), "restore trash")
+    fun restoreTrash(session: SessionHandle) {
+        ChurFailure.check(ChurNative.trashRestoreAll(session.raw), "restore trash")
     }
 
     fun createAlbum(
-        session: Long,
+        session: SessionHandle,
         name: String,
         requestedId: ByteArray? = null,
     ): ByteArray {
         require(requestedId == null || requestedId.size == ID_LENGTH)
         val out = ByteArray(ID_LENGTH)
-        ChurFailure.check(ChurNative.albumCreate(session, name, requestedId, out), "create album")
+        ChurFailure.check(ChurNative.albumCreate(session.raw, name, requestedId, out), "create album")
         return out
     }
 
-    fun renameAlbum(session: Long, albumId: ByteArray, name: String) {
-        ChurFailure.check(ChurNative.albumRename(session, albumId, name), "rename album")
+    fun renameAlbum(session: SessionHandle, albumId: ByteArray, name: String) {
+        ChurFailure.check(ChurNative.albumRename(session.raw, albumId, name), "rename album")
     }
 
-    fun deleteAlbum(session: Long, albumId: ByteArray) {
-        ChurFailure.check(ChurNative.albumDelete(session, albumId), "delete album")
+    fun deleteAlbum(session: SessionHandle, albumId: ByteArray) {
+        ChurFailure.check(ChurNative.albumDelete(session.raw, albumId), "delete album")
     }
 
-    fun moveAlbum(session: Long, albumId: ByteArray, parentId: ByteArray?, beforeId: ByteArray?) {
+    fun moveAlbum(session: SessionHandle, albumId: ByteArray, parentId: ByteArray?, beforeId: ByteArray?) {
         ChurFailure.check(
-            ChurNative.albumMove(session, albumId, parentId ?: ByteArray(ID_LENGTH), beforeId ?: ByteArray(ID_LENGTH)),
+            ChurNative.albumMove(session.raw, albumId, parentId ?: ByteArray(ID_LENGTH), beforeId ?: ByteArray(ID_LENGTH)),
             "move album",
         )
     }
 
-    fun moveAlbumMember(session: Long, albumId: ByteArray, objectId: ByteArray, beforeId: ByteArray?) {
+    fun moveAlbumMember(session: SessionHandle, albumId: ByteArray, objectId: ByteArray, beforeId: ByteArray?) {
         ChurFailure.check(
-            ChurNative.albumMoveMember(session, albumId, objectId, beforeId ?: ByteArray(ID_LENGTH)),
+            ChurNative.albumMoveMember(session.raw, albumId, objectId, beforeId ?: ByteArray(ID_LENGTH)),
             "reorder album",
         )
     }
 
     fun setAlbumMembership(
-        session: Long,
+        session: SessionHandle,
         albumId: ByteArray,
         objectId: ByteArray,
         member: Boolean,
     ) {
         ChurFailure.check(
-            ChurNative.albumSetMembership(session, albumId, objectId, member),
+            ChurNative.albumSetMembership(session.raw, albumId, objectId, member),
             "album membership",
         )
     }
 
-    fun removeAlbumObjects(session: Long, albumId: ByteArray, objectIds: List<ByteArray>) {
+    fun removeAlbumObjects(session: SessionHandle, albumId: ByteArray, objectIds: List<ByteArray>) {
         require(albumId.size == ID_LENGTH)
         require(objectIds.isNotEmpty() && objectIds.size <= 100_000)
         require(objectIds.all { it.size == ID_LENGTH })
         val packed = ByteArray(objectIds.size * ID_LENGTH)
         objectIds.forEachIndexed { index, id -> id.copyInto(packed, index * ID_LENGTH) }
-        ChurFailure.check(ChurNative.albumRemoveObjects(session, albumId, packed), "remove album objects")
+        ChurFailure.check(ChurNative.albumRemoveObjects(session.raw, albumId, packed), "remove album objects")
     }
 
     fun placeAlbumObjects(
-        session: Long,
+        session: SessionHandle,
         targetId: ByteArray?,
         newName: String,
         parentId: ByteArray?,
@@ -766,7 +766,7 @@ object ChurVault {
         val output = ByteArray(ID_LENGTH)
         ChurFailure.check(
             ChurNative.albumPlaceObjects(
-                session, targetId ?: ByteArray(ID_LENGTH), newName,
+                session.raw, targetId ?: ByteArray(ID_LENGTH), newName,
                 parentId ?: ByteArray(ID_LENGTH), sourceId ?: ByteArray(ID_LENGTH),
                 packed, moveMembers, output,
             ),
@@ -775,12 +775,12 @@ object ChurVault {
         return output
     }
 
-    fun albums(session: Long): List<AlbumSummary> {
+    fun albums(session: SessionHandle): List<AlbumSummary> {
         var capacity = ALBUM_LIST_CAPACITY
         while (true) {
             val result = withChurBuffer(capacity) { buffer ->
                 val written = IntArray(1)
-                val status = ChurNative.albumList(session, buffer, written)
+                val status = ChurNative.albumList(session.raw, buffer, written)
                 if (status == 0) return@withChurBuffer decodeAlbumList(buffer.copyOut(written[0]), written[0])
                 if (status == ChurStatus.RESOURCE_LIMIT_EXCEEDED.value && written[0] > capacity) {
                     capacity = written[0]
@@ -794,7 +794,7 @@ object ChurVault {
     }
 
     fun beginExternalArchive(
-        runtime: Long,
+        runtime: RuntimeHandle,
         files: List<ExternalArchiveFile>,
         password: ByteArray,
         destinationFd: Int,
@@ -805,12 +805,12 @@ object ChurVault {
         val request = encodeExternalArchiveRequest(files, password, maxOutputBytes)
         return try {
             handleOf("external archive") { out ->
-                ChurNative.externalArchiveBegin(runtime, request, files.map { it.descriptor }.toIntArray(), destinationFd, out)
+                ChurNative.externalArchiveBegin(runtime.raw, request, files.map { it.descriptor }.toIntArray(), destinationFd, out)
             }
         } finally { request.fill(0) }
     }
 
-    fun beginSelectiveExport(session: Long, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long {
+    fun beginSelectiveExport(session: SessionHandle, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long {
         require(password.size in 1..1024 && objectIds.size <= 1000 && albumIds.size <= 1000 && notes.size <= 1000)
         require(objectIds.all { it.size == 16 } && albumIds.all { it.size == 16 } && notes.all { it.noteId.size == 16 && it.revision > 0 })
         val w = PrivateNoteWriter(1 + 4 + password.size + 12 + objectIds.size * 16 + albumIds.size * 16 + notes.size * 24 + 8)
@@ -820,22 +820,22 @@ object ChurVault {
         w.count(notes.size); notes.forEach { w.raw(it.noteId); w.number(it.revision) }
         require(maxOutputBytes > 0); w.number(maxOutputBytes)
         val out = LongArray(1)
-        try { ChurFailure.check(ChurNative.selectiveExportBegin(session, w.bytes, destinationFd, out), "encrypted export") }
+        try { ChurFailure.check(ChurNative.selectiveExportBegin(session.raw, w.bytes, destinationFd, out), "encrypted export") }
         finally { w.bytes.fill(0) }
         return out[0]
     }
 
-    fun beginSelectiveImport(session: Long, sourceFd: Int, password: ByteArray): Long {
+    fun beginSelectiveImport(session: SessionHandle, sourceFd: Int, password: ByteArray): Long {
         require(password.size in 1..1024)
         val w = PrivateNoteWriter(1 + 4 + password.size)
         w.byte(1); w.sized(password)
         val out = LongArray(1)
-        try { ChurFailure.check(ChurNative.selectiveImportBegin(session, w.bytes, sourceFd, out), "encrypted archive import") }
+        try { ChurFailure.check(ChurNative.selectiveImportBegin(session.raw, w.bytes, sourceFd, out), "encrypted archive import") }
         finally { w.bytes.fill(0) }
         return out[0]
     }
 
-    fun putContentIndex(session: Long, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) {
+    fun putContentIndex(session: SessionHandle, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) {
         require(candidate.objectId.size == ID_LENGTH && candidate.primaryStreamId.size == ID_LENGTH)
         if (text.size > CONTENT_INDEX_TEXT_MAX_BYTES) throw ChurFailure(ChurStatus.RESOURCE_LIMIT_EXCEEDED, "content index text exceeds its bound")
         val writer = PrivateNoteWriter(42 + text.size)
@@ -844,7 +844,7 @@ object ChurVault {
         contentIndexControl(session, writer.bytes, ChurNative::contentIndexPut).fill(0)
     }
 
-    fun contentIndexCandidates(session: Long, afterId: ByteArray? = null, rebuild: Boolean = false, limit: Int = 25): List<ContentIndexCandidate> {
+    fun contentIndexCandidates(session: SessionHandle, afterId: ByteArray? = null, rebuild: Boolean = false, limit: Int = 25): List<ContentIndexCandidate> {
         require((afterId == null || afterId.size == ID_LENGTH) && limit in 1..100)
         val writer = PrivateNoteWriter(22)
         writer.byte(1); writer.byte(if (rebuild) 1 else 0); writer.raw(afterId ?: ByteArray(ID_LENGTH)); writer.count(limit)
@@ -852,25 +852,25 @@ object ChurVault {
         return try { decodeContentIndexCandidates(bytes) } finally { bytes.fill(0) }
     }
 
-    fun clearContentIndex(session: Long) {
+    fun clearContentIndex(session: SessionHandle) {
         contentIndexControl(session, byteArrayOf(1), ChurNative::contentIndexClear).fill(0)
     }
 
-    private fun contentIndexControl(session: Long, request: ByteArray, call: (Long, ByteArray, ChurBuffer, IntArray) -> Int): ByteArray =
+    private fun contentIndexControl(session: SessionHandle, request: ByteArray, call: (Long, ByteArray, ChurBuffer, IntArray) -> Int): ByteArray =
         try { requireCurrentAbi(); withChurBuffer(1_048_576) { buffer ->
             val written = IntArray(1)
-            ChurFailure.check(call(session, request, buffer, written), "content index")
+            ChurFailure.check(call(session.raw, request, buffer, written), "content index")
             buffer.copyOut(written[0])
         } } finally { request.fill(0) }
 
-    private fun noteControl(session: Long, request: ByteArray, call: (Long, ByteArray, ChurBuffer, IntArray) -> Int): ByteArray =
+    private fun noteControl(session: SessionHandle, request: ByteArray, call: (Long, ByteArray, ChurBuffer, IntArray) -> Int): ByteArray =
         try { requireCurrentAbi(); withChurBuffer(1_048_576) { buffer ->
             val written = IntArray(1)
-            ChurFailure.check(call(session, request, buffer, written), "private note")
+            ChurFailure.check(call(session.raw, request, buffer, written), "private note")
             buffer.copyOut(written[0])
         } } finally { request.fill(0) }
 
-    fun privateNotes(session: Long, terms: String = "", trashed: Boolean = false, limit: Int = 50, cursor: ByteArray? = null): PrivateNotePage {
+    fun privateNotes(session: SessionHandle, terms: String = "", trashed: Boolean = false, limit: Int = 50, cursor: ByteArray? = null): PrivateNotePage {
         val text = terms.encodeToByteArray()
         try {
             require(text.size <= 256 && limit in 1..100 && (cursor == null || cursor.size == 65))
@@ -881,13 +881,13 @@ object ChurVault {
         } finally { text.fill(0) }
     }
 
-    fun privateNote(session: Long, id: ByteArray): PrivateNote {
+    fun privateNote(session: SessionHandle, id: ByteArray): PrivateNote {
         require(id.size == 16)
         val bytes = noteControl(session, id.copyOf(), ChurNative::privateNoteGet)
         return try { decodePrivateNote(bytes) } finally { bytes.fill(0) }
     }
 
-    fun savePrivateNote(session: Long, id: ByteArray? = null, expectedRevision: Long = 0, title: String, body: String, pinned: Boolean = false, format: PrivateNoteFormat = PrivateNoteFormat.PLAIN_TEXT): PrivateNote {
+    fun savePrivateNote(session: SessionHandle, id: ByteArray? = null, expectedRevision: Long = 0, title: String, body: String, pinned: Boolean = false, format: PrivateNoteFormat = PrivateNoteFormat.PLAIN_TEXT): PrivateNote {
         val titleBytes = title.encodeToByteArray(); val bodyBytes = body.encodeToByteArray()
         try {
             require(id == null || id.size == 16)
@@ -900,7 +900,7 @@ object ChurVault {
         } finally { titleBytes.fill(0); bodyBytes.fill(0) }
     }
 
-    fun changePrivateNote(session: Long, id: ByteArray, expectedRevision: Long, action: PrivateNoteAction): PrivateNote? {
+    fun changePrivateNote(session: SessionHandle, id: ByteArray, expectedRevision: Long, action: PrivateNoteAction): PrivateNote? {
         require(id.size == 16 && expectedRevision > 0)
         val writer = PrivateNoteWriter(25)
         writer.raw(id); writer.number(expectedRevision); writer.byte(action.ordinal + 1)
@@ -910,7 +910,7 @@ object ChurVault {
 
 
     private fun attachmentControl(
-        session: Long,
+        session: SessionHandle,
         request: ByteArray,
         capacity: Int = 1_048_576,
     ): ByteArray = try {
@@ -918,7 +918,7 @@ object ChurVault {
         withChurBuffer(capacity) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.privateNoteAttachments(session, request, buffer, written),
+                ChurNative.privateNoteAttachments(session.raw, request, buffer, written),
                 "private note attachment",
             )
             buffer.copyOut(written[0])
@@ -927,7 +927,7 @@ object ChurVault {
         request.fill(0)
     }
 
-    fun privateNoteAttachments(session: Long, id: ByteArray): List<PrivateNoteAttachment> {
+    fun privateNoteAttachments(session: SessionHandle, id: ByteArray): List<PrivateNoteAttachment> {
         require(id.size == 16)
         val request = PrivateNoteWriter(17).apply { byte(1); raw(id) }.bytes
         val bytes = attachmentControl(session, request)
@@ -944,13 +944,13 @@ object ChurVault {
         }
     }
 
-    fun privateNoteOrganization(session: Long, id: ByteArray): PrivateNoteOrganization {
+    fun privateNoteOrganization(session: SessionHandle, id: ByteArray): PrivateNoteOrganization {
         require(id.size == 16)
         val bytes = attachmentControl(session, PrivateNoteWriter(17).apply { byte(6); raw(id) }.bytes)
         return try { PrivateNoteReader(bytes).let { r -> r.organization().also { r.end() } } } finally { bytes.fill(0) }
     }
 
-    fun organizePrivateNote(session: Long, id: ByteArray, revision: Long, organization: PrivateNoteOrganization): PrivateNote {
+    fun organizePrivateNote(session: SessionHandle, id: ByteArray, revision: Long, organization: PrivateNoteOrganization): PrivateNote {
         require(id.size == 16 && revision > 0)
         val labels = (listOf(organization.folder) + organization.tags).map { it.encodeToByteArray() }
         try {
@@ -963,7 +963,7 @@ object ChurVault {
         } finally { labels.forEach { it.fill(0) } }
     }
 
-    fun privateNoteDraft(session: Long): PrivateNoteDraft? {
+    fun privateNoteDraft(session: SessionHandle): PrivateNoteDraft? {
         val bytes = attachmentControl(session, byteArrayOf(13), 16 + 8 + 2 + 8 + 256 + 262144)
         return try {
             if (bytes.isEmpty()) null else PrivateNoteReader(bytes).let { reader ->
@@ -978,7 +978,7 @@ object ChurVault {
         } finally { bytes.fill(0) }
     }
 
-    fun writePrivateNoteDraft(session: Long, draft: PrivateNoteDraft?) {
+    fun writePrivateNoteDraft(session: SessionHandle, draft: PrivateNoteDraft?) {
         if (draft == null) {
             attachmentControl(session, byteArrayOf(15), 1).fill(0)
             return
@@ -999,7 +999,7 @@ object ChurVault {
         } finally { title.fill(0); body.fill(0) }
     }
 
-    fun privateNoteHistory(session: Long, id: ByteArray): List<PrivateNoteRevision> {
+    fun privateNoteHistory(session: SessionHandle, id: ByteArray): List<PrivateNoteRevision> {
         require(id.size == 16)
         val bytes = attachmentControl(session, PrivateNoteWriter(17).apply { byte(8); raw(id) }.bytes)
         return try {
@@ -1013,7 +1013,7 @@ object ChurVault {
         } finally { bytes.fill(0) }
     }
 
-    fun privateNoteRevision(session: Long, id: ByteArray, revision: Long): PrivateNoteRevisionDetail {
+    fun privateNoteRevision(session: SessionHandle, id: ByteArray, revision: Long): PrivateNoteRevisionDetail {
         require(id.size == 16 && revision > 0)
         val bytes = attachmentControl(session, PrivateNoteWriter(25).apply { byte(11); raw(id); number(revision) }.bytes)
         return try { PrivateNoteReader(bytes).let { r ->
@@ -1021,7 +1021,7 @@ object ChurVault {
         } } finally { bytes.fill(0) }
     }
 
-    fun restorePrivateNoteRevision(session: Long, id: ByteArray, expectedRevision: Long, historicalRevision: Long): PrivateNote {
+    fun restorePrivateNoteRevision(session: SessionHandle, id: ByteArray, expectedRevision: Long, historicalRevision: Long): PrivateNote {
         require(id.size == 16 && expectedRevision > 0 && historicalRevision > 0)
         val bytes = attachmentControl(session, PrivateNoteWriter(33).apply {
             byte(9); raw(id); number(expectedRevision); number(historicalRevision)
@@ -1029,7 +1029,7 @@ object ChurVault {
         return try { decodePrivateNote(bytes) } finally { bytes.fill(0) }
     }
 
-    fun privateNoteWorkspace(session: Long, terms: String, trashed: Boolean, limit: Int, cursor: ByteArray?,
+    fun privateNoteWorkspace(session: SessionHandle, terms: String, trashed: Boolean, limit: Int, cursor: ByteArray?,
         folder: String, tag: String): PrivateNoteWorkspacePage {
         val labels = listOf(terms, folder, tag).map { it.encodeToByteArray() }
         try {
@@ -1045,7 +1045,7 @@ object ChurVault {
         } finally { labels.forEach { it.fill(0) } }
     }
 
-    fun readPrivateNoteAttachment(session: Long, id: ByteArray, attachmentId: ByteArray): ByteArray {
+    fun readPrivateNoteAttachment(session: SessionHandle, id: ByteArray, attachmentId: ByteArray): ByteArray {
         require(id.size == 16 && attachmentId.size == 16)
         val request = PrivateNoteWriter(33).apply { byte(3); raw(id); raw(attachmentId) }.bytes
         return attachmentControl(session, request, 8_388_608)
@@ -1080,7 +1080,7 @@ object ChurVault {
     }
 
     fun putPrivateNoteAttachment(
-        session: Long,
+        session: SessionHandle,
         id: ByteArray,
         expectedRevision: Long,
         attachment: PrivateNoteAttachmentData,
@@ -1096,7 +1096,7 @@ object ChurVault {
     }
 
     fun removePrivateNoteAttachment(
-        session: Long,
+        session: SessionHandle,
         id: ByteArray,
         expectedRevision: Long,
         attachmentId: ByteArray,
@@ -1112,7 +1112,7 @@ object ChurVault {
     }
 
     fun importPrivateNotePackage(
-        session: Long,
+        session: SessionHandle,
         title: String,
         body: String,
         format: PrivateNoteFormat,
@@ -1145,16 +1145,16 @@ object ChurVault {
         }
     }
 
-    fun beginPrivateNoteExport(session: Long, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long {
+    fun beginPrivateNoteExport(session: SessionHandle, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long {
         requireCurrentAbi()
         require(id.size == 16 && expectedRevision > 0)
         val out = LongArray(1)
-        ChurFailure.check(ChurNative.privateNoteExportBegin(session, id, expectedRevision, destinationFd, out), "export private note")
+        ChurFailure.check(ChurNative.privateNoteExportBegin(session.raw, id, expectedRevision, destinationFd, out), "export private note")
         return out[0]
     }
 
     fun beginPrivateNoteAttachmentExport(
-        session: Long,
+        session: SessionHandle,
         id: ByteArray,
         expectedRevision: Long,
         attachmentId: ByteArray,
@@ -1164,27 +1164,27 @@ object ChurVault {
         require(id.size == 16 && attachmentId.size == 16 && expectedRevision > 0)
         val out = LongArray(1)
         ChurFailure.check(
-            ChurNative.privateNoteAttachmentExportBegin(session, id, expectedRevision, attachmentId, destinationFd, out),
+            ChurNative.privateNoteAttachmentExportBegin(session.raw, id, expectedRevision, attachmentId, destinationFd, out),
             "export private note attachment",
         )
         return out[0]
     }
 
     fun createTag(
-        session: Long,
+        session: SessionHandle,
         name: String,
     ): ByteArray {
         val out = ByteArray(ID_LENGTH)
-        ChurFailure.check(ChurNative.tagCreate(session, name, out), "create tag")
+        ChurFailure.check(ChurNative.tagCreate(session.raw, name, out), "create tag")
         return out
     }
 
-    fun tags(session: Long): List<TagSummary> {
+    fun tags(session: SessionHandle): List<TagSummary> {
         var capacity = TAG_LIST_CAPACITY
         while (true) {
             val result = withChurBuffer(capacity) { buffer ->
                 val written = IntArray(1)
-                val status = ChurNative.tagList(session, buffer, written)
+                val status = ChurNative.tagList(session.raw, buffer, written)
                 if (status == 0) return@withChurBuffer decodeTagList(buffer.copyOut(written[0]), written[0])
                 if (status == ChurStatus.RESOURCE_LIMIT_EXCEEDED.value && written[0] > capacity) {
                     capacity = written[0]
@@ -1198,28 +1198,28 @@ object ChurVault {
     }
 
     fun setObjectTag(
-        session: Long,
+        session: SessionHandle,
         tagId: ByteArray,
         objectId: ByteArray,
         tagged: Boolean,
     ) {
-        ChurFailure.check(ChurNative.objectSetTag(session, tagId, objectId, tagged), "set tag")
+        ChurFailure.check(ChurNative.objectSetTag(session.raw, tagId, objectId, tagged), "set tag")
     }
 
-    fun applyTagSelection(session: Long, tagId: ByteArray?, newName: String,
+    fun applyTagSelection(session: SessionHandle, tagId: ByteArray?, newName: String,
                           objectIds: List<ByteArray>, tagged: Boolean): ByteArray {
         val output = ByteArray(ID_LENGTH)
-        ChurFailure.check(ChurNative.tagApplySelection(session, tagId ?: ByteArray(ID_LENGTH),
+        ChurFailure.check(ChurNative.tagApplySelection(session.raw, tagId ?: ByteArray(ID_LENGTH),
             newName, packSelection(objectIds), tagged, output), "apply tag selection")
         return output
     }
 
-    fun renameTag(session: Long, tagId: ByteArray, name: String) {
-        ChurFailure.check(ChurNative.tagRename(session, tagId, name), "rename tag")
+    fun renameTag(session: SessionHandle, tagId: ByteArray, name: String) {
+        ChurFailure.check(ChurNative.tagRename(session.raw, tagId, name), "rename tag")
     }
 
-    fun deleteTag(session: Long, tagId: ByteArray) {
-        ChurFailure.check(ChurNative.tagDelete(session, tagId), "delete tag")
+    fun deleteTag(session: SessionHandle, tagId: ByteArray) {
+        ChurFailure.check(ChurNative.tagDelete(session.raw, tagId), "delete tag")
     }
 
     private fun packSelection(objectIds: List<ByteArray>): ByteArray {
@@ -1231,7 +1231,7 @@ object ChurVault {
     }
 
     fun putDerived(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
         kind: StreamKind,
         width: Int,
@@ -1242,7 +1242,7 @@ object ChurVault {
             buffer.copyIn(bytes)
             ChurFailure.check(
                 ChurNative.derivedPut(
-                    session,
+                    session.raw,
                     objectId,
                     kind.code,
                     width,
@@ -1256,26 +1256,26 @@ object ChurVault {
     }
 
     fun readDerived(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
         kind: StreamKind,
     ): ByteArray =
         withChurBuffer(DERIVED_CAPACITY) { buffer ->
             val written = IntArray(1)
             ChurFailure.check(
-                ChurNative.derivedRead(session, objectId, kind.code, buffer, written),
+                ChurNative.derivedRead(session.raw, objectId, kind.code, buffer, written),
                 "read derived asset",
             )
             buffer.copyOut(written[0])
         }
 
     fun openReader(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
         kind: StreamKind,
     ): Long =
         handleOf("open reader") { out ->
-            ChurNative.objectReaderOpen(session, objectId, kind.code, out)
+            ChurNative.objectReaderOpen(session.raw, objectId, kind.code, out)
         }
 
     fun readerSize(reader: Long): Long {
@@ -1380,14 +1380,14 @@ object ChurVault {
     }
 
     fun beginImport(
-        session: Long,
+        session: SessionHandle,
         sourceFd: Int,
         request: ImportRequest,
     ): Long {
         require(request.requestedObjectId == null || request.requestedObjectId.size == ID_LENGTH)
         return handleOf("import begin") { out ->
             ChurNative.importBegin(
-                session,
+                session.raw,
                 sourceFd,
                 request.seekable,
                 request.mediaClass,
@@ -1405,47 +1405,47 @@ object ChurVault {
     }
 
     fun beginExport(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray,
         destinationFd: Int,
     ): Long =
         handleOf("export begin") { out ->
-            ChurNative.exportBegin(session, objectId, destinationFd, out)
+            ChurNative.exportBegin(session.raw, objectId, destinationFd, out)
         }
 
     fun beginBackup(
-        session: Long,
+        session: SessionHandle,
         destinationFd: Int,
     ): Long =
         handleOf("backup create") { out ->
-            ChurNative.backupCreate(session, destinationFd, out)
+            ChurNative.backupCreate(session.raw, destinationFd, out)
         }
 
     fun beginRestore(
-        runtime: Long,
+        runtime: RuntimeHandle,
         sourceFd: Int,
         password: ByteArray,
     ): Long =
         handleOf("backup restore") { out ->
-            ChurNative.backupRestore(runtime, sourceFd, password, out)
+            ChurNative.backupRestore(runtime.raw, sourceFd, password, out)
         }
 
     fun beginIntegrityScan(
-        session: Long,
+        session: SessionHandle,
         objectId: ByteArray?,
     ): Long =
         handleOf("scan begin") { out ->
-            ChurNative.integrityScanBegin(session, objectId, out)
+            ChurNative.integrityScanBegin(session.raw, objectId, out)
         }
 
-    fun beginReencryption(session: Long): Long =
+    fun beginReencryption(session: SessionHandle): Long =
         handleOf("reencryption begin") { out ->
-            ChurNative.reencryptionBegin(session, out)
+            ChurNative.reencryptionBegin(session.raw, out)
         }
 
-    fun reencryptionCounts(session: Long): ReencryptionCounts {
+    fun reencryptionCounts(session: SessionHandle): ReencryptionCounts {
         val counts = LongArray(2)
-        ChurFailure.check(ChurNative.reencryptionCounts(session, counts), "reencryption counts")
+        ChurFailure.check(ChurNative.reencryptionCounts(session.raw, counts), "reencryption counts")
         return ReencryptionCounts(pending = counts[0], failed = counts[1])
     }
 
@@ -1551,7 +1551,7 @@ enum class SyncRecordKind(
 data class SyncProcessReport(
     val applied: Long,
     val duplicates: Long,
-    val pending: Long,
+    val pending: CreationHandle,
     val rejected: Long,
     val firstRejection: Int,
 )
@@ -1696,6 +1696,6 @@ data class ImportRequest(
 )
 
 data class ReencryptionCounts(
-    val pending: Long,
+    val pending: CreationHandle,
     val failed: Long,
 )

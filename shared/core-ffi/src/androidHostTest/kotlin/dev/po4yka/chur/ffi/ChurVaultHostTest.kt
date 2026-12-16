@@ -14,13 +14,13 @@ import kotlin.test.assertTrue
 
 class ChurVaultHostTest {
     private val roots = mutableListOf<File>()
-    private var runtime = 0L
+    private var runtime = RuntimeHandle.None
 
     @AfterTest
     fun releaseEverything() {
-        if (runtime != 0L) {
+        if (runtime != RuntimeHandle.None) {
             ChurVault.closeRuntime(runtime)
-            runtime = 0L
+            runtime = RuntimeHandle.None
         }
         roots.forEach { it.deleteRecursively() }
     }
@@ -32,18 +32,18 @@ class ChurVaultHostTest {
         return directory
     }
 
-    private fun openRuntime(): Long {
+    private fun openRuntime(): RuntimeHandle {
         val root = scratch()
         runtime = ChurVault.openRuntime(root.absolutePath)
         return runtime
     }
 
-    private fun createVault(runtime: Long, password: String = PASSWORD): Long {
+    private fun createVault(runtime: RuntimeHandle, password: String = PASSWORD): SessionHandle {
         val creation = ChurVault.beginCreation(runtime, password.encodeToByteArray())
         return ChurVault.activateCreation(creation)
     }
 
-    private fun import(session: Long, bytes: ByteArray, filename: String): ByteArray {
+    private fun import(session: SessionHandle, bytes: ByteArray, filename: String): ByteArray {
         val source = File.createTempFile("chur-source", ".bin")
         source.deleteOnExit()
         FileOutputStream(source).use { it.write(bytes) }
@@ -108,7 +108,7 @@ class ChurVaultHostTest {
 
         val root = standInUnwrap(material[0])
         val reopened = ChurVault.unlockWithKeystoreRoot(runtime, root)
-        assertTrue(reopened != 0L)
+        assertTrue(reopened !== SessionHandle.None)
         ChurVault.closeSession(reopened)
     }
 
@@ -262,7 +262,7 @@ class ChurVaultHostTest {
         ChurVault.closeSession(session)
 
         val reopened = ChurVault.unlockWithPassword(runtime, PASSWORD.encodeToByteArray())
-        assertTrue(reopened != 0L)
+        assertTrue(reopened !== SessionHandle.None)
         ChurVault.closeSession(reopened)
 
         val failure = assertFailsWith<ChurFailure> {

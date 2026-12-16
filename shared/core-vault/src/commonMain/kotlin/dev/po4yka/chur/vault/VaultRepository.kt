@@ -1,5 +1,8 @@
 package dev.po4yka.chur.vault
 
+import dev.po4yka.chur.ffi.RuntimeHandle
+import dev.po4yka.chur.ffi.CreationHandle
+import dev.po4yka.chur.ffi.SessionHandle
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.core.platformkeys.DeviceSlot
 import dev.po4yka.chur.core.platformkeys.DeviceSlotException
@@ -57,13 +60,13 @@ class VaultRepository(
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow<VaultState>(VaultState.Starting)
-    private var runtime = 0L
-    private var session = 0L
+    private var runtime = RuntimeHandle.None
+    private var session = SessionHandle.None
     private val panicGeneration = MutableStateFlow<Long?>(null)
     private var generation = 0L
     private var lastUsedMs = 0L
 
-    private var creation = 0L
+    private var creation = CreationHandle.None
 
     private var recoveryStaged = false
 
@@ -72,11 +75,11 @@ class VaultRepository(
     val state: StateFlow<VaultState> = _state.asStateFlow()
 
     suspend fun start(): VaultState = mutex.withLock {
-        if (runtime == 0L) {
+        if (runtime == RuntimeHandle.None) {
             runtime = ChurVault.openRuntime(rootPath)
         }
         val next = when {
-            session != 0L || creation != 0L -> _state.value
+            session != SessionHandle.None || creation != CreationHandle.None -> _state.value
             ChurVault.vaultPresent(runtime) -> VaultState.Locked()
             else -> VaultState.NoVault
         }
@@ -90,7 +93,7 @@ class VaultRepository(
             closeForReplacement()
             abandonCreation()
             _state.value = VaultState.Creating
-            var pending = 0L
+            var pending = CreationHandle.None
             try {
                 pending = ChurVault.beginCreation(runtime, password)
                 val secret = if (offerRecovery) ChurVault.creationAddRecoverySlot(pending) else null
@@ -100,10 +103,10 @@ class VaultRepository(
                     creation = pending
                     phraseShownAtMs = clock()
                 }
-                pending = 0L
+                pending = CreationHandle.None
                 secret
             } catch (failure: ChurFailure) {
-                if (pending != 0L) {
+                if (pending != CreationHandle.None) {
                     runCatching { ChurVault.abandonCreation(pending) }
                 }
                 _state.value = closedState(failure.status)
@@ -113,9 +116,9 @@ class VaultRepository(
 
     suspend fun confirmRecoveryPhrase(): Boolean = mutex.withLock {
         when {
-            creation != 0L -> {
+            creation != CreationHandle.None -> {
                 val pending = creation
-                creation = 0L
+                creation = CreationHandle.None
                 try {
                     activate(pending)
                 } catch (failure: ChurFailure) {
@@ -125,7 +128,7 @@ class VaultRepository(
                 }
                 true
             }
-            recoveryStaged && session != 0L -> {
+            recoveryStaged && session != SessionHandle.None -> {
                 recoveryStaged = false
                 ChurVault.commitRecoverySlot(session)
                 touch()
@@ -182,7 +185,7 @@ class VaultRepository(
             }
             withContext(NonCancellable) {
                 mutex.withLock {
-                    if (generation == decided && (session != 0L || creation != 0L)) lockSession(LockReason.TIMEOUT)
+                    if (generation == decided && (session != SessionHandle.None || creation != CreationHandle.None)) lockSession(LockReason.TIMEOUT)
                 }
             }
             interrupted?.let { throw it }
@@ -197,16 +200,16 @@ class VaultRepository(
     }
 
     private fun idleDue(): Boolean {
-        val decision = if (creation != 0L || recoveryStaged) {
+        val decision = if (creation != CreationHandle.None || recoveryStaged) {
             idleDecision(LockPolicy(LockPolicy.RECOVERY_PHRASE_TIMEOUT_MS), phraseShownAtMs, clock())
         } else {
             idleDecision(policy, lastUsedMs, clock())
         }
-        return (session != 0L || creation != 0L) && decision == LockDecision.LOCK
+        return (session != SessionHandle.None || creation != CreationHandle.None) && decision == LockDecision.LOCK
     }
 
     private suspend fun lockIdle(beforeLock: suspend () -> Unit): Boolean {
-        if (session == 0L && creation == 0L) return false
+        if (session == SessionHandle.None && creation == CreationHandle.None) return false
         beforeLock()
         lockSession(LockReason.TIMEOUT)
         return true
@@ -214,7 +217,7 @@ class VaultRepository(
 
     suspend fun setIdleTimeout(idleTimeoutMs: Long) = mutex.withLock {
         policy = policy.copy(idleTimeoutMs = idleTimeoutMs)
-        if (session != 0L) touch()
+        if (session != SessionHandle.None) touch()
     }
 
     suspend fun onBackground() {
@@ -224,11 +227,11 @@ class VaultRepository(
     }
 
     suspend fun shutdown() = mutex.withLock {
-        if (runtime != 0L) {
+        if (runtime != RuntimeHandle.None) {
             lockSession(LockReason.USER)
             ChurVault.closeRuntime(runtime)
-            runtime = 0L
-            session = 0L
+            runtime = RuntimeHandle.None
+            session = SessionHandle.None
         }
         _state.value = VaultState.Starting
     }
@@ -489,7 +492,7 @@ class VaultRepository(
         removeSlotInSession(session, slotId, identifier)
     }
 
-    private fun removeSlotInSession(session: Long, slotId: ByteArray, identifier: ByteArray?) {
+    private fun removeSlotInSession(session: SessionHandle, slotId: ByteArray, identifier: ByteArray?) {
         var removalFailure: Throwable? = null
         try {
             ChurVault.removeSlot(session, slotId)
@@ -599,7 +602,7 @@ class VaultRepository(
         val progress = ChurVault.poll(operation)
         if (noteActivity && !progress.terminal && mutex.tryLock()) {
             try {
-                if (session != 0L) touch()
+                if (session != SessionHandle.None) touch()
             } finally {
                 mutex.unlock()
             }
@@ -608,7 +611,7 @@ class VaultRepository(
     }
 
     suspend fun noteActivity() = withVisit {
-        if (session != 0L) touch()
+        if (session != SessionHandle.None) touch()
     }
 
     fun cancel(operation: Long) = ChurVault.cancel(operation)
@@ -626,27 +629,27 @@ class VaultRepository(
     }
 
     suspend fun processSync(): SyncProcessReport? = withVisit {
-        if (session == 0L) null else ChurVault.processSync(session, clock())
+        if (session == SessionHandle.None) null else ChurVault.processSync(session, clock())
     }
 
     suspend fun syncHeads(): List<dev.po4yka.chur.ffi.SyncDeviceHead>? = withVisit {
-        if (session == 0L) null else ChurVault.syncHeads(session)
+        if (session == SessionHandle.None) null else ChurVault.syncHeads(session)
     }
 
     suspend fun ownSyncCollections(): List<ByteArray>? = withVisit {
-        if (session == 0L) null else ChurVault.ownSyncCollections(session)
+        if (session == SessionHandle.None) null else ChurVault.ownSyncCollections(session)
     }
 
     suspend fun ownSyncOperations(after: ULong): List<dev.po4yka.chur.ffi.OwnSyncOperation>? = withVisit {
-        if (session == 0L) null else ChurVault.ownSyncOperations(session, after)
+        if (session == SessionHandle.None) null else ChurVault.ownSyncOperations(session, after)
     }
 
     suspend fun ownSyncPlan(collectionId: ByteArray): SharedReceivePlan? = withVisit {
-        if (session == 0L) null else ChurVault.ownSyncPlan(session, collectionId)
+        if (session == SessionHandle.None) null else ChurVault.ownSyncPlan(session, collectionId)
     }
 
     suspend fun ownSyncAuthor(source: SharedSourceObject): SharedSourceObject? = withVisit {
-        if (session == 0L) null else ChurVault.ownSyncAuthor(session, source)
+        if (session == SessionHandle.None) null else ChurVault.ownSyncAuthor(session, source)
     }
 
     suspend fun peerCall(input: ByteArray): ByteArray {
@@ -664,45 +667,45 @@ class VaultRepository(
     }
 
     suspend fun prepareDevicePairing(): dev.po4yka.chur.ffi.DevicePairingRequest? = withVisit {
-        if (session == 0L) null else ChurVault.prepareDevicePairing(session)
+        if (session == SessionHandle.None) null else ChurVault.prepareDevicePairing(session)
     }
 
     suspend fun inspectDevicePairing(request: ByteArray): dev.po4yka.chur.ffi.DevicePairingPreview? = withVisit {
-        if (session == 0L) null else ChurVault.inspectDevicePairing(session, request)
+        if (session == SessionHandle.None) null else ChurVault.inspectDevicePairing(session, request)
     }
 
     suspend fun approveDevicePairing(request: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDevicePairing? = withVisit {
-        if (session == 0L) null else ChurVault.approveDevicePairing(session, request, nowMs)
+        if (session == SessionHandle.None) null else ChurVault.approveDevicePairing(session, request, nowMs)
     }
 
     suspend fun startDevicePairing(approval: ByteArray): dev.po4yka.chur.ffi.DevicePairingCredentials? = withVisit {
-        if (session == 0L) null else ChurVault.startDevicePairing(session, approval)
+        if (session == SessionHandle.None) null else ChurVault.startDevicePairing(session, approval)
     }
 
     suspend fun finishDevicePairing(nowMs: Long): ByteArray? = withVisit {
-        if (session == 0L) null else ChurVault.finishDevicePairing(session, nowMs)
+        if (session == SessionHandle.None) null else ChurVault.finishDevicePairing(session, nowMs)
     }
 
     suspend fun currentDeviceCheckpoint(nowMs: Long): ByteArray? = withVisit {
-        if (session == 0L) null else ChurVault.currentDeviceCheckpoint(session, nowMs)
+        if (session == SessionHandle.None) null else ChurVault.currentDeviceCheckpoint(session, nowMs)
     }
 
 
     suspend fun pairedDevices(): List<dev.po4yka.chur.ffi.PairedDevice>? = withVisit {
-        if (session == 0L) null else ChurVault.pairedDevices(session)
+        if (session == SessionHandle.None) null else ChurVault.pairedDevices(session)
     }
 
     suspend fun prepareDeviceRevocation(deviceId: ByteArray, nowMs: Long): dev.po4yka.chur.ffi.PreparedDeviceRevocation? = withVisit {
-        if (session == 0L) null else ChurVault.prepareDeviceRevocation(session, deviceId, nowMs)
+        if (session == SessionHandle.None) null else ChurVault.prepareDeviceRevocation(session, deviceId, nowMs)
     }
 
 
     suspend fun syncForkState(): SyncForkState? = withVisit {
-        if (session == 0L) null else ChurVault.syncForkState(session)
+        if (session == SessionHandle.None) null else ChurVault.syncForkState(session)
     }
 
     suspend fun acknowledgeSyncForks(): Boolean = withVisit {
-        if (session == 0L) {
+        if (session == SessionHandle.None) {
             false
         } else {
             ChurVault.acknowledgeSyncForks(session)
@@ -711,11 +714,11 @@ class VaultRepository(
     }
 
     suspend fun syncIdentity(): SharingIdentity? = withVisit {
-        if (session == 0L) null else ChurVault.sharingIdentity(session)
+        if (session == SessionHandle.None) null else ChurVault.sharingIdentity(session)
     }
 
     suspend fun sharingOverview(): SharingOverview = withVisit {
-        require(session != 0L) { "the vault is locked" }
+        require(session != SessionHandle.None) { "the vault is locked" }
         ChurVault.sharingOverview(session)
     }
 
@@ -727,7 +730,7 @@ class VaultRepository(
         enrollment: ByteArray,
         permission: SharingPermission,
     ): PreparedShare = withVisit {
-        require(session != 0L) { "the vault is locked" }
+        require(session != SessionHandle.None) { "the vault is locked" }
         ChurVault.prepareShare(session, collectionId, enrollment, permission, true)
     }
 
@@ -736,55 +739,55 @@ class VaultRepository(
         recipientVaultId: ByteArray,
         recipientDeviceId: ByteArray,
     ): PreparedShareRevocation = withVisit {
-        require(session != 0L) { "the vault is locked" }
+        require(session != SessionHandle.None) { "the vault is locked" }
         ChurVault.revokeShare(session, collectionId, recipientVaultId, recipientDeviceId, clock())
     }
 
     suspend fun acceptSharePackage(packageBytes: ByteArray): Boolean = withVisit {
-        if (session == 0L) false else {
+        if (session == SessionHandle.None) false else {
             ChurVault.acceptSharePackage(session, packageBytes)
             true
         }
     }
 
     suspend fun objectKeyRequest(collectionId: ByteArray, objectId: ByteArray): ByteArray? = withVisit {
-        require(session != 0L) { "the vault is locked" }
+        require(session != SessionHandle.None) { "the vault is locked" }
         ChurVault.objectKeyRequest(session, collectionId, objectId)
     }
 
     suspend fun objectKeyAccept(packageBytes: ByteArray, grant: ByteArray): Boolean = withVisit {
-        if (session == 0L) false else {
+        if (session == SessionHandle.None) false else {
             ChurVault.objectKeyAccept(session, packageBytes, grant)
             true
         }
     }
 
     suspend fun outboundCollectionOperations(after: ULong): List<dev.po4yka.chur.ffi.CollectionOutbound>? = withVisit {
-        if (session == 0L) null else ChurVault.outboundCollectionOperations(session, after)
+        if (session == SessionHandle.None) null else ChurVault.outboundCollectionOperations(session, after)
     }
 
     suspend fun receiveSharedOperations(
         packageBytes: ByteArray,
         operations: List<ByteArray>,
     ): SharedReceivePlan? = withVisit {
-        if (session == 0L) null else ChurVault.receiveSharedOperations(session, packageBytes, operations)
+        if (session == SessionHandle.None) null else ChurVault.receiveSharedOperations(session, packageBytes, operations)
     }
 
     suspend fun sourceCollectionId(): ByteArray? = withVisit {
-        if (session == 0L) null else ChurVault.sharingOverview(session)
+        if (session == SessionHandle.None) null else ChurVault.sharingOverview(session)
             .takeIf { it.members.isNotEmpty() }?.collectionId
     }
 
     suspend fun sourcePage(collectionId: ByteArray, afterObjectId: ByteArray): List<SharedSourceObject>? = withVisit {
-        if (session == 0L) null else ChurVault.sharedSourcePage(session, collectionId, afterObjectId)
+        if (session == SessionHandle.None) null else ChurVault.sharedSourcePage(session, collectionId, afterObjectId)
     }
 
     suspend fun sourceAuthor(source: SharedSourceObject): SharedSourceObject? = withVisit {
-        if (session == 0L) null else ChurVault.sharedSourceAuthor(session, source)
+        if (session == SessionHandle.None) null else ChurVault.sharedSourceAuthor(session, source)
     }
 
     suspend fun sharedDownloadOffset(collectionId: ByteArray, objectId: ByteArray): ULong? = withVisit {
-        if (session == 0L) null else ChurVault.sharedDownloadOffset(session, collectionId, objectId)
+        if (session == SessionHandle.None) null else ChurVault.sharedDownloadOffset(session, collectionId, objectId)
     }
 
     suspend fun appendSharedDownload(
@@ -793,7 +796,7 @@ class VaultRepository(
         offset: ULong,
         bytes: ByteArray,
     ): Boolean = withVisit {
-        if (session == 0L) false else {
+        if (session == SessionHandle.None) false else {
             ChurVault.appendSharedDownload(session, collectionId, objectId, offset, bytes)
             true
         }
@@ -804,19 +807,19 @@ class VaultRepository(
         objectId: ByteArray,
         nowMs: Long,
     ): Boolean = withVisit {
-        if (session == 0L) false else {
+        if (session == SessionHandle.None) false else {
             ChurVault.finishSharedDownload(session, collectionId, objectId, nowMs)
             true
         }
     }
 
     private fun requireRuntime() {
-        if (runtime == 0L) {
+        if (runtime == RuntimeHandle.None) {
             throw ChurFailure(ChurStatus.INTERNAL_FAILURE, "the runtime is not open")
         }
     }
 
-    private inline fun openSession(open: () -> Long) {
+    private inline fun openSession(open: () -> SessionHandle) {
         closeForReplacement()
         abandonCreation()
         try {
@@ -834,7 +837,7 @@ class VaultRepository(
         lastUsedMs = clock()
     }
 
-    private fun activate(pending: Long) {
+    private fun activate(pending: CreationHandle) {
         closeForReplacement()
         session = ChurVault.activateCreation(pending)
         generation += 1
@@ -857,7 +860,7 @@ class VaultRepository(
                 if (failure == null) failure = error.status
             }
         }
-        if (session != 0L) {
+        if (session != SessionHandle.None) {
             val initialReason = if (panicGeneration.value == generation) LockReason.PANIC else reason
             finish { ChurVault.lock(session, initialReason) }
             if (initialReason != LockReason.PANIC && panicGeneration.value == generation) {
@@ -865,16 +868,16 @@ class VaultRepository(
             }
             panicGeneration.compareAndSet(generation, null)
             finish { ChurVault.closeSession(session) }
-            session = 0L
+            session = SessionHandle.None
         }
         recoveryStaged = false
         return failure
     }
 
     private fun abandonCreation(): Boolean {
-        if (creation == 0L) return false
+        if (creation == CreationHandle.None) return false
         runCatching { ChurVault.abandonCreation(creation) }
-        creation = 0L
+        creation = CreationHandle.None
         return true
     }
 
@@ -902,8 +905,8 @@ class VaultRepository(
         }
     }
 
-    private suspend inline fun <T> withSession(expectedGeneration: Long? = null, body: (Long) -> T): T = withVisit {
-        if (session == 0L || currentGeneration() == null || (expectedGeneration != null && generation != expectedGeneration)) {
+    private suspend inline fun <T> withSession(expectedGeneration: Long? = null, body: (SessionHandle) -> T): T = withVisit {
+        if (session == SessionHandle.None || currentGeneration() == null || (expectedGeneration != null && generation != expectedGeneration)) {
             throw ChurFailure(ChurStatus.VAULT_LOCKED, "no session is open")
         }
         body(session)

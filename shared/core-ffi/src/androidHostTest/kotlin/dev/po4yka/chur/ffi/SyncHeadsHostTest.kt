@@ -12,7 +12,7 @@ class SyncHeadsHostTest {
     fun only_an_unlocked_verified_head_advances_and_rejected_staging_does_not() {
         val root = Files.createTempDirectory("chur-sync-heads-").toFile()
         val runtime = ChurVault.openRuntime(root.absolutePath)
-        var session = 0L
+        var session = SessionHandle.None
         try {
             session = ChurVault.activateCreation(ChurVault.beginCreation(runtime, "head-test-password".encodeToByteArray()))
             val identity = ChurVault.sharingIdentity(session)
@@ -40,7 +40,7 @@ class SyncHeadsHostTest {
             val failure = assertFailsWith<ChurFailure> { ChurVault.syncHeads(session) }
             assertEquals(ChurStatus.VAULT_LOCKED, failure.status)
         } finally {
-            if (session != 0L) ChurVault.closeSession(session)
+            if (session != SessionHandle.None) ChurVault.closeSession(session)
             ChurVault.closeRuntime(runtime)
             root.deleteRecursively()
         }

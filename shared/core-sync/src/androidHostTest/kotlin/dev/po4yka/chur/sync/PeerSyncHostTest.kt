@@ -115,6 +115,27 @@ class PeerSyncHostTest {
             }
             connect(left, right)
             for ((id, bytes) in absent) assertContentEquals(bytes, export(target.session, directory, id.unhex()))
+            val collection = ChurVault.ownSyncCollections(source.session).single()
+            val store = ChurVault.sharedSourcePage(source.session, collection, ByteArray(16))
+                .single { it.objectId.contentEquals(first) }.storeId.hex()
+            val replica = source.root.walkTopDown().single {
+                it.isFile && it.name == store.drop(2) && it.parentFile?.name == store.take(2)
+            }
+            RandomAccessFile(replica, "rw").use {
+                val offset = it.length() / 2
+                it.seek(offset)
+                val byte = it.readUnsignedByte()
+                it.seek(offset)
+                it.write(byte xor 1)
+            }
+            terminal(ChurVault.beginIntegrityScan(source.session, null), ChurStatus.OBJECT_CORRUPT.value)
+            connect(left, right, PeerSyncPhase.PARTIAL)
+            for (peer in listOf(left, right)) assertEquals(1L, peer.status.value.missingOriginals)
+            ChurVault.deleteDamagedFiles(source.session)
+            assertFalse(replica.exists())
+            connect(left, right)
+            assertContentEquals(original, export(target.session, directory, first))
+            assertContentEquals(original, export(source.session, directory, first))
             val revoked = left.pairedDevices().single { !it.current }
             left.revokePairedDevice(revoked.deviceId, revoked.fingerprint)
             supervisorScope {
@@ -209,18 +230,22 @@ class PeerSyncHostTest {
         }
     }
 
-    private suspend fun connect(left: PeerSyncCoordinator, right: PeerSyncCoordinator) = coroutineScope {
+    private suspend fun connect(
+        left: PeerSyncCoordinator,
+        right: PeerSyncCoordinator,
+        expected: PeerSyncPhase = PeerSyncPhase.SYNCED,
+    ) = coroutineScope {
         withTimeout(60_000) {
             val listening = async(Dispatchers.IO) { left.listen("127.0.0.1") }
             val invitation = left.status.first { it.invitation != null }.invitation!!
             withContext(Dispatchers.IO) { right.connect(invitation) }
             listening.await()
-            assertEquals(PeerSyncPhase.SYNCED, left.status.value.phase)
+            assertEquals(expected, left.status.value.phase)
             assertEquals(left.status.value.phase, right.status.value.phase)
             assertNull(left.status.value.invitation)
         }
     }
-    private fun import(session: Long, directory: File, bytes: ByteArray): ByteArray {
+    private fun import(session: SessionHandle, directory: File, bytes: ByteArray): ByteArray {
         val before = ChurVault.query(session, ObjectQuery()).objects.map { it.objectId.toList() }.toSet()
         val file = File(directory, "input.bin").apply { writeBytes(bytes) }
         RandomAccessFile(file, "r").use { terminal(ChurVault.beginImport(session, descriptor(it), ImportRequest(
@@ -229,21 +254,26 @@ class PeerSyncHostTest {
         ))) }
         return ChurVault.query(session, ObjectQuery()).objects.single { it.objectId.toList() !in before }.objectId
     }
-    private fun export(session: Long, directory: File, id: ByteArray): ByteArray {
+    private fun export(session: SessionHandle, directory: File, id: ByteArray): ByteArray {
         val file = File(directory, "output.bin")
         RandomAccessFile(file, "rw").use { it.setLength(0); terminal(ChurVault.beginExport(session, id, descriptor(it))) }
         return file.readBytes()
     }
     private class NativeBoundary(val root: File) : SyncVaultBoundary, AutoCloseable {
         var runtime = ChurVault.openRuntime(root.apply { mkdirs() }.absolutePath)
-        var session = 0L
+        private var generation = 0L
+        var session = SessionHandle.None
+            set(value) {
+                field = value
+                generation++
+            }
+        override val sessionGeneration: Long? get() = generation.takeUnless { session === SessionHandle.None }
         var deferredPeerPage = false
         override suspend fun peerCall(input: ByteArray): ByteArray {
             val output = ChurVault.peerCall(session, input)
             if (input[0] == 16.toByte()) {
                 val records = java.nio.ByteBuffer.wrap(input).apply { position(1 + 16 + 8 + 8 + 4) }
                 val staged = java.nio.ByteBuffer.wrap(output).short.toInt()
-        override val sessionGeneration: Long? get() = session.takeUnless { it == 0L }
                 repeat(staged) {
                     val length = records.int
                     records.position(records.position() + length)
@@ -283,7 +313,7 @@ class PeerSyncHostTest {
             ChurVault.finishSharedDownload(session, collectionId, objectId, nowMs); return true
         }
         override fun close() {
-            if (session != 0L) ChurVault.closeSession(session)
+            if (session != SessionHandle.None) ChurVault.closeSession(session)
             ChurVault.closeRuntime(runtime)
         }
     }
@@ -293,13 +323,13 @@ class PeerSyncHostTest {
         const val PASSWORD = "correct horse battery staple peer"
         const val NOW = 1_700_000_000_000L
         private fun descriptor(file: RandomAccessFile): Int = file.fd.javaClass.getDeclaredField("fd").apply { isAccessible = true }.getInt(file.fd)
-        private fun terminal(operation: Long) {
+        private fun terminal(operation: Long, expected: Int = 0) {
             val deadline = System.nanoTime() + 30_000_000_000L
             try {
                 while (true) {
                     check(System.nanoTime() < deadline)
                     val progress = ChurVault.poll(operation)
-                    if (progress.terminal) { assertEquals(0, progress.status); return }
+                    if (progress.terminal) { assertEquals(expected, progress.status); return }
                     Thread.yield()
                 }
             } finally { ChurVault.closeOperation(operation) }

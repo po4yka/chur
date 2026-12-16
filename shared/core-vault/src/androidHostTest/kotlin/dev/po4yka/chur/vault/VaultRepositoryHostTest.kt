@@ -3,7 +3,6 @@ package dev.po4yka.chur.vault
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.core.platformkeys.DeviceSlotException
 import dev.po4yka.chur.ffi.ChurFailure
-import dev.po4yka.chur.ffi.ChurVault
 import dev.po4yka.chur.ffi.ImportRequest
 import dev.po4yka.chur.ffi.LockReason
 import dev.po4yka.chur.ffi.ObjectQuery
@@ -222,14 +221,16 @@ class VaultRepositoryHostTest {
         val repository = repository()
         repository.start()
         repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
-        val handle = VaultRepository::class.java.getDeclaredField("session").apply { isAccessible = true }
-        val first = handle.getLong(repository)
+        val first = repository.sessionContext()
+        val generation = assertIs<VaultState.Unlocked>(repository.state.value).generation
 
         repository.unlock(PASSWORD.encodeToByteArray())
 
         assertIs<VaultState.Unlocked>(repository.state.value)
-        assertTrue(handle.getLong(repository) != first)
-        assertFailsWith<ChurFailure> { ChurVault.slots(first) }
+        assertTrue(assertIs<VaultState.Unlocked>(repository.state.value).generation > generation)
+        withContext(first) {
+            assertFailsWith<ChurFailure> { repository.slots() }
+        }
         assertEquals(1, repository.slots().size, "the new session works")
         repository.shutdown()
     }

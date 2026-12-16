@@ -16,7 +16,7 @@ class ScopedSearchHostTest {
         val root = File(System.getProperty("java.io.tmpdir"), "chur-scoped-search-${System.nanoTime()}")
         check(root.mkdirs())
         val runtime = ChurVault.openRuntime(root.absolutePath)
-        var session = 0L
+        var session = SessionHandle.None
         try {
             session = ChurVault.activateCreation(ChurVault.beginCreation(runtime, "Scoped-search-host-password".encodeToByteArray()))
             val first = import(session, root, "needle-first.bin", 1)
@@ -49,13 +49,13 @@ class ScopedSearchHostTest {
             }
             assertContentEquals(album, ChurVault.albums(session).single { it.name == "Scoped album" }.albumId)
         } finally {
-            if (session != 0L) ChurVault.closeSession(session)
+            if (session != SessionHandle.None) ChurVault.closeSession(session)
             ChurVault.closeRuntime(runtime)
             root.deleteRecursively()
         }
     }
 
-    private fun import(session: Long, root: File, filename: String, seed: Int): ByteArray {
+    private fun import(session: SessionHandle, root: File, filename: String, seed: Int): ByteArray {
         val source = File(root, filename)
         source.writeBytes(ByteArray(128) { (seed + it).toByte() })
         RandomAccessFile(source, "r").use { handle ->

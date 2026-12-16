@@ -94,46 +94,18 @@ fn startup_work(session: &mut Session) -> Result<()> {
     let orphans = import::sweep_orphan_temporaries(session)?;
     export::clear_scratch(session)?;
     chur_media::backup::clear_snapshot(session)?;
-    let swept = collect_deletions(session)?;
-    let trusted = trusted_now(session)?;
-    let expired = chur_catalog::trash::pending(session.catalog_ref()?, Some(trusted))?;
-    for id in &expired {
-        purge(session, id)?;
-    }
-    if killed > 0 || orphans > 0 || swept > 0 || !expired.is_empty() {
+    let sweep = chur_media::maintenance::sweep(session, now_ms(), |_, _| Ok(()))?;
+    if killed > 0 || orphans > 0 || sweep.recovered > 0 || sweep.expired > 0 {
         println!(
-            "recovered: {killed} dead import(s), {orphans} orphan temporary container(s), {swept} pending deletion(s), {} expired trash item(s)",
-            expired.len()
+            "recovered: {killed} dead import(s), {orphans} orphan temporary container(s), {} pending deletion(s), {} expired trash item(s)",
+            sweep.recovered, sweep.expired
         );
     }
     Ok(())
 }
 
 pub fn collect_deletions(session: &mut Session) -> Result<usize> {
-    let store_id = session.object_store_id();
-    let root = session.root_dir().clone();
-    let pending = deletion::sweep(session.catalog_ref()?)?;
-    let count = pending.len();
-    for entry in pending {
-        if !entry.erased {
-            let secret = session.root_secret()?.duplicate();
-            let vault_id = session.vault_id();
-            deletion::erase_with_sync(
-                session.catalog()?,
-                &secret,
-                vault_id,
-                &entry.object_id,
-                now_ms(),
-            )?;
-        }
-        for container in &entry.containers {
-            chur_media::store::unlink_container(&root, &store_id, container)?;
-        }
-        deletion::finish(session.catalog()?, &entry.object_id)?;
-        deletion::discard_tombstone(session.catalog()?, &entry.object_id)?;
-    }
-    session.catalog()?.checkpoint()?;
-    Ok(count)
+    chur_media::maintenance::finish(session, now_ms(), |_, _| Ok(()))
 }
 
 pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Result<Id> {

@@ -1486,45 +1486,17 @@ pub(crate) fn run_deletion(session: &mut Session, object_id: &Id, now_ms: u64) -
 }
 
 pub(crate) fn sweep_expired_trash(session: &mut Session, now_ms: u64) -> Result<u64> {
-    let trusted = chur_catalog::trusted_time::now(session.catalog()?, now_ms)?;
-    finish_pending_deletions(session, now_ms)?;
-    chur_catalog::notes::purge_expired(session.catalog()?, trusted)?;
-    let ids = trash::pending(session.catalog_ref()?, Some(trusted))?;
-    for id in ids {
-        run_deletion(session, &id, now_ms)?;
-    }
-    if let Ok(catalog) = session.catalog() {
-        let _ = catalog.checkpoint();
-    }
-    Ok(trusted)
+    let _lifecycle = registry::reader_lifecycle();
+    Ok(
+        chur_media::maintenance::sweep(session, now_ms, registry::invalidate_object_readers)?
+            .trusted_ms,
+    )
 }
 
 pub(crate) fn finish_pending_deletions(session: &mut Session, now_ms: u64) -> Result<()> {
     let _lifecycle = registry::reader_lifecycle();
-    let store_id = session.object_store_id();
-    let root = session.root_dir().clone();
-    let pending = deletion::sweep(session.catalog_ref()?)?;
-    for entry in pending {
-        registry::invalidate_object_readers(session, &entry.object_id)?;
-        if !entry.erased {
-            let secret = session.root_secret()?.duplicate();
-            let vault_id = session.vault_id();
-            deletion::erase_with_sync(
-                session.catalog()?,
-                &secret,
-                vault_id,
-                &entry.object_id,
-                now_ms,
-            )?;
-        }
-        for container in &entry.containers {
-            chur_media::store::unlink_container(&root, &store_id, container)?;
-        }
-        deletion::finish(session.catalog()?, &entry.object_id)?;
-        deletion::discard_tombstone(session.catalog()?, &entry.object_id)?;
-    }
-    session.catalog()?.checkpoint()?;
-    Ok(())
+    chur_media::maintenance::finish(session, now_ms, registry::invalidate_object_readers)
+        .map(|_| ())
 }
 
 /// # Safety

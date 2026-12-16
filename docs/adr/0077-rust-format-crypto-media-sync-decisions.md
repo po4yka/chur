@@ -56,6 +56,7 @@ The decisions below are accepted as they stood in the code. A later change to on
 ### Cli vault session
 
 - Every vault command except create and status unlocks first, which also runs reconciliation and garbage collection as a device session does. The CLI must exercise the same recovery path as a device (OBJECT_CONTAINER_V1 §14.4, CATALOG_SCHEMA_V1 §14.1). ([`rust/crates/chur-cli/src/main.rs:289`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-cli/src/main.rs#L289))
+- The CLI and FFI use the same media maintenance module to resume deletion, expire objects and notes, and checkpoint the catalog. The FFI holds the reader lifecycle guard and invalidates readers before erasure. A checkpoint failure reaches the caller even if the catalog mutation has committed.
 - Unlock in the CLI runs the same startup work as the native unlock except the sync-staging sweep, and a failure locks the session before it returns. The sync-staging sweep belongs to the native sync surface, and the lock path must still clear scratch and close the catalog. ([`rust/crates/chur-cli/src/vault.rs:112`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-cli/src/vault.rs#L112))
 
 ### Container chunk size

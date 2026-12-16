@@ -6,6 +6,7 @@ pub mod integrity;
 pub mod jpeg_xl;
 pub mod keys;
 mod live_photo;
+pub mod maintenance;
 pub mod progress;
 pub mod reader;
 pub mod store;

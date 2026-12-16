@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,8 @@ internal class LockDrafts(
         }
     }
 
+    @Volatile
+    private var panicEpoch = 0L
     private val sources = mutableListOf<Source>()
     private val rounds = mutableListOf<Round>()
     private val saveScope = CoroutineScope(SupervisorJob() + saveContext)
@@ -51,9 +54,19 @@ internal class LockDrafts(
         return { sources -= source }
     }
 
-    fun capture(): List<Save> = sources.mapNotNull { it.captureForLock() }
+    fun capture(): List<Save> {
+        val epoch = panicEpoch
+        return sources.mapNotNull { source ->
+            val save = source.captureForLock() ?: return@mapNotNull null
+            Save { proceed ->
+                if (epoch != panicEpoch) throw CancellationException("panic cancelled the pending save")
+                save.run { epoch == panicEpoch && proceed() }
+            }
+        }
+    }
 
     fun abort() {
+        panicEpoch++
         rounds.toList().forEach { it.end() }
     }
 

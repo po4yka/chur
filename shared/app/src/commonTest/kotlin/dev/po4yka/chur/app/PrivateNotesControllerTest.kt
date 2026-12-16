@@ -605,6 +605,21 @@ class PrivateNotesControllerTest {
     }
 
     @Test
+    fun panic_cancels_a_captured_save_before_the_lock_queue_runs() = runTest {
+        val access = Access()
+        val controller = controller(access)
+        val drafts = lockDrafts(controller)
+        controller.open(summary(access.record)); advanceUntilIdle()
+        controller.body("Never commit this edit")
+        val queued = drafts.capture()
+        drafts.abort()
+        assertFalse(drafts.save(queued))
+        assertEquals(0, access.saves)
+        assertEquals("Saved body", access.record.body)
+        controller.close()
+    }
+
+    @Test
     fun a_panic_ends_the_wait_of_an_earlier_lock_and_its_save_never_starts() = runTest {
         val access = Access()
         val controller = controller(access)

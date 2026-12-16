@@ -57,7 +57,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     public suspend fun refresh(): Boolean {
         val vault = boundary ?: return false
         val generation = beginSession()
-        val encoded = vault.peerCall(byteArrayOf(10))
+        val encoded = vault.peerCall(PeerCommand.pairingEvidence())
         val pending = when (encoded.firstOrNull()?.toInt()) {
             0 -> { require(encoded.size == 1); null }
             1 -> decodeDevicePairingCredentials(encoded.copyOfRange(1, encoded.size))
@@ -98,7 +98,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         require(octets.size == 4 && octets.all { part -> part.toIntOrNull()?.let { it in 0..255 && it.toString() == part } == true } && address != "0.0.0.0") { "enter this device's IPv4 address" }
         require(refresh()) { "finish pairing before offering a connection" }
         val preparation = prepareMedia()
-        val encoded = io(byteArrayOf(1) + record(address.encodeToByteArray()))
+        val encoded = io(PeerCommand.listen(address))
         val response = PeerBytes(encoded)
         val port = response.number(2)
         val secret = response.take(32)
@@ -125,7 +125,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         val port = endpoint[1].toInt()
         require(port in 1..65535)
         val secret = parts[1].unhex()
-        val request = byteArrayOf(2) + record(endpoint[0].encodeToByteArray()) + number(port.toULong(), 2) + secret
+        val request = PeerCommand.connect(endpoint[0], port, secret)
         try { openConnection { io(request) } } finally { secret.fill(0); request.fill(0) }
         awaitReady()
         hello()
@@ -174,7 +174,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         } finally {
             if (generation == activeGeneration) {
                 try {
-                    withContext(NonCancellable + PeerRun(generation)) { io(byteArrayOf(6)) }
+                    withContext(NonCancellable + PeerRun(generation)) { io(PeerCommand.close()) }
                 } finally {
                     publish(generation) { it.copy(busy = false, invitation = null) }
                 }
@@ -199,16 +199,16 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         if (generation != null && generation != activeGeneration) throw CancellationException("peer session ended")
         return result
     }
-    private suspend fun awaitReady() { while (!io(byteArrayOf(3)).contentEquals(byteArrayOf(1))) delay(20) }
+    private suspend fun awaitReady() { while (!io(PeerCommand.poll()).contentEquals(byteArrayOf(1))) delay(20) }
     private suspend fun send(message: PeerMessage) {
         val bytes = Json.encodeToString(PeerMessage.serializer(), message).encodeToByteArray()
         require(bytes.size <= 4 * 1024 * 1024)
-        try { io(byteArrayOf(4) + record(bytes)) } finally { bytes.fill(0) }
-        while (!io(byteArrayOf(7)).contentEquals(byteArrayOf(1))) delay(20)
+        try { io(PeerCommand.queue(bytes)) } finally { bytes.fill(0) }
+        while (!io(PeerCommand.flush()).contentEquals(byteArrayOf(1))) delay(20)
     }
     private suspend fun receive(): PeerMessage {
-        while (!io(byteArrayOf(14)).contentEquals(byteArrayOf(1))) delay(20)
-        val bytes = io(byteArrayOf(5))
+        while (!io(PeerCommand.available()).contentEquals(byteArrayOf(1))) delay(20)
+        val bytes = io(PeerCommand.receive())
         try {
             require(bytes.firstOrNull() == 1.toByte()) { "expected a complete peer frame" }
             return Json.decodeFromString(PeerMessage.serializer(), bytes.decodeToString(1, bytes.size))
@@ -225,7 +225,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         return response
     }
     private suspend fun hello() {
-        val remote = io(byteArrayOf(9))
+        val remote = io(PeerCommand.remoteDevice())
         require(remote.size == 16) { "peer device is not authenticated" }
     }
     private suspend fun prepareMedia(): PeerMessage {
@@ -235,7 +235,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         for (collection in vault.ownSyncCollections() ?: locked()) {
             var after = ByteArray(16)
             while (true) {
-                val page = PeerBytes(io(byteArrayOf(17) + collection + after))
+                val page = PeerBytes(io(PeerCommand.sources(collection, after)))
                 val count = page.number(1).toInt()
                 require(count <= 64)
                 repeat(count) {
@@ -281,7 +281,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                     }
                     "history" -> {
                         require(request.id.size == 16)
-                        val page = PeerBytes(io(byteArrayOf(8) + request.id + number(request.offset.toULong(), 8) + request.bytes))
+                        val page = PeerBytes(io(PeerCommand.history(request)))
                         val count = page.number(4).toInt()
                         require(count in 0..256)
                         var last = request.offset
@@ -289,10 +289,10 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                         PeerMessage("history", records = records, offset = last).also { page.end() }
                     }
                     "checkpoint" -> PeerMessage("checkpoint", bytes = checkpoint ?: throw ChurFailure(ChurStatus.INVALID_INPUT, "request peer heads first"))
-                    "key" -> PeerMessage("key", bytes = io(byteArrayOf(11) + request.bytes))
+                    "key" -> PeerMessage("key", bytes = io(PeerCommand.objectKey(request.bytes)))
                     "range" -> {
                         require(request.id.size == 16)
-                        val range = io(byteArrayOf(12) + request.id + number(request.offset.toULong(), 8) + number(256uL * 1024uL, 4))
+                        val range = io(PeerCommand.range(request))
                         PeerMessage("range", bytes = range)
                     }
                     else -> throw ChurFailure(ChurStatus.INVALID_INPUT, "unexpected peer request")
@@ -312,12 +312,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     }
 
     private suspend fun localHeads(heads: List<PeerHead>): List<ULong?> {
-        val input = ByteArray(3 + heads.size * 16)
-        input[0] = 15
-        input[1] = 1
-        input[2] = heads.size.toByte()
-        heads.forEachIndexed { i, head -> head.device.copyInto(input, 3 + 16 * i) }
-        val page = PeerBytes(io(input))
+        val page = PeerBytes(io(PeerCommand.localHeads(heads)))
         return List(heads.size) {
             val enrolled = page.number(1)
             require(enrolled <= 1uL)
@@ -326,7 +321,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     }
 
     private suspend fun retiredHeads(after: ByteArray, verify: Boolean): List<PeerHead> {
-        val page = PeerBytes(io(byteArrayOf(15, if (verify) 2 else 0) + after))
+        val page = PeerBytes(io(PeerCommand.heads(verify, after)))
         val count = page.number(1).toInt()
         require(count <= 32)
         return List(count) { PeerHead(page.take(16), page.number(8).toString()) }.also { page.end() }
@@ -374,7 +369,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
                 require(next > after && next <= target && next - after == page.size.toULong())
                 val now = clock()
                 require(now >= 0)
-                val result = PeerBytes(io(byteArrayOf(16) + head.device + number(after, 8) + number(now.toULong(), 8) + record(encoded)))
+                val result = PeerBytes(io(PeerCommand.stage(head.device, after, now, encoded)))
                 val staged = result.number(2)
                 result.end()
                 require(staged <= next - after)
@@ -409,7 +404,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         } while (pass.waiting)
         retiredPages({ retiredHeads(it, verify = true) }) {}
         val checkpoint = request(PeerMessage("checkpoint")).bytes
-        io(byteArrayOf(13) + record(checkpoint))
+        io(PeerCommand.checkpoint(checkpoint))
         vault.stage(vaultId, SyncRecordKind.CHECKPOINT, clock(), checkpoint)
         val checkpointReport = vault.process() ?: locked()
         checkReport(checkpointReport)

@@ -49,6 +49,8 @@ If initial pairing is pending, native finalization follows that signed-history v
 
 The connector sends `turn` after its pull; the listener pulls while the connector handles requests. The listener then sends `complete`, and the connector acknowledges `complete`. If an original is absent on the source or private content still awaits a cause, the receiver continues with independent originals and completes the reverse exchange. The apps report a partial result so the user can reconnect to a device that has the missing data. A full result requires both directions to finish with no missing content. Authentication failures, invalid history, interruption, and resource limits preserve already committed local work.
 
+Damage is local to one replica. Confirmed cleanup of damaged files removes local keys and containers only. It must not author a purge or create a permanent tombstone. Until the key checkpoint completes, the replica remains corrupt and cleanup can be retried. After collection, the next exchange can fetch a verified replacement from a device that retains the original. Explicit permanent deletion and Trash expiry still propagate.
+
 ## 6. Lifetime
 
 Connections run only on an explicit foreground action. Stop cancels the run and closes the native connection. Vault lock and session close destroy the socket and keys independently of app coroutine cleanup. No periodic Android work, iOS background task, locked transfer, persisted endpoint, or automatic unlock-time connection exists.

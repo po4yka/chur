@@ -66,14 +66,22 @@ pub(crate) fn begin_in(transaction: &Transaction<'_>, object_id: &Id) -> Result<
 }
 
 pub fn erase(db: &mut CatalogDb, object_id: &Id, now_ms: u64) -> Result<()> {
+    erase_keys(db, object_id, Some(now_ms))
+}
+
+pub fn discard_corrupt_replica(db: &mut CatalogDb, object_id: &Id) -> Result<()> {
+    erase_keys(db, object_id, None)
+}
+
+fn erase_keys(db: &mut CatalogDb, object_id: &Id, purge_at: Option<u64>) -> Result<()> {
     let object_id = *object_id;
-    let authored = as_sqlite_integer(now_ms, "the time is out of range")?;
+
     db.transaction(|transaction| {
-        let (generation, collection): (i64, Vec<u8>) = transaction
+        let (generation, collection, state): (i64, Vec<u8>, i64) = transaction
             .query_row(
-                "SELECT object_generation, collection_id FROM objects WHERE object_id = ?1",
+                "SELECT object_generation, collection_id, state FROM objects WHERE object_id = ?1",
                 [object_id.as_bytes().as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .map_err(|error| map_sqlite(error, "the object could not be read"))?;
         transaction
@@ -95,34 +103,42 @@ pub fn erase(db: &mut CatalogDb, object_id: &Id, now_ms: u64) -> Result<()> {
                     map_sqlite(error, "temporary object keys could not be destroyed")
                 })?;
         }
+        ensure!(
+            purge_at.is_some() || state == i64::from(ObjectState::Corrupt.value()),
+            Conflict,
+            "only damaged replicas can be discarded"
+        );
         transaction
             .execute(
                 "DELETE FROM object_key_envelopes WHERE object_id = ?1",
                 [object_id.as_bytes().as_slice()],
             )
             .map_err(|error| map_sqlite(error, "the key envelopes could not be destroyed"))?;
-        transaction
-            .execute(
-                "INSERT INTO tombstones (collection_id, object_id, authored_ms, object_generation)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(collection_id, object_id) DO NOTHING",
-                params![
-                    collection,
-                    object_id.as_bytes().as_slice(),
-                    authored,
-                    generation
-                ],
-            )
-            .map_err(|error| map_sqlite(error, "the tombstone could not be written"))?;
-        transaction
-            .execute(
-                "UPDATE objects SET state = ?2 WHERE object_id = ?1",
-                params![
-                    object_id.as_bytes().as_slice(),
-                    i64::from(ObjectState::Deleting.value())
-                ],
-            )
-            .map_err(|error| map_sqlite(error, "the object could not await key erasure"))?;
+        if let Some(now_ms) = purge_at {
+            let authored = as_sqlite_integer(now_ms, "the time is out of range")?;
+            transaction
+                .execute(
+                    "INSERT INTO tombstones (collection_id, object_id, authored_ms, object_generation)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(collection_id, object_id) DO NOTHING",
+                    params![
+                        collection,
+                        object_id.as_bytes().as_slice(),
+                        authored,
+                        generation
+                    ],
+                )
+                .map_err(|error| map_sqlite(error, "the tombstone could not be written"))?;
+            transaction
+                .execute(
+                    "UPDATE objects SET state = ?2 WHERE object_id = ?1",
+                    params![
+                        object_id.as_bytes().as_slice(),
+                        i64::from(ObjectState::Deleting.value())
+                    ],
+                )
+                .map_err(|error| map_sqlite(error, "the object could not await key erasure"))?;
+        }
         unindex_search(transaction, &object_id)?;
         bump_generation(transaction)
     })?;
@@ -965,13 +981,19 @@ mod tests {
         let neighbor_key = store::active_envelope(&vault.db, &neighbor).expect("neighbor key");
         store::mark_corrupt(&mut vault.db, &object_id).expect("verified corruption");
         assert_eq!(listed(&vault.db), 1);
-        begin(&mut vault.db, &object_id).expect("corrupt media can be permanently deleted");
-        erase(&mut vault.db, &object_id, 10).expect("destroy corrupt object key");
+        assert_eq!(
+            rejection(discard_corrupt_replica(&mut vault.db, &neighbor)),
+            ChurStatus::Conflict
+        );
+        discard_corrupt_replica(&mut vault.db, &object_id).expect("destroy corrupt replica key");
         assert_eq!(
             sweep(&vault.db).expect("garbage collection")[0].containers,
             vec![container]
         );
         finish(&mut vault.db, &object_id).expect("collect corrupt object");
+        assert!(
+            !store::object_id_reserved(&vault.db, &object_id).expect("permit verified download")
+        );
         assert_eq!(
             rejection(store::active_envelope(&vault.db, &object_id)),
             ChurStatus::NotFound

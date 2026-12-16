@@ -1106,7 +1106,7 @@ class ChurController(
             reload()
             refreshAlbums()
         }
-        say(utilityText("Damaged files deleted permanently.", "Повреждённые файлы удалены безвозвратно."))
+        say(utilityText("Damaged copies removed from this device.", "Повреждённые копии удалены с этого устройства."))
     }
 
     fun emptyTrash(onSuccess: () -> Unit = {}) = guarded {

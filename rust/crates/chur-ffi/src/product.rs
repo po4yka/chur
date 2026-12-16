@@ -637,11 +637,14 @@ pub extern "C" fn chur_corrupt_empty(session: Handle) -> Status {
             return Err(wrong_type());
         };
         let mut session = registry::lock(guarded);
-        let ids = deletion::corrupt_objects(session.catalog_ref()?)?;
-        for id in ids {
-            run_deletion(&mut session, &id, crate::api::now_ms())?;
+        {
+            let _lifecycle = registry::reader_lifecycle();
+            for id in deletion::corrupt_objects(session.catalog_ref()?)? {
+                registry::invalidate_object_readers(&session, &id)?;
+                deletion::discard_corrupt_replica(session.catalog()?, &id)?;
+            }
         }
-        Ok(())
+        finish_pending_deletions(&mut session, crate::api::now_ms())
     })
 }
 

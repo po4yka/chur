@@ -1133,16 +1133,16 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
     if (confirmingDamagedDeletion) {
         PrivateAlertDialog(
             onDismissRequest = { confirmingDamagedDeletion = false },
-            title = { Text(utilityText("Delete damaged files permanently?", "Удалить повреждённые файлы навсегда?")) },
+            title = { Text(utilityText("Remove damaged copies from this device?", "Удалить повреждённые копии с этого устройства?")) },
             text = { Text(utilityText(
-                "This deletes every file that verification found damaged. These files cannot be restored from Trash.",
-                "Все файлы, в которых проверка обнаружила повреждения, будут удалены. Восстановить их из корзины будет невозможно.",
+                "This removes all damaged copies from this device without using Trash. Other devices keep their copies. Sync with a device that has a healthy copy to recover the file.",
+                "Все повреждённые копии на этом устройстве будут удалены без корзины. На других устройствах копии сохранятся. Для восстановления синхронизируйтесь с устройством, где есть исправная копия.",
             )) },
             confirmButton = {
                 DestructiveButton(onClick = {
                     confirmingDamagedDeletion = false
                     actions.onDeleteDamagedFiles()
-                }) { Text(utilityText("Delete permanently", "Удалить навсегда")) }
+                }) { Text(utilityText("Remove local copies", "Удалить локальные копии")) }
             },
             dismissButton = { TextButton(onClick = { confirmingDamagedDeletion = false }) { Text(utilityText("Cancel", "Отмена")) } },
         )

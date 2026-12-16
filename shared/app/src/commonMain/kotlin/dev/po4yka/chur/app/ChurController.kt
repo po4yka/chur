@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.vault.PresentedState
 import dev.po4yka.chur.app.vault.ThumbnailCache
@@ -1752,7 +1753,7 @@ class ChurController(
         var destination: ExportSink.Destination? = null
         var password: ByteArray? = null
         var published = false
-        var nativeOperation: Long? = null
+        var nativeOperation: OperationHandle? = null
         try {
             if (target == ExportTarget.FILES && uri != null) {
                 destination = withContext(Dispatchers.Default) { exports.createArchive("", "", target, uri) }
@@ -2384,7 +2385,7 @@ class ChurController(
         }
     }
 
-    private suspend fun closeOperation(operation: Long) {
+    private suspend fun closeOperation(operation: OperationHandle) {
         withContext(NonCancellable + Dispatchers.Default) {
             try {
                 repository.cancel(operation)
@@ -2427,7 +2428,7 @@ class ChurController(
         }
     }
 
-    private suspend fun drainProgress(operation: Long, token: Long, keepVaultAlive: Boolean = true): OperationProgress {
+    private suspend fun drainProgress(operation: OperationHandle, token: Long, keepVaultAlive: Boolean = true): OperationProgress {
         var signalled = false
         while (true) {
             if (!signalled && cancellationRequested(token)) {
@@ -2442,7 +2443,7 @@ class ChurController(
         }
     }
 
-    private suspend fun drain(operation: Long, token: Long): Int = drainProgress(operation, token).status
+    private suspend fun drain(operation: OperationHandle, token: Long): Int = drainProgress(operation, token).status
 
     private suspend fun reload(expectedGeneration: Long? = null) {
         val session = privateSession() ?: return

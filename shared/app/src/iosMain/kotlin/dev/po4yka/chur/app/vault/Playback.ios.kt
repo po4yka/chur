@@ -2,6 +2,7 @@
 
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.ffi.ReaderHandle
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
@@ -440,7 +441,7 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
 
     private val vault: VaultRepository get() = source.vault
     val problem = MutableStateFlow<PlaybackProblem?>(null)
-    private var reader = 0L
+    private var reader = ReaderHandle.None
     private var size = 0L
     private val generation = (vault.state.value as? VaultState.Unlocked)?.generation
     private var cachedOffset = -1L
@@ -517,9 +518,9 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
         cachedOffset = -1L
         size = 0L
         lockWatcher?.cancel()
-        if (reader != 0L) {
+        if (reader != ReaderHandle.None) {
             vault.releaseReader(reader)
-            reader = 0L
+            reader = ReaderHandle.None
         }
     }
 
@@ -533,7 +534,7 @@ internal class ChurResourceLoader(private val source: PlaybackSource) :
     private fun ensureReader() {
         if (retirement.terminal) throw ChurFailure(ChurStatus.SESSION_EXPIRED, "private playback retired")
         checkGeneration()
-        if (reader != 0L) return
+        if (reader != ReaderHandle.None) return
         reader = runBlocking { vault.leaseReader(source.objectId, source.kind, generation) }
         val info = vault.readerContentInfo(reader)
         if (!info.complete) throw ChurFailure(ChurStatus.OBJECT_INCOMPLETE, "private playback")

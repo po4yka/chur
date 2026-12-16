@@ -1,5 +1,6 @@
 package dev.po4yka.chur.vault
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.ImportRequest
@@ -289,8 +290,8 @@ class SelectiveArchiveHostTest {
     private suspend fun failure(vault: VaultRepository, begin: suspend () -> Long): Int = try {
         terminal(vault, begin()).status
     } catch (error: ChurFailure) { error.status.value }
-    private suspend fun finish(vault: VaultRepository, operation: Long) { assertEquals(0, terminal(vault, operation).status) }
-    private suspend fun terminal(vault: VaultRepository, operation: Long): OperationProgress = try {
+    private suspend fun finish(vault: VaultRepository, operation: OperationHandle) { assertEquals(0, terminal(vault, operation).status) }
+    private suspend fun terminal(vault: VaultRepository, operation: OperationHandle): OperationProgress = try {
         withTimeout(60_000) {
             var progress = vault.poll(operation)
             while (!progress.terminal) { delay(10); progress = vault.poll(operation) }

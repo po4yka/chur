@@ -17,3 +17,11 @@ class SessionHandle internal constructor(internal val raw: Long) {
         val None = SessionHandle(0L)
     }
 }
+
+class OperationHandle internal constructor(internal val raw: Long)
+
+class ReaderHandle internal constructor(internal val raw: Long) {
+    companion object {
+        val None = ReaderHandle(0L)
+    }
+}

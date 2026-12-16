@@ -1,5 +1,6 @@
 package dev.po4yka.chur.vault
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.LockReason
 import dev.po4yka.chur.ffi.PrivateNoteAttachmentData
@@ -277,7 +278,7 @@ class PrivateNotesRepositoryHostTest {
         data.fill(0)
     }
 
-    private suspend fun finish(vault: VaultRepository, operation: Long) {
+    private suspend fun finish(vault: VaultRepository, operation: OperationHandle) {
         try {
             withTimeout(30_000) {
                 while (true) {

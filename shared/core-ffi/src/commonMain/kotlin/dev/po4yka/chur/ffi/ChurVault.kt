@@ -799,18 +799,18 @@ object ChurVault {
         password: ByteArray,
         destinationFd: Int,
         maxOutputBytes: Long = Long.MAX_VALUE,
-    ): Long {
+    ): OperationHandle {
         requireCurrentAbi()
         require(destinationFd >= 0) { "invalid archive destination" }
         val request = encodeExternalArchiveRequest(files, password, maxOutputBytes)
         return try {
             handleOf("external archive") { out ->
                 ChurNative.externalArchiveBegin(runtime.raw, request, files.map { it.descriptor }.toIntArray(), destinationFd, out)
-            }
+            }.let(::OperationHandle)
         } finally { request.fill(0) }
     }
 
-    fun beginSelectiveExport(session: SessionHandle, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long {
+    fun beginSelectiveExport(session: SessionHandle, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): OperationHandle {
         require(password.size in 1..1024 && objectIds.size <= 1000 && albumIds.size <= 1000 && notes.size <= 1000)
         require(objectIds.all { it.size == 16 } && albumIds.all { it.size == 16 } && notes.all { it.noteId.size == 16 && it.revision > 0 })
         val w = PrivateNoteWriter(1 + 4 + password.size + 12 + objectIds.size * 16 + albumIds.size * 16 + notes.size * 24 + 8)
@@ -822,17 +822,17 @@ object ChurVault {
         val out = LongArray(1)
         try { ChurFailure.check(ChurNative.selectiveExportBegin(session.raw, w.bytes, destinationFd, out), "encrypted export") }
         finally { w.bytes.fill(0) }
-        return out[0]
+        return OperationHandle(out[0])
     }
 
-    fun beginSelectiveImport(session: SessionHandle, sourceFd: Int, password: ByteArray): Long {
+    fun beginSelectiveImport(session: SessionHandle, sourceFd: Int, password: ByteArray): OperationHandle {
         require(password.size in 1..1024)
         val w = PrivateNoteWriter(1 + 4 + password.size)
         w.byte(1); w.sized(password)
         val out = LongArray(1)
         try { ChurFailure.check(ChurNative.selectiveImportBegin(session.raw, w.bytes, sourceFd, out), "encrypted archive import") }
         finally { w.bytes.fill(0) }
-        return out[0]
+        return OperationHandle(out[0])
     }
 
     fun putContentIndex(session: SessionHandle, candidate: ContentIndexCandidate, text: ByteArray, partial: Boolean) {
@@ -1145,12 +1145,12 @@ object ChurVault {
         }
     }
 
-    fun beginPrivateNoteExport(session: SessionHandle, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long {
+    fun beginPrivateNoteExport(session: SessionHandle, id: ByteArray, expectedRevision: Long, destinationFd: Int): OperationHandle {
         requireCurrentAbi()
         require(id.size == 16 && expectedRevision > 0)
         val out = LongArray(1)
         ChurFailure.check(ChurNative.privateNoteExportBegin(session.raw, id, expectedRevision, destinationFd, out), "export private note")
-        return out[0]
+        return OperationHandle(out[0])
     }
 
     fun beginPrivateNoteAttachmentExport(
@@ -1159,7 +1159,7 @@ object ChurVault {
         expectedRevision: Long,
         attachmentId: ByteArray,
         destinationFd: Int,
-    ): Long {
+    ): OperationHandle {
         requireCurrentAbi()
         require(id.size == 16 && attachmentId.size == 16 && expectedRevision > 0)
         val out = LongArray(1)
@@ -1167,7 +1167,7 @@ object ChurVault {
             ChurNative.privateNoteAttachmentExportBegin(session.raw, id, expectedRevision, attachmentId, destinationFd, out),
             "export private note attachment",
         )
-        return out[0]
+        return OperationHandle(out[0])
     }
 
     fun createTag(
@@ -1273,22 +1273,22 @@ object ChurVault {
         session: SessionHandle,
         objectId: ByteArray,
         kind: StreamKind,
-    ): Long =
+    ): ReaderHandle =
         handleOf("open reader") { out ->
             ChurNative.objectReaderOpen(session.raw, objectId, kind.code, out)
-        }
+        }.let(::ReaderHandle)
 
-    fun readerSize(reader: Long): Long {
+    fun readerSize(reader: ReaderHandle): Long {
         val out = LongArray(1)
-        ChurFailure.check(ChurNative.objectReaderSize(reader, out), "reader size")
+        ChurFailure.check(ChurNative.objectReaderSize(reader.raw, out), "reader size")
         return out[0]
     }
 
-    fun readerContentInfo(reader: Long): ContentInfo {
+    fun readerContentInfo(reader: ReaderHandle): ContentInfo {
         val numbers = LongArray(4)
         val contentType = ByteArray(64)
         ChurFailure.check(
-            ChurNative.objectReaderContentInfo(reader, numbers, contentType),
+            ChurNative.objectReaderContentInfo(reader.raw, numbers, contentType),
             "content info",
         )
         val terminator = contentType.indexOfFirst { it.toInt() == 0 }
@@ -1303,7 +1303,7 @@ object ChurVault {
     }
 
     fun readRange(
-        reader: Long,
+        reader: ReaderHandle,
         offset: Long,
         length: Int,
     ): ByteArray {
@@ -1318,7 +1318,7 @@ object ChurVault {
     }
 
     private fun fillRange(
-        reader: Long,
+        reader: ReaderHandle,
         offset: Long,
         length: Int,
         out: ByteArray,
@@ -1328,7 +1328,7 @@ object ChurVault {
             var at = 0
             while (at < length) {
                 ChurFailure.check(
-                    ChurNative.objectReaderReadAt(reader, offset + at, buffer, 0, written),
+                    ChurNative.objectReaderReadAt(reader.raw, offset + at, buffer, 0, written),
                     "read at",
                 )
                 if (written[0] == 0) break
@@ -1348,7 +1348,7 @@ object ChurVault {
     }
 
     fun readInto(
-        reader: Long,
+        reader: ReaderHandle,
         destination: ChurBuffer,
         sourceOffset: Long = 0,
     ) {
@@ -1358,7 +1358,7 @@ object ChurVault {
         var at = 0
         while (at < length) {
             ChurFailure.check(
-                ChurNative.objectReaderReadAt(reader, sourceOffset + at, destination, at, written),
+                ChurNative.objectReaderReadAt(reader.raw, sourceOffset + at, destination, at, written),
                 "read at",
             )
             if (written[0] == 0) break
@@ -1369,21 +1369,21 @@ object ChurVault {
         }
     }
 
-    fun verifyComplete(reader: Long): Int {
+    fun verifyComplete(reader: ReaderHandle): Int {
         val out = IntArray(1)
-        ChurFailure.check(ChurNative.objectReaderVerifyComplete(reader, out), "verify")
+        ChurFailure.check(ChurNative.objectReaderVerifyComplete(reader.raw, out), "verify")
         return out[0]
     }
 
-    fun closeReader(reader: Long) {
-        ChurFailure.check(ChurNative.objectReaderClose(reader), "reader close")
+    fun closeReader(reader: ReaderHandle) {
+        ChurFailure.check(ChurNative.objectReaderClose(reader.raw), "reader close")
     }
 
     fun beginImport(
         session: SessionHandle,
         sourceFd: Int,
         request: ImportRequest,
-    ): Long {
+    ): OperationHandle {
         require(request.requestedObjectId == null || request.requestedObjectId.size == ID_LENGTH)
         return handleOf("import begin") { out ->
             ChurNative.importBegin(
@@ -1401,47 +1401,47 @@ object ChurVault {
                 request.requestedObjectId,
                 out,
             )
-        }
+        }.let(::OperationHandle)
     }
 
     fun beginExport(
         session: SessionHandle,
         objectId: ByteArray,
         destinationFd: Int,
-    ): Long =
+    ): OperationHandle =
         handleOf("export begin") { out ->
             ChurNative.exportBegin(session.raw, objectId, destinationFd, out)
-        }
+        }.let(::OperationHandle)
 
     fun beginBackup(
         session: SessionHandle,
         destinationFd: Int,
-    ): Long =
+    ): OperationHandle =
         handleOf("backup create") { out ->
             ChurNative.backupCreate(session.raw, destinationFd, out)
-        }
+        }.let(::OperationHandle)
 
     fun beginRestore(
         runtime: RuntimeHandle,
         sourceFd: Int,
         password: ByteArray,
-    ): Long =
+    ): OperationHandle =
         handleOf("backup restore") { out ->
             ChurNative.backupRestore(runtime.raw, sourceFd, password, out)
-        }
+        }.let(::OperationHandle)
 
     fun beginIntegrityScan(
         session: SessionHandle,
         objectId: ByteArray?,
-    ): Long =
+    ): OperationHandle =
         handleOf("scan begin") { out ->
             ChurNative.integrityScanBegin(session.raw, objectId, out)
-        }
+        }.let(::OperationHandle)
 
-    fun beginReencryption(session: SessionHandle): Long =
+    fun beginReencryption(session: SessionHandle): OperationHandle =
         handleOf("reencryption begin") { out ->
             ChurNative.reencryptionBegin(session.raw, out)
-        }
+        }.let(::OperationHandle)
 
     fun reencryptionCounts(session: SessionHandle): ReencryptionCounts {
         val counts = LongArray(2)
@@ -1449,11 +1449,11 @@ object ChurVault {
         return ReencryptionCounts(pending = counts[0], failed = counts[1])
     }
 
-    fun poll(operation: Long): OperationProgress {
+    fun poll(operation: OperationHandle): OperationProgress {
         val counts = LongArray(2)
         val states = IntArray(4)
         val objectId = ByteArray(16)
-        ChurFailure.check(ChurNative.operationPoll(operation, counts, states, objectId), "poll")
+        ChurFailure.check(ChurNative.operationPoll(operation.raw, counts, states, objectId), "poll")
         return OperationProgress(
             processed = counts[0],
             total = counts[1],
@@ -1465,12 +1465,12 @@ object ChurVault {
         )
     }
 
-    fun cancel(operation: Long) {
-        ChurFailure.check(ChurNative.operationCancel(operation), "cancel")
+    fun cancel(operation: OperationHandle) {
+        ChurFailure.check(ChurNative.operationCancel(operation.raw), "cancel")
     }
 
-    fun closeOperation(operation: Long) {
-        ChurFailure.check(ChurNative.operationClose(operation), "operation close")
+    fun closeOperation(operation: OperationHandle) {
+        ChurFailure.check(ChurNative.operationClose(operation.raw), "operation close")
     }
 
     private inline fun handleOf(

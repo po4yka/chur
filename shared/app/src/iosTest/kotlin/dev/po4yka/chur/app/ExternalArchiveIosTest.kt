@@ -2,6 +2,7 @@
 
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.ffi.ExternalArchiveFile
 import dev.po4yka.chur.ffi.ObjectQuery
 import dev.po4yka.chur.ffi.OperationProgress
@@ -81,7 +82,7 @@ class ExternalArchiveIosTest {
         }
     }
 
-    private suspend fun terminal(vault: VaultRepository, operation: Long): OperationProgress = try {
+    private suspend fun terminal(vault: VaultRepository, operation: OperationHandle): OperationProgress = try {
         withTimeout(60_000) {
             var result = vault.poll(operation)
             while (!result.terminal) { delay(10); result = vault.poll(operation) }

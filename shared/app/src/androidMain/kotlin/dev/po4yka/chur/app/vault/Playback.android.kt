@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.ffi.ReaderHandle
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
@@ -421,7 +422,7 @@ private fun mimeTypeOf(contentType: String): String = when (contentType) {
 private class ChurDataSource(private val source: PlaybackSource) : DataSource {
 
     private val vault: VaultRepository get() = source.vault
-    private var reader = 0L
+    private var reader = ReaderHandle.None
     private var position = 0L
     private var remaining = 0L
     private var opened = false
@@ -489,13 +490,13 @@ private class ChurDataSource(private val source: PlaybackSource) : DataSource {
     override fun getUri(): Uri? = if (opened) URI else null
 
     override fun close() {
-        if (opened || reader != 0L) release()
+        if (opened || reader != ReaderHandle.None) release()
     }
 
     private fun release() {
-        if (reader != 0L) {
+        if (reader != ReaderHandle.None) {
             vault.releaseReader(reader)
-            reader = 0L
+            reader = ReaderHandle.None
         }
         opened = false
         position = 0

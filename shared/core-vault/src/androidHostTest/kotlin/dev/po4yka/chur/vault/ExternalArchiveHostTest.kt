@@ -1,5 +1,6 @@
 package dev.po4yka.chur.vault
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ExternalArchiveFile
 import dev.po4yka.chur.ffi.ImportRequest
@@ -117,8 +118,8 @@ class ExternalArchiveHostTest {
         assertContentEquals(ByteArray(128) { 4 }, inputFile.readBytes())
     }
 
-    private suspend fun finish(vault: VaultRepository, operation: Long) { assertEquals(0, terminal(vault, operation).status) }
-    private suspend fun terminal(vault: VaultRepository, operation: Long): OperationProgress = try {
+    private suspend fun finish(vault: VaultRepository, operation: OperationHandle) { assertEquals(0, terminal(vault, operation).status) }
+    private suspend fun terminal(vault: VaultRepository, operation: OperationHandle): OperationProgress = try {
         withTimeout(60_000) {
             var progress = vault.poll(operation)
             while (!progress.terminal) { delay(10); progress = vault.poll(operation) }

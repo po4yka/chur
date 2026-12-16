@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.ChurVault
+import dev.po4yka.chur.ffi.RuntimeHandle
+import dev.po4yka.chur.ffi.SessionHandle
 import dev.po4yka.chur.ffi.ImportRequest
 import dev.po4yka.chur.ffi.LockReason
 import dev.po4yka.chur.ffi.ObjectQuery
@@ -31,8 +33,8 @@ class AlbumOrganizationNativeTest {
         val root = File(context.cacheDir, "album-native-${UUID.randomUUID()}").apply { mkdirs() }
         val vaultRoot = File(root, "vault").apply { mkdirs() }
         val password = "album-native-test-password".encodeToByteArray()
-        var runtime = 0L
-        var session = 0L
+        var runtime = RuntimeHandle.None
+        var session = SessionHandle.None
         try {
             runtime = ChurVault.openRuntime(vaultRoot.absolutePath)
             session = ChurVault.activateCreation(ChurVault.beginCreation(runtime, password))
@@ -86,9 +88,9 @@ class AlbumOrganizationNativeTest {
 
             ChurVault.lock(session, LockReason.USER)
             ChurVault.closeSession(session)
-            session = 0L
+            session = SessionHandle.None
             ChurVault.closeRuntime(runtime)
-            runtime = 0L
+            runtime = RuntimeHandle.None
             runtime = ChurVault.openRuntime(vaultRoot.absolutePath)
             session = ChurVault.unlockWithPassword(runtime, password)
             assertRetained(session, albumA, albumB, first, second, firstBytes, secondBytes)
@@ -96,15 +98,15 @@ class AlbumOrganizationNativeTest {
             assertArrayEquals(renameOperation.record,
                 ChurVault.ownSyncOperations(session, createdHead.sequence).first().record)
         } finally {
-            if (session != 0L) ChurVault.closeSession(session)
-            if (runtime != 0L) ChurVault.closeRuntime(runtime)
+            if (session != SessionHandle.None) ChurVault.closeSession(session)
+            if (runtime != RuntimeHandle.None) ChurVault.closeRuntime(runtime)
             password.fill(0)
             root.deleteRecursively()
         }
     }
 
     private fun assertRetained(
-        session: Long,
+        session: SessionHandle,
         albumA: ByteArray,
         albumB: ByteArray,
         first: ByteArray,
@@ -128,14 +130,14 @@ class AlbumOrganizationNativeTest {
         }
     }
 
-    private fun assertMembers(session: Long, album: ByteArray, expected: List<ByteArray>) {
+    private fun assertMembers(session: SessionHandle, album: ByteArray, expected: List<ByteArray>) {
         val page = ChurVault.query(session, ObjectQuery(QueryScope.ALBUM, scopeId = album))
         assertEquals(expected.size.toLong(), page.totalCount)
         assertEquals(expected.size, page.objects.size)
         expected.forEach { id -> assertTrue(page.objects.any { it.objectId.contentEquals(id) }) }
     }
 
-    private fun importImage(session: Long, source: File, bytes: ByteArray): ByteArray {
+    private fun importImage(session: SessionHandle, source: File, bytes: ByteArray): ByteArray {
         source.writeBytes(bytes)
         return ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             val operation = ChurVault.beginImport(session, descriptor.fd, ImportRequest(

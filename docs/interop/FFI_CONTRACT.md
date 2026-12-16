@@ -64,6 +64,8 @@ An unknown set bit is ignored and never enables behavior. Minor and capability d
 
 ## 3. Handles
 
+Kotlin uses separate opaque types for runtime, creation, session, reader, and operation handles. Only the FFI module can construct a handle from its numeric registry value. An open reader returns a `ReaderHandle`. Import, export, backup, restore, scan, and re-encryption return an `OperationHandle`. Use that same handle for poll, cancel, and close. The native C and JNI representations do not change.
+
 Opaque handles represent:
 
 ```text

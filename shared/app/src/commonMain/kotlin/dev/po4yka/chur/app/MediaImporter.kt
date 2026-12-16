@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.ImportRequest
@@ -206,7 +207,7 @@ class MediaImporter(
 
     private suspend fun drain(
         repository: VaultRepository,
-        operation: Long,
+        operation: OperationHandle,
         onProgress: (OperationProgress) -> Unit,
         cancelRequested: () -> Boolean,
     ): OperationProgress {

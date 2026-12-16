@@ -1,5 +1,6 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.ffi.ReaderHandle
 import dev.po4yka.chur.app.vault.readVaultLivePhoto
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
@@ -24,7 +25,7 @@ suspend fun restoreLivePhotoResources(
     val generation = (vault.state.value as? VaultState.Unlocked)?.generation
         ?: throw ChurFailure(ChurStatus.VAULT_LOCKED, "the Live Photo export")
     val outputs = mutableListOf<ExportSink.Destination>()
-    var reader: Long? = null
+    var reader: ReaderHandle? = null
     var complete = false
     var failure: Throwable? = null
     suspend fun check() {

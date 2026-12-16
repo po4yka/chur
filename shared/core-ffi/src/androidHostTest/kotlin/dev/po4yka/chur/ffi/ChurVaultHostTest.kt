@@ -71,7 +71,7 @@ class ChurVaultHostTest {
         return page.objects.first().objectId
     }
 
-    private fun drain(operation: Long): Int {
+    private fun drain(operation: OperationHandle): Int {
         while (true) {
             val progress = ChurVault.poll(operation)
             if (progress.terminal) return progress.status

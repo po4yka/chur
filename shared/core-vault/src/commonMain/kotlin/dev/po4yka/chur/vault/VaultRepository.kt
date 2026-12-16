@@ -1,5 +1,7 @@
 package dev.po4yka.chur.vault
 
+import dev.po4yka.chur.ffi.OperationHandle
+import dev.po4yka.chur.ffi.ReaderHandle
 import dev.po4yka.chur.ffi.RuntimeHandle
 import dev.po4yka.chur.ffi.CreationHandle
 import dev.po4yka.chur.ffi.SessionHandle
@@ -264,8 +266,8 @@ class VaultRepository(
 
     suspend fun restoreTrash() = withSession { ChurVault.restoreTrash(it) }
 
-    suspend fun beginSelectiveExport(generation: Long, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): Long = withSession(generation) { ChurVault.beginSelectiveExport(it, objectIds, albumIds, notes, password, destinationFd, maxOutputBytes) }
-    suspend fun beginSelectiveImport(generation: Long, sourceFd: Int, password: ByteArray): Long = withSession(generation) { ChurVault.beginSelectiveImport(it, sourceFd, password) }
+    suspend fun beginSelectiveExport(generation: Long, objectIds: List<ByteArray>, albumIds: List<ByteArray>, notes: List<PrivateNoteSelection>, password: ByteArray, destinationFd: Int, maxOutputBytes: Long = Long.MAX_VALUE): OperationHandle = withSession(generation) { ChurVault.beginSelectiveExport(it, objectIds, albumIds, notes, password, destinationFd, maxOutputBytes) }
+    suspend fun beginSelectiveImport(generation: Long, sourceFd: Int, password: ByteArray): OperationHandle = withSession(generation) { ChurVault.beginSelectiveImport(it, sourceFd, password) }
 
     suspend fun privateNotes(generation: Long, terms: String = "", trashed: Boolean = false, limit: Int = 50, cursor: ByteArray? = null): PrivateNotePage = withSession(generation) { ChurVault.privateNotes(it, terms, trashed, limit, cursor) }
     suspend fun privateNoteDraft(generation: Long) = withSession(generation) { ChurVault.privateNoteDraft(it) }
@@ -298,7 +300,7 @@ class VaultRepository(
             }
         }
 
-    suspend fun beginPrivateNoteExport(generation: Long, id: ByteArray, expectedRevision: Long, destinationFd: Int): Long = withSession(generation) { ChurVault.beginPrivateNoteExport(it, id, expectedRevision, destinationFd) }
+    suspend fun beginPrivateNoteExport(generation: Long, id: ByteArray, expectedRevision: Long, destinationFd: Int): OperationHandle = withSession(generation) { ChurVault.beginPrivateNoteExport(it, id, expectedRevision, destinationFd) }
     suspend fun privateNoteAttachments(generation: Long, id: ByteArray): List<PrivateNoteAttachment> = withSession(generation) { ChurVault.privateNoteAttachments(it,id) }
     suspend fun readPrivateNoteAttachment(generation: Long, id: ByteArray, attachmentId: ByteArray): ByteArray = withSession(generation) { ChurVault.readPrivateNoteAttachment(it,id,attachmentId) }
     suspend fun putPrivateNoteAttachment(generation: Long, id: ByteArray, expectedRevision: Long, attachment: PrivateNoteAttachmentData): PrivateNote = withSession(generation) { ChurVault.putPrivateNoteAttachment(it,id,expectedRevision,attachment) }
@@ -310,7 +312,7 @@ class VaultRepository(
         expectedRevision: Long,
         attachmentId: ByteArray,
         destinationFd: Int,
-    ): Long = withSession(generation) {
+    ): OperationHandle = withSession(generation) {
         ChurVault.beginPrivateNoteAttachmentExport(it, id, expectedRevision, attachmentId, destinationFd)
     }
     suspend fun privateNoteActivity(generation: Long) { withSession(generation) { touch() } }
@@ -337,7 +339,7 @@ class VaultRepository(
     suspend fun clearContentIndex(generation: Long) =
         withSession(generation) { ChurVault.clearContentIndex(it) }
 
-    suspend fun leaseContentIndexReader(generation: Long, objectId: ByteArray): Long =
+    suspend fun leaseContentIndexReader(generation: Long, objectId: ByteArray): ReaderHandle =
         withSession(generation) { ChurVault.openReader(it, objectId, StreamKind.ORIGINAL) }
 
     suspend fun albums(): List<AlbumSummary> = withSession { ChurVault.albums(it) }
@@ -551,39 +553,39 @@ class VaultRepository(
             }
         }
 
-    suspend fun leaseReader(objectId: ByteArray, kind: StreamKind = StreamKind.ORIGINAL, expectedGeneration: Long? = null): Long =
+    suspend fun leaseReader(objectId: ByteArray, kind: StreamKind = StreamKind.ORIGINAL, expectedGeneration: Long? = null): ReaderHandle =
         withSession(expectedGeneration) { current -> ChurVault.openReader(current, objectId, kind) }
 
-    fun readerContentInfo(reader: Long): ContentInfo = ChurVault.readerContentInfo(reader)
+    fun readerContentInfo(reader: ReaderHandle): ContentInfo = ChurVault.readerContentInfo(reader)
 
-    fun readLeased(reader: Long, offset: Long, length: Int): ByteArray =
+    fun readLeased(reader: ReaderHandle, offset: Long, length: Int): ByteArray =
         ChurVault.readRange(reader, offset, length)
 
-    fun readLeasedInto(reader: Long, destination: ChurBuffer, sourceOffset: Long = 0) =
+    fun readLeasedInto(reader: ReaderHandle, destination: ChurBuffer, sourceOffset: Long = 0) =
         ChurVault.readInto(reader, destination, sourceOffset)
 
-    fun releaseReader(reader: Long) {
+    fun releaseReader(reader: ReaderHandle) {
         runCatching { ChurVault.closeReader(reader) }
     }
 
-    suspend fun beginImport(sourceFd: Int, request: ImportRequest, expectedGeneration: Long? = null): Long =
+    suspend fun beginImport(sourceFd: Int, request: ImportRequest, expectedGeneration: Long? = null): OperationHandle =
         withSession(expectedGeneration) { ChurVault.beginImport(it, sourceFd, request) }
 
-    suspend fun beginExport(objectId: ByteArray, destinationFd: Int): Long =
+    suspend fun beginExport(objectId: ByteArray, destinationFd: Int): OperationHandle =
         withSession { ChurVault.beginExport(it, objectId, destinationFd) }
 
-    suspend fun beginReencryption(): Long = withSession { ChurVault.beginReencryption(it) }
+    suspend fun beginReencryption(): OperationHandle = withSession { ChurVault.beginReencryption(it) }
 
     suspend fun reencryptionCounts(): dev.po4yka.chur.ffi.ReencryptionCounts =
         withSession { ChurVault.reencryptionCounts(it) }
 
-    suspend fun beginIntegrityScan(objectId: ByteArray?): Long =
+    suspend fun beginIntegrityScan(objectId: ByteArray?): OperationHandle =
         withSession { ChurVault.beginIntegrityScan(it, objectId) }
 
-    suspend fun beginBackup(destinationFd: Int): Long =
+    suspend fun beginBackup(destinationFd: Int): OperationHandle =
         withSession { ChurVault.beginBackup(it, destinationFd) }
 
-    suspend fun beginRestore(sourceFd: Int, password: ByteArray): Long = mutex.withLock {
+    suspend fun beginRestore(sourceFd: Int, password: ByteArray): OperationHandle = mutex.withLock {
         requireRuntime()
         ChurVault.beginRestore(runtime, sourceFd, password)
     }
@@ -593,12 +595,12 @@ class VaultRepository(
         password: ByteArray,
         destinationFd: Int,
         maxOutputBytes: Long = Long.MAX_VALUE,
-    ): Long = mutex.withLock {
+    ): OperationHandle = mutex.withLock {
         requireRuntime()
         ChurVault.beginExternalArchive(runtime, files, password, destinationFd, maxOutputBytes)
     }
 
-    fun poll(operation: Long, noteActivity: Boolean = true): OperationProgress {
+    fun poll(operation: OperationHandle, noteActivity: Boolean = true): OperationProgress {
         val progress = ChurVault.poll(operation)
         if (noteActivity && !progress.terminal && mutex.tryLock()) {
             try {
@@ -614,9 +616,9 @@ class VaultRepository(
         if (session != SessionHandle.None) touch()
     }
 
-    fun cancel(operation: Long) = ChurVault.cancel(operation)
+    fun cancel(operation: OperationHandle) = ChurVault.cancel(operation)
 
-    fun closeOperation(operation: Long) = ChurVault.closeOperation(operation)
+    fun closeOperation(operation: OperationHandle) = ChurVault.closeOperation(operation)
 
     suspend fun stageSyncRecord(
         vaultId: ByteArray,

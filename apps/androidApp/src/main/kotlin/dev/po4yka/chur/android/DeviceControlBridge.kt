@@ -1,5 +1,6 @@
 package dev.po4yka.chur.android
 
+import dev.po4yka.chur.ffi.ReaderHandle
 import android.content.Context
 import android.net.LocalServerSocket
 import android.net.LocalSocket
@@ -546,7 +547,7 @@ internal class DeviceControlBridge(
 
     private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    private inner class ExportSession(private val reader: Long, private val size: Long) {
+    private inner class ExportSession(private val reader: ReaderHandle, private val size: Long) {
         private val digest = MessageDigest.getInstance("SHA-256")
         private var offset = 0L
 

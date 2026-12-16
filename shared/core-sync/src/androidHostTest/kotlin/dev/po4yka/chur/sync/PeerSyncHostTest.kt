@@ -323,7 +323,7 @@ class PeerSyncHostTest {
         const val PASSWORD = "correct horse battery staple peer"
         const val NOW = 1_700_000_000_000L
         private fun descriptor(file: RandomAccessFile): Int = file.fd.javaClass.getDeclaredField("fd").apply { isAccessible = true }.getInt(file.fd)
-        private fun terminal(operation: Long, expected: Int = 0) {
+        private fun terminal(operation: OperationHandle, expected: Int = 0) {
             val deadline = System.nanoTime() + 30_000_000_000L
             try {
                 while (true) {

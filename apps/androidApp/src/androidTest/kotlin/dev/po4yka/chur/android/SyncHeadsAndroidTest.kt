@@ -3,6 +3,7 @@ package dev.po4yka.chur.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.ffi.ChurVault
+import dev.po4yka.chur.ffi.SessionHandle
 import dev.po4yka.chur.ffi.LockReason
 import java.io.File
 import java.util.UUID
@@ -19,7 +20,7 @@ class SyncHeadsAndroidTest {
         val root = File(context.cacheDir, "sync-head-test-${UUID.randomUUID()}")
         root.mkdirs()
         val runtime = ChurVault.openRuntime(root.absolutePath)
-        var session = 0L
+        var session = SessionHandle.None
         try {
             session = ChurVault.activateCreation(ChurVault.beginCreation(runtime, "head-test-password".encodeToByteArray()))
             val identity = ChurVault.sharingIdentity(session)
@@ -28,7 +29,7 @@ class SyncHeadsAndroidTest {
             assertEquals(1uL, head.sequence)
             ChurVault.lock(session, LockReason.USER)
         } finally {
-            if (session != 0L) ChurVault.closeSession(session)
+            if (session != SessionHandle.None) ChurVault.closeSession(session)
             ChurVault.closeRuntime(runtime)
             root.deleteRecursively()
         }

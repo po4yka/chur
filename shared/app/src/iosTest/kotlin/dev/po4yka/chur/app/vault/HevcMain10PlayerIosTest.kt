@@ -2,6 +2,7 @@
 
 package dev.po4yka.chur.app.vault
 
+import dev.po4yka.chur.ffi.OperationHandle
 import dev.po4yka.chur.app.MediaImporter
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
@@ -143,7 +144,7 @@ class HevcMain10PlayerIosTest {
         }
     }
 
-    private suspend fun complete(vault: VaultRepository, operation: Long): OperationProgress = withTimeout(60_000) {
+    private suspend fun complete(vault: VaultRepository, operation: OperationHandle): OperationProgress = withTimeout(60_000) {
         var progress = vault.poll(operation)
         while (!progress.terminal) { delay(10); progress = vault.poll(operation) }
         progress

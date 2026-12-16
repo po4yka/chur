@@ -1,5 +1,6 @@
 package dev.po4yka.chur.android
 
+import dev.po4yka.chur.ffi.OperationHandle
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
@@ -294,7 +295,7 @@ class ProviderPipeTest {
             override fun onRelease() { closed.countDown() }
         })
         var input: AndroidProviderPipe.Input? = null
-        var operation: Long? = null
+        var operation: OperationHandle? = null
         try {
             vault.start()
             vault.create("provider lock test password".encodeToByteArray(), false)
@@ -349,7 +350,7 @@ class ProviderPipeTest {
         assertTrue("pipe made no progress", Os.poll(arrayOf(poll), 5000) > 0)
     }
 
-    private suspend fun complete(vault: VaultRepository, operation: Long) = withTimeout(30_000) {
+    private suspend fun complete(vault: VaultRepository, operation: OperationHandle) = withTimeout(30_000) {
         while (true) {
             val progress = vault.poll(operation)
             if (progress.terminal) { assertEquals(0, progress.status); break }

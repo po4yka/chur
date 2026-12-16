@@ -1969,7 +1969,7 @@ fn reopening_without_a_registry_preserves_an_activated_vault() {
     std::fs::create_dir_all(&registry).unwrap();
     let runtime = open_runtime(&root);
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
-    std::fs::remove_dir(&registry).unwrap();
+    std::fs::rename(&registry, root.join("empty-registry")).unwrap();
     std::fs::rename(saved, registry).unwrap();
     let runtime = open_runtime(&root);
     let session = unlock_with_password(runtime);

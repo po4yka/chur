@@ -28,7 +28,7 @@ The decisions below are accepted as they stood in the code. A later change to on
 ### Backup restore verification
 
 - An extracted container is checked again on its own: length, manifest commitment, every chunk, and the final commit. The copy is a second read of the package, so the earlier check says nothing about it. ([`rust/crates/chur-media/src/backup.rs:1111`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/backup.rs#L1111))
-- The installed descriptor is authenticated from the bytes that were written, with the package root, and not by unlocking. An unlock resolves a credential across the whole registry and returns the first identity that opens, and a concurrent creation can have installed one. ([`rust/crates/chur-media/src/backup.rs:1167`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/backup.rs#L1167))
+- Restore authenticates the temporary descriptor with the package root and compares all fields before rename. The registry claim remains held through the directory sync. Rename publishes the identity. A subsequent sync error means durability is uncertain. Preserve the visible identity and its files for recovery. An unlock resolves a credential across the whole registry and returns the first identity that opens, and a concurrent creation can have installed one. ([`rust/crates/chur-media/src/backup.rs:1167`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/backup.rs#L1167))
 
 ### Backup snapshot
 

@@ -924,34 +924,14 @@ fn restore_inner(
     }
 
     let entry_name = RegistryName::random()?;
-    let local_bytes = local.encode(&root_secret)?;
-    root_dir.finish_preparation(&store_id)?;
     if let Err(error) =
-        vault::install_descriptor(root_dir, &entry_name, &local_bytes, &local, password)
+        vault::install_descriptor(root_dir, &entry_name, &local, &root_secret, password)
     {
         if error.status() == ChurStatus::Conflict {
             let _ = std::fs::remove_dir_all(root_dir.vault(&store_id));
         }
         return Err(error);
     }
-    let confirmed = (|| -> Result<()> {
-        let written = std::fs::read(root_dir.registry_entry(&entry_name))
-            .map_err(|_| chur_core::err!(IoFailure, "the descriptor could not be read back"))?;
-        let parsed = VaultDescriptor::authenticate(&written, Some(&root_secret))?;
-        ensure!(
-            parsed.vault_id == descriptor.vault_id
-                && parsed.object_store.opaque_root_path_id == store_id,
-            VaultCorrupt,
-            "the installed descriptor is not the one this restore wrote"
-        );
-        Ok(())
-    })();
-    if let Err(error) = confirmed {
-        let _ = std::fs::remove_file(root_dir.registry_entry(&entry_name));
-        let _ = std::fs::remove_dir_all(root_dir.vault(&store_id));
-        return Err(error);
-    }
-
     Ok(RestoreSummary {
         backup_id: manifest.backup_id,
         vault_id: manifest.vault_id,

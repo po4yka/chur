@@ -1380,18 +1380,14 @@ fn claim_registry(root_dir: &VaultRoot) -> Result<DirectoryClaim> {
 pub fn install_descriptor(
     root_dir: &VaultRoot,
     entry_name: &RegistryName,
-    body: &[u8],
     descriptor: &VaultDescriptor,
+    root: &Key,
     password: Option<&[u8]>,
 ) -> Result<()> {
     let _registry_claim = claim_registry(root_dir)?;
     ensure_restorable(root_dir, descriptor, password)?;
-    let temporary = root_dir.registry_temporary(entry_name);
-    let installed = root_dir.registry_entry(entry_name);
-    write_durably(&temporary, body)?;
-    let _lock = DescriptorLock::acquire(&temporary)?;
-    std::fs::rename(&temporary, &installed)
-        .map_err(|_| chur_core::err!(IoFailure, "the descriptor could not be installed"))?;
+    root_dir.finish_preparation(&descriptor.object_store.opaque_root_path_id)?;
+    let _lock = install_locked_descriptor(root_dir, entry_name, descriptor, root)?;
     sync_directory(&root_dir.registry())
 }
 

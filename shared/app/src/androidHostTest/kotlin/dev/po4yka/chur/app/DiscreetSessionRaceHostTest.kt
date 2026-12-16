@@ -160,8 +160,7 @@ class DiscreetSessionRaceHostTest {
         finishLock()
         val cleanupCalls = exports.cleanupCalls
         controller.createSecondIdentity()
-        controller.create(SECOND_PASSWORD, false)
-        awaitPhraseRequestCompletion()
+        completeRead { controller.create(SECOND_PASSWORD, false) }
         assertEquals(cleanupCalls + 1, exports.cleanupCalls)
         assertIs<VaultState.Locked>(controller.vaultState.value)
         assertEquals(AppRoute.CreateVault, controller.route.value)
@@ -181,15 +180,13 @@ class DiscreetSessionRaceHostTest {
         exports.failCleanup = true
         controller.createSecondIdentity()
         val beforeFirstAttempt = exports.cleanupCalls
-        controller.create(SECOND_PASSWORD, false)
-        awaitPhraseRequestCompletion()
+        completeRead { controller.create(SECOND_PASSWORD, false) }
         assertEquals(beforeFirstAttempt + 1, exports.cleanupCalls)
         assertIs<VaultState.Locked>(controller.vaultState.value)
         assertEquals(AppRoute.CreateVault, controller.route.value)
         assertEquals(userCopy(dev.po4yka.chur.core.model.ChurStatus.INTERNAL_FAILURE), controller.formError.value)
         assertTrue(cover.covered)
-        controller.create(SECOND_PASSWORD, false)
-        awaitPhraseRequestCompletion()
+        completeRead { controller.create(SECOND_PASSWORD, false) }
         assertEquals(beforeFirstAttempt + 2, exports.cleanupCalls, "the second attempt must retry teardown before creation")
         assertIs<VaultState.Locked>(controller.vaultState.value)
         assertEquals(AppRoute.CreateVault, controller.route.value)
@@ -548,9 +545,8 @@ class DiscreetSessionRaceHostTest {
                           val cover: RecordingCover, val exports: Exports, val clock: ManualClock) {
         suspend fun create() {
             controller.goTo(AppRoute.CreateVault)
-            controller.create(PASSWORD, false)
-            main.until { controller.route.value == AppRoute.Vault }
-            awaitPhraseRequestCompletion()
+            completeRead { controller.create(PASSWORD, false) }
+            assertEquals(AppRoute.Vault, controller.route.value)
         }
         fun actionJob(action: () -> Unit): Job {
             val scope = controller.javaClass.getDeclaredField("scope").apply { isAccessible = true }
@@ -583,10 +579,6 @@ class DiscreetSessionRaceHostTest {
             controller.javaClass.getDeclaredField("pendingLock").apply { isAccessible = true }
                 .get(controller) as? Job,
         )
-        suspend fun awaitPhraseRequestCompletion() {
-            val requested = controller.javaClass.getDeclaredField("phraseRequested").apply { isAccessible = true }
-            main.until { !requested.getBoolean(controller) }
-        }
         suspend fun finishLock() {
             val pending = pendingLock()
             main.until { pending.isCompleted }

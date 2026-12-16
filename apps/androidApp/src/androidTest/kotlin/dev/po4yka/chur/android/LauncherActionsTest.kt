@@ -395,7 +395,7 @@ class LauncherActionsTest {
         if (this@roots is ViewGroup) for (index in 0 until childCount) addAll(getChildAt(index).roots())
     }
     private object UnusedExports : ExportSink {
-        override fun cancelPending() = Unit
+        override fun cancelPending() = true
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = error("No export in this test")
         override fun create(displayName: String, contentType: String, target: ExportTarget, uri: String?): ExportSink.Destination? =
             error("No export in this test")

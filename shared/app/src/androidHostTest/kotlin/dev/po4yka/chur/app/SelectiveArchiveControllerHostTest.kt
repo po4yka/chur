@@ -331,7 +331,7 @@ class SelectiveArchiveControllerHostTest {
         var directory: ExportDirectory? = null
         private var count = 0
         private val outputs = Channel<Output>(Channel.UNLIMITED)
-        override fun cancelPending() = Unit
+        override fun cancelPending() = true
         override fun archiveCapacity(target: ExportTarget): Long { capacityRequests += target; return capacity }
         override fun openDirectory(uri: String): ExportDirectory? = directory
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = error("an archive needs an explicit target")

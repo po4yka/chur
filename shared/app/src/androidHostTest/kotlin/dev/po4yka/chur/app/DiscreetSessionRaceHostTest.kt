@@ -693,9 +693,9 @@ class DiscreetSessionRaceHostTest {
     private class Exports : ExportSink {
         var failCleanup = false
         var cleanupCalls = 0
-        override fun cancelPending() {
+        override fun cancelPending(): Boolean {
             cleanupCalls += 1
-            check(!failCleanup) { "public provider failure fixture" }
+            return !failCleanup
         }
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = null
         override fun create(displayName: String, contentType: String, target: ExportTarget, uri: String?): ExportSink.Destination? = null

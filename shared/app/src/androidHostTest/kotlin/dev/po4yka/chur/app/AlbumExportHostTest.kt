@@ -82,7 +82,7 @@ class AlbumExportHostTest {
             }
         }
         val exports = object : ExportSink {
-            override fun cancelPending() = Unit
+            override fun cancelPending() = true
             override fun cancelDirectoryOperations() {
                 directoryCancellations++
                 cancelProvider.countDown()

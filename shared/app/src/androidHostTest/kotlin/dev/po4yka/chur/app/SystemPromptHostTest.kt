@@ -188,7 +188,7 @@ class SystemPromptHostTest {
     }
 
     private object NoExports : ExportSink {
-        override fun cancelPending() = Unit
+        override fun cancelPending() = true
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = null
         override fun create(
             displayName: String,

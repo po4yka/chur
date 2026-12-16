@@ -246,7 +246,7 @@ class ExternalArchiveControllerHostTest {
         val created = AtomicInteger()
         val closedOutputs = CopyOnWriteArrayList<Output>()
         private val outputs = Channel<Output>(Channel.UNLIMITED)
-        override fun cancelPending() = Unit
+        override fun cancelPending() = true
         override fun archiveCapacity(target: ExportTarget) = capacity
         override fun create(displayName: String, contentType: String): ExportSink.Destination? = error("explicit target required")
         override fun create(displayName: String, contentType: String, target: ExportTarget, uri: String?): ExportSink.Destination =

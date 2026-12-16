@@ -244,7 +244,7 @@ class PrivateNoteExportHostTest {
         var created = 0
             private set
         private val ready = CompletableDeferred<Output>()
-        override fun cancelPending() = Unit
+        override fun cancelPending() = true
         override fun openDirectory(uri: String): ExportDirectory? = directory
         override fun create(displayName: String, contentType: String): ExportSink.Destination? =
             error("the controller must supply its export target")

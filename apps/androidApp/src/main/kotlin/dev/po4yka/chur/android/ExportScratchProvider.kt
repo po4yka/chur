@@ -44,9 +44,9 @@ internal object ExportLeases {
 
     fun scratch(context: Context): File = File(context.cacheDir, "export-scratch")
 
-    fun clearScratch(context: Context) {
+    fun clearScratch(context: Context): Boolean {
         synchronized(live) { live.clear() }
-        scratch(context).deleteRecursively()
+        return scratch(context).deleteRecursively()
     }
 
     fun grant(file: File) {

@@ -45,9 +45,9 @@ class ExportDestinations(
     private val ciphertextScratch = File(context.cacheDir, "encrypted-transfers")
     private val ciphertextFiles = mutableSetOf<File>()
 
+    private var scratchReady = ExportLeases.clearScratch(context) && scratch.mkdirs()
+
     init {
-        ExportLeases.clearScratch(context)
-        scratch.mkdirs()
         ciphertextScratch.mkdirs()
         ciphertextScratch.listFiles()?.forEach { it.delete() }
         deleteAbandonedMediaExports()
@@ -82,7 +82,7 @@ class ExportDestinations(
         }
     }
 
-    override fun cancelPending() {
+    override fun cancelPending(): Boolean {
         val directories = synchronized(directoryExports) {
             generation += 1
             directoryExports.toList()
@@ -90,10 +90,13 @@ class ExportDestinations(
         directories.forEach { it.invalidate() }
         synchronized(providerOutputs) { providerOutputs.toList() }.forEach { it.cancel() }
         synchronized(shares) { pendingShares.toMap() }.forEach { (uri, file) -> releaseShare(uri, file) }
-        synchronized(shares) { scratchReservations.clear() }
-        ExportLeases.clearScratch(context)
-        scratch.mkdirs()
+        val cleared = synchronized(shares) {
+            scratchReservations.clear()
+            scratchReady = ExportLeases.clearScratch(context) && scratch.mkdirs()
+            scratchReady
+        }
         onShareEnd()
+        return cleared
     }
 
     override fun openDirectory(uri: String): ExportDirectory {
@@ -282,6 +285,7 @@ class ExportDestinations(
             val safeExtension = extension.takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) } ?: "bin"
             val file = File(scratch, "${UUID.randomUUID()}.$safeExtension")
             synchronized(shares) {
+                if (!scratchReady) throw ChurFailure(ChurStatus.IO_FAILURE, "share scratch unavailable")
                 if (plaintextSize < 0 || plaintextSize > singleLimit || scratchReservations.size >= 4 ||
                     scratchReservations.values.sum() > totalLimit - plaintextSize
                 ) {

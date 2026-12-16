@@ -25,7 +25,7 @@ class ExportScratchBudgetHostTest {
         root.mkdirs()
         var reservedSize: Long? = null
         val exports = object : ExportSink {
-            override fun cancelPending() = Unit
+            override fun cancelPending() = true
             override fun create(displayName: String, contentType: String): ExportSink.Destination? = null
             override fun create(displayName: String, contentType: String, target: ExportTarget, uri: String?): ExportSink.Destination? = null
             override fun create(displayName: String, contentType: String, target: ExportTarget, uri: String?, plaintextSize: Long): ExportSink.Destination? {

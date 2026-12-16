@@ -1189,7 +1189,7 @@ private final class ShareExportSink: NSObject, ExportSink {
         sessions.forEach { $0.close() }
     }
 
-    func cancelPending() {
+    func cancelPending() -> Bool {
         cancelDirectoryOperations()
         directoryLock.lock()
         generation += 1
@@ -1198,7 +1198,9 @@ private final class ShareExportSink: NSObject, ExportSink {
         cancel()
         directoryLock.lock()
         ready = resetDirectory()
+        let completed = ready
         directoryLock.unlock()
+        return completed
     }
 
     private func resetDirectory() -> Bool {

@@ -805,7 +805,7 @@ class ChurController(
 
     private suspend fun closeAfterLockSaves(reason: LockReason) {
         try {
-            exports.cancelPending()
+            check(exports.cancelPending()) { "export cleanup failed" }
         } finally {
             closeNativeSession(reason)
         }
@@ -959,7 +959,7 @@ class ChurController(
                     return@withContext
                 }
                 reportLockFailure()
-                exports.cancelPending()
+                check(exports.cancelPending()) { "export cleanup failed" }
                 if (concealedEpoch != lockEpoch || _route.value != concealedRoute) return@withContext
                 privacy.setEnabled(needsPrivacyCover(repository.state.value, _route.value, _recoveryPhrase.value != null))
                 lifecycle.finishCleanup(lockEpoch)
@@ -2759,7 +2759,7 @@ class ChurController(
 interface ExportSink {
     fun archiveCapacity(target: ExportTarget): Long = 4L * 1024 * 1024 * 1024
 
-    fun cancelPending()
+    fun cancelPending(): Boolean
 
     fun cancelDirectoryOperations() = Unit
 

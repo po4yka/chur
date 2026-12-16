@@ -329,7 +329,12 @@ pub fn page(db: &CatalogDb, query: &ObjectQuery) -> Result<Page> {
     }
 
     let catalog_generation = generation(db)?;
-    let plan = Plan::build(query, limit)?;
+    let cutoff = if matches!(query.scope, Scope::Trash) {
+        crate::trusted_time::projected(db, std::time::Instant::now())?
+    } else {
+        0
+    };
+    let plan = Plan::build(query, limit, cutoff)?;
 
     let connection = db.connection();
     let mut statement = connection
@@ -389,7 +394,7 @@ const COLUMNS: &str = "o.object_id, o.primary_stream_id, o.media_kind, o.capture
      o.duration_ms, o.favorite, o.state, o.integrity_summary, o.thumbnail_ready";
 
 impl Plan {
-    fn build(query: &ObjectQuery, limit: u32) -> Result<Self> {
+    fn build(query: &ObjectQuery, limit: u32, cutoff: u64) -> Result<Self> {
         let active = i64::from(ObjectState::Active.value());
         let trashed = i64::from(ObjectState::Trashed.value());
         let quarantined = i64::from(IntegritySummary::Quarantined.value());
@@ -415,9 +420,12 @@ impl Plan {
             Scope::Trash => (
                 format!(
                     "trash_entries t CROSS JOIN objects o ON o.object_id = t.object_id \
-                    WHERE o.state = {trashed}"
+                    WHERE o.state = {trashed} AND t.expires_ms > ?"
                 ),
-                Vec::new(),
+                vec![Value::Integer(as_sqlite_integer(
+                    cutoff,
+                    "the retention cutoff is out of range",
+                )?)],
             ),
             Scope::Favorites => (
                 format!(
@@ -1194,6 +1202,14 @@ mod tests {
             ids(&page(&vault.db, &trash).expect("unfiltered trash")),
             vec![trashed]
         );
+        crate::trusted_time::now(&mut vault.db, crate::trash::RETENTION_MS + 1).expect("mark");
+        let expired = page(&vault.db, &trash).expect("expired trash");
+        assert!(expired.objects.is_empty());
+        assert_eq!(expired.total_count, 0);
+        assert_eq!(
+            crate::trash::pending(&vault.db, None).expect("still pending"),
+            vec![trashed]
+        );
         let error = page(
             &vault.db,
             &ObjectQuery {
@@ -1371,7 +1387,7 @@ mod tests {
                 "the tag scope",
             ),
         ] {
-            let plan = Plan::build(&query, 60).expect("plan");
+            let plan = Plan::build(&query, 60, 0).expect("plan");
             assert!(
                 plan.rows_sql.contains(&format!("ORDER BY {column} DESC")),
                 "{} ordered by the objects column: {}",
@@ -1402,6 +1418,7 @@ mod tests {
                 ..ObjectQuery::timeline()
             },
             60,
+            0,
         )
         .expect("plan");
         assert!(plan.rows_sql.contains("ORDER BY o.import_time_ms DESC"));
@@ -1502,7 +1519,7 @@ mod tests {
                     sort,
                     ..ObjectQuery::timeline()
                 };
-                let plan = Plan::build(&query, 200).expect("plan");
+                let plan = Plan::build(&query, 200, 0).expect("plan");
                 let explained = explain(&vault.db, &plan);
                 assert!(
                     !explained.contains("TEMP B-TREE"),

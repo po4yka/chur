@@ -463,8 +463,7 @@ pub unsafe extern "C" fn chur_catalog_query(
             ));
         };
         let page = {
-            let mut guard = registry::lock(guarded);
-            crate::product::sweep_expired_trash(&mut guard, now_ms())?;
+            let guard = registry::lock(guarded);
             chur_catalog::query::page(guard.catalog_ref()?, &built)?
         };
         // SAFETY: the caller guarantees `destination` covers `capacity` bytes.

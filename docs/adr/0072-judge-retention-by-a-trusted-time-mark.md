@@ -7,7 +7,7 @@
 
 ## Context
 
-Trash and private-note retention compared each deadline with the device clock. The sweep runs at every unlock and before every catalog query, and it destroys the key envelope and the containers of each expired entry. A clock that jumped 30 days ahead therefore erased every trashed item at once, including an item trashed a minute before. `CATALOG_SCHEMA_V1.md` §8.1 says that a wrong device clock is not detected and that nothing depends on it. Permanent erasure depended on it. [`0046`](0046-freeze-sync-operation-payloads.md) makes the same kind of choice for sync tombstones: a timestamp is a conservative cleanup input and never an authority.
+Trash and private-note retention compared each deadline with the device clock. Previously, the sweep ran at every unlock and before every catalog query. It destroyed the key envelope and the containers of each expired entry. A clock that jumped 30 days ahead therefore erased every trashed item at once, including an item trashed a minute before. `CATALOG_SCHEMA_V1.md` §8.1 says that a wrong device clock is not detected and that nothing depends on it. Permanent erasure depended on it. [`0046`](0046-freeze-sync-operation-payloads.md) makes the same kind of choice for sync tombstones: a timestamp is a conservative cleanup input and never an authority.
 
 ## Decision
 
@@ -21,7 +21,7 @@ Trash and private-note retention compared each deadline with the device clock. T
 
 ### A confirmation before a sweep that sees a large jump
 
-Rejected. The sweep runs without a user present, at unlock and at every query.
+Rejected. The sweep runs without a user present, at unlock. Object queries only filter expired entries. They do not run maintenance.
 
 ### Compare against the last observed device-clock time and refuse to move back
 

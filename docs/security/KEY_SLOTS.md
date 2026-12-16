@@ -151,7 +151,8 @@ The constant equalizes the derivation cost of one attempt. It does not hide the 
 
 A device unlock tries the §4 and §5 slots of every identity in registry order and opens the first one that authenticates. Each slot has its own key or Keychain item, so a slot of any identity authenticates, and the order alone would choose the identity. Therefore at most one identity on a device holds a device slot:
 
-- `begin_android_keystore_slot` and `add_apple_keychain_slot` return `PLATFORM_KEY_UNAVAILABLE` when the session's identity holds no device slot and another registry entry that can be read and parsed holds a slot of either device family. They check this before they draw a slot identity or release the root, so a refused enrollment changes nothing;
+- `begin_android_keystore_slot` and `add_apple_keychain_slot` return `PLATFORM_KEY_UNAVAILABLE` when the session's identity holds no device slot and another registry entry holds a slot of either device family or cannot be read or parsed. They check this before they draw a slot identity or release the root, so a refused enrollment changes nothing;
+- Apple holds the registry lock from this check through publication. Android repeats the check under the registry lock at `finish_android_keystore_slot` and holds it through publication. If a different identity enrolled in the meantime, the pending enrollment ends with `PLATFORM_KEY_UNAVAILABLE` and installs no slot;
 - an identity that holds a device slot can always add a replacement, which is what a device-slot policy change does under §9. This also keeps the policy change working on an install where both identities enrolled before this rule;
 - the residual signal this leaves is in [`DECOY_VAULT.md`](DECOY_VAULT.md) §5.
 

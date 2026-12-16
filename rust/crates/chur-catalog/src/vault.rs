@@ -944,6 +944,7 @@ impl Session {
 
     pub fn add_apple_keychain_slot(&mut self, keychain_item_id: Id) -> Result<Key> {
         self.root_secret()?;
+        let _registry_claim = claim_registry(&self.root_dir)?;
         self.refuse_device_slot_of_another_identity()?;
         let secret: Key = random::secret::<32>()?;
         let generation = self.next_slot_generation(SlotType::AppleKeychain);
@@ -1003,6 +1004,8 @@ impl Session {
                 "no Keystore enrollment is waiting for a wrap",
             )
         })?;
+        let _registry_claim = claim_registry(&self.root_dir)?;
+        self.refuse_device_slot_of_another_identity()?;
         let binding = SlotBinding::v1(
             self.descriptor.vault_id,
             pending.slot_id,
@@ -1181,13 +1184,9 @@ impl Session {
             if name == self.entry_name {
                 continue;
             }
-            let Ok(bytes) = read_entry(&self.root_dir, &name) else {
-                continue;
-            };
-            let Ok(descriptor) = VaultDescriptor::parse(&bytes) else {
-                continue;
-            };
-            if descriptor.key_slots.iter().any(is_device_slot) {
+            let other =
+                read_entry(&self.root_dir, &name).and_then(|bytes| VaultDescriptor::parse(&bytes));
+            if !other.is_ok_and(|descriptor| !descriptor.key_slots.iter().any(is_device_slot)) {
                 bail!(
                     PlatformKeyUnavailable,
                     "device unlock is not available for this vault"
@@ -2783,7 +2782,31 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_entry_does_not_block_an_enrollment() {
+    fn a_pending_device_slot_cannot_displace_another_identity() {
+        let root = scratch();
+        let mut first = make(&root);
+        let mut second = create(&root, b"the other identity", 1)
+            .unwrap()
+            .activate()
+            .unwrap();
+        let pending = first.begin_android_keystore_slot().unwrap();
+        let (nonce, wrapped) = keystore_wrap(&pending.aad, pending.root_secret.expose());
+        let before = first.slots();
+        second
+            .add_apple_keychain_slot(random::id().unwrap())
+            .unwrap();
+        assert_eq!(
+            rejection(first.finish_android_keystore_slot(nonce, wrapped)),
+            ChurStatus::PlatformKeyUnavailable
+        );
+        assert_eq!(first.slots(), before);
+        assert!(android_keystore_material(&root).unwrap().is_empty());
+        drop((first, second));
+        std::fs::remove_dir_all(root.base()).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_entry_blocks_a_first_device_enrollment() {
         let root_dir = scratch();
         drop(make(&root_dir));
         let mut second = create(&root_dir, b"the other identity", 1)
@@ -2799,7 +2822,14 @@ mod tests {
         let path = root_dir.registry_entry(&other);
         std::fs::remove_file(&path).expect("remove");
         std::fs::create_dir(&path).expect("directory");
-        second.begin_android_keystore_slot().expect("begin");
+        assert_eq!(
+            rejection(second.begin_android_keystore_slot()),
+            ChurStatus::PlatformKeyUnavailable
+        );
+        assert_eq!(
+            rejection(second.add_apple_keychain_slot(random::id().unwrap())),
+            ChurStatus::PlatformKeyUnavailable
+        );
     }
 
     #[test]

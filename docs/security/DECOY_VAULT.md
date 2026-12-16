@@ -84,7 +84,7 @@ What that costs is bounded. A coercer inside a decoy session who provokes the re
 
 A fourth residual signal comes from the device slot, and it is also accepted here. A device unlock (Android Keystore or Apple Keychain) names no identity: the platform authorizes once, and Chur opens the first registry entry whose slot authenticates. If two identities each held a device slot, the registry order would decide which vault a fingerprint opens, and a coercer who forces the fingerprint could open the real vault. Therefore **one identity at a time holds a device slot**:
 
-- Rust refuses a new Android Keystore or Apple Keychain slot when another registry entry that parses already holds a device slot of either family. The refusal is `PLATFORM_KEY_UNAVAILABLE`, the status of any device unlock that is not available.
+- Rust refuses a new Android Keystore or Apple Keychain slot when another registry entry already holds a device slot of either family or cannot be read or parsed. Rust checks this under the registry lock before publication, including after Android returns the wrapped key. The refusal is `PLATFORM_KEY_UNAVAILABLE`, the status of any device unlock that is not available.
 - The application shows that refusal with the same sentence as a device that has no enrolled factor or a factor the platform no longer accepts. The sentence names no other identity.
 - An identity that holds a device slot can always add a replacement, for example to change the device-slot policy. This also holds on an install where both identities enrolled before this rule. The other identity can enroll only after the first one removes its slot.
 

@@ -605,8 +605,9 @@ fn restore_inner(
         find(&slots, RecordType::Descriptor)?,
         chur_core::limits::descriptor::LENGTH_MAX as u64,
     )?;
-    let (descriptor, root_secret) = open_portable_descriptor(&descriptor_bytes, credential)?;
-    vault::ensure_restorable(root_dir, &descriptor.vault_id, credential)?;
+    let (descriptor, root_secret, password) =
+        open_portable_descriptor(&descriptor_bytes, credential)?;
+    vault::ensure_restorable(root_dir, &descriptor, password)?;
     let key = manifest_key(&root_secret, &descriptor.vault_id)?;
 
     let manifest_payload = read_payload_bounded(
@@ -924,13 +925,10 @@ fn restore_inner(
 
     let entry_name = RegistryName::random()?;
     let local_bytes = local.encode(&root_secret)?;
-    if let Err(error) = vault::install_descriptor(
-        root_dir,
-        &entry_name,
-        &local_bytes,
-        &descriptor.vault_id,
-        credential,
-    ) {
+    root_dir.finish_preparation(&store_id)?;
+    if let Err(error) =
+        vault::install_descriptor(root_dir, &entry_name, &local_bytes, &local, password)
+    {
         if error.status() == ChurStatus::Conflict {
             let _ = std::fs::remove_dir_all(root_dir.vault(&store_id));
         }
@@ -1411,7 +1409,10 @@ fn extract_range(
     Ok(())
 }
 
-fn open_portable_descriptor(bytes: &[u8], credential: &[u8]) -> Result<(VaultDescriptor, Key)> {
+fn open_portable_descriptor<'a>(
+    bytes: &[u8],
+    credential: &'a [u8],
+) -> Result<(VaultDescriptor, Key, Option<&'a [u8]>)> {
     let parsed = VaultDescriptor::parse(bytes)?;
     for slot in &parsed.key_slots {
         ensure!(
@@ -1420,8 +1421,8 @@ fn open_portable_descriptor(bytes: &[u8], credential: &[u8]) -> Result<(VaultDes
             "the package carries a device-bound slot §3 excludes"
         );
     }
-    let root = match vault::open_password_slot_of(&parsed, credential) {
-        Ok(root) => root,
+    let (root, password) = match vault::open_password_slot_of(&parsed, credential) {
+        Ok(root) => (root, Some(credential)),
         Err(error)
             if matches!(
                 error.status(),
@@ -1431,7 +1432,7 @@ fn open_portable_descriptor(bytes: &[u8], credential: &[u8]) -> Result<(VaultDes
                 .iter()
                 .any(|slot| slot.slot_type == SlotType::Recovery) =>
         {
-            vault::open_recovery_slot_of(&parsed, credential)?
+            (vault::open_recovery_slot_of(&parsed, credential)?, None)
         }
         Err(error) => return Err(error),
     };
@@ -1441,5 +1442,5 @@ fn open_portable_descriptor(bytes: &[u8], credential: &[u8]) -> Result<(VaultDes
         VaultIncomplete,
         "the package's descriptor is not in the only ordinarily openable state"
     );
-    Ok((authenticated, root))
+    Ok((authenticated, root, password))
 }

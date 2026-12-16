@@ -102,12 +102,18 @@ impl VaultRoot {
 
     pub fn prepare(&self, root_path_id: &Id) -> Result<DirectoryClaim> {
         let vault = self.vault(root_path_id);
-        for directory in [self.registry(), vault.clone()] {
+        for directory in [self.registry(), self.vaults()] {
             std::fs::create_dir_all(&directory).map_err(|_| {
                 chur_core::err!(IoFailure, "a vault directory could not be created")
             })?;
         }
+        std::fs::create_dir(&vault)
+            .map_err(|_| chur_core::err!(IoFailure, "a fresh vault directory is required"))?;
         let claim = DirectoryClaim::take(&vault)?;
+        std::fs::File::create_new(vault.join(".preparing")).map_err(|_| {
+            chur_core::err!(IoFailure, "the preparation marker could not be created")
+        })?;
+        sync_directory(&vault)?;
         for directory in [
             self.objects(root_path_id),
             self.incoming(root_path_id),
@@ -120,6 +126,14 @@ impl VaultRoot {
             })?;
         }
         Ok(claim)
+    }
+
+    pub fn finish_preparation(&self, id: &Id) -> Result<()> {
+        let directory = self.vault(id);
+        std::fs::remove_file(directory.join(".preparing")).map_err(|_| {
+            chur_core::err!(IoFailure, "the preparation marker could not be removed")
+        })?;
+        sync_directory(&directory)
     }
 
     pub fn registry_names(&self) -> Result<Vec<RegistryName>> {

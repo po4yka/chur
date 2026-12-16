@@ -1932,6 +1932,31 @@ fn unlock_with_password(runtime: u64) -> u64 {
 }
 
 #[test]
+fn reopening_without_a_registry_preserves_an_activated_vault() {
+    let root = scratch();
+    let runtime = open_runtime(&root);
+    let session = fresh_session(runtime);
+    assert_eq!(unsafe { chur_vault_lock(session, 1) }, OK);
+    assert_eq!(unsafe { chur_session_close(session) }, OK);
+    assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
+    let registry = root.join("registry");
+    let saved = root.join("saved");
+    std::fs::rename(&registry, &saved).unwrap();
+    let runtime = open_runtime(&root);
+    assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
+    std::fs::create_dir_all(&registry).unwrap();
+    let runtime = open_runtime(&root);
+    assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
+    std::fs::remove_dir(&registry).unwrap();
+    std::fs::rename(saved, registry).unwrap();
+    let runtime = open_runtime(&root);
+    let session = unlock_with_password(runtime);
+    assert_eq!(unsafe { chur_session_close(session) }, OK);
+    assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn an_unlock_removes_the_catalog_snapshot_a_killed_backup_left() {
     let root = scratch();
     let runtime = open_runtime(&root);

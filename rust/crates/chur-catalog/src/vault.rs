@@ -171,15 +171,7 @@ pub fn create_with_params(
 
     for name in &existing {
         let bytes = read_entry(root_dir, name)?;
-        let Ok(descriptor) = VaultDescriptor::parse(&bytes) else {
-            continue;
-        };
-        if open_password_slot(&descriptor, &canonical).is_ok() {
-            bail!(
-                Conflict,
-                "that credential already opens an identity in this root"
-            );
-        }
+        ensure_distinct_password(&VaultDescriptor::parse(&bytes)?, &canonical)?;
     }
 
     let vault_id = random::id()?;
@@ -256,6 +248,8 @@ impl VaultCreation {
         let installed = self.root_dir.registry_entry(&self.entry_name);
         write_durably(&temporary, &bytes)?;
         let descriptor_lock = DescriptorLock::acquire(&temporary)?;
+        self.root_dir
+            .finish_preparation(&self.descriptor.object_store.opaque_root_path_id)?;
         std::fs::rename(&temporary, &installed)
             .map_err(|_| chur_core::err!(IoFailure, "the descriptor could not be installed"))?;
         sync_directory(&self.root_dir.registry())?;
@@ -300,6 +294,13 @@ pub fn sweep_orphaned_directories(root_dir: &VaultRoot) {
         let Ok(_claim) = DirectoryClaim::take(&path) else {
             continue;
         };
+        if !path
+            .join(".preparing")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == 0)
+        {
+            continue;
+        }
         match named_directories(root_dir) {
             None => return,
             Some(named) if named.contains(&path) => continue,
@@ -1048,6 +1049,13 @@ impl Session {
         password::check_memory_available(params)?;
         let canonical = password::canonical_bytes(password)?;
         check_new_password(&canonical)?;
+        let _registry_claim = claim_registry(&self.root_dir)?;
+        for name in self.root_dir.registry_names()? {
+            if name != self.entry_name {
+                let bytes = read_entry(&self.root_dir, &name)?;
+                ensure_distinct_password(&VaultDescriptor::parse(&bytes)?, &canonical)?;
+            }
+        }
         let generation = self.next_slot_generation(SlotType::Password);
         let slot = seal_password_slot(
             &self.descriptor.vault_id,
@@ -1373,11 +1381,11 @@ pub fn install_descriptor(
     root_dir: &VaultRoot,
     entry_name: &RegistryName,
     body: &[u8],
-    vault_id: &Id,
-    credential: &[u8],
+    descriptor: &VaultDescriptor,
+    password: Option<&[u8]>,
 ) -> Result<()> {
     let _registry_claim = claim_registry(root_dir)?;
-    ensure_restorable(root_dir, vault_id, credential)?;
+    ensure_restorable(root_dir, descriptor, password)?;
     let temporary = root_dir.registry_temporary(entry_name);
     let installed = root_dir.registry_entry(entry_name);
     write_durably(&temporary, body)?;
@@ -1387,7 +1395,25 @@ pub fn install_descriptor(
     sync_directory(&root_dir.registry())
 }
 
-pub fn ensure_restorable(root_dir: &VaultRoot, vault_id: &Id, credential: &[u8]) -> Result<()> {
+fn ensure_distinct_password(installed: &VaultDescriptor, canonical: &[u8]) -> Result<()> {
+    if installed.password_slot().is_none() {
+        return Ok(());
+    }
+    match open_password_slot(installed, canonical) {
+        Ok(_) => bail!(
+            Conflict,
+            "that credential already opens an identity in this root"
+        ),
+        Err(error) if error.status() == ChurStatus::AuthenticationFailed => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn ensure_restorable(
+    root_dir: &VaultRoot,
+    descriptor: &VaultDescriptor,
+    password: Option<&[u8]>,
+) -> Result<()> {
     let existing = root_dir.registry_names()?;
     ensure!(
         existing.len() < crate::paths::REGISTRY_MAX,
@@ -1396,15 +1422,21 @@ pub fn ensure_restorable(root_dir: &VaultRoot, vault_id: &Id, credential: &[u8])
     );
     for name in &existing {
         let bytes = read_entry(root_dir, name)?;
-        let Ok(installed) = VaultDescriptor::parse(&bytes) else {
-            continue;
-        };
+        let installed = VaultDescriptor::parse(&bytes)?;
         ensure!(
-            installed.vault_id != *vault_id
-                && open_password_slot_of(&installed, credential).is_err(),
+            installed.vault_id != descriptor.vault_id,
             Conflict,
-            "the registry already holds this identity or one this credential opens"
+            "the registry already holds this identity"
         );
+        if installed.password_slot().is_some() && descriptor.password_slot().is_some() {
+            let password = password.ok_or_else(|| {
+                chur_core::err!(
+                    Conflict,
+                    "the backup password is required to exclude a collision"
+                )
+            })?;
+            ensure_distinct_password(&installed, password)?;
+        }
     }
     Ok(())
 }
@@ -2009,6 +2041,29 @@ mod tests {
         );
         assert_eq!(root.registry_names().expect("registry").len(), 1);
         std::fs::remove_dir_all(root.base()).expect("cleanup");
+    }
+
+    #[test]
+    fn replacing_a_password_preserves_distinct_identities() {
+        let root = scratch();
+        let first = make(&root);
+        let other = b"other identity password";
+        let mut second = create(&root, other, 1).unwrap().activate().unwrap();
+        assert_eq!(
+            rejection(second.replace_password(PASSWORD, Argon2Params::v1_default())),
+            ChurStatus::Conflict
+        );
+        let ids = (first.vault_id(), second.vault_id());
+        drop((first, second));
+        assert_eq!(
+            unlock_with_password(&root, PASSWORD, 2).unwrap().vault_id(),
+            ids.0
+        );
+        assert_eq!(
+            unlock_with_password(&root, other, 2).unwrap().vault_id(),
+            ids.1
+        );
+        std::fs::remove_dir_all(root.base()).unwrap();
     }
 
     #[test]

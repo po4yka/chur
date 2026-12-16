@@ -206,6 +206,7 @@ The decisions below are accepted as they stood in the code. A later change to on
 
 - The directory claim is taken after the vault directory exists and before anything is written into it, and held until the descriptor is installed or the work is removed. A concurrent orphan sweep that holds the claim first makes creation fail instead of deleting what it writes. ([`rust/crates/chur-catalog/src/paths.rs:146`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/paths.rs#L146))
 - The creation claims are released only after the descriptor install. A sweep that then takes the claim reads a registry that names this directory. ([`rust/crates/chur-catalog/src/vault.rs:406`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/vault.rs#L406))
+- Only a fresh directory with an empty regular `.preparing` file is eligible for an orphan sweep. Remove the marker and sync the directory before publication. Keep unmarked directories even if the registry is missing or empty. A crash between marker removal and publication can leave an unregistered directory for manual recovery.
 - A creation holds its directory claim for its whole life. Another runtime's orphan sweep must leave it alone. ([`rust/crates/chur-catalog/src/vault.rs:80`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/vault.rs#L80))
 
 ### Vault restore

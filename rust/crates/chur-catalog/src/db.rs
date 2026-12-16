@@ -184,7 +184,8 @@ impl CatalogDb {
         Ok(())
     }
 
-    pub fn close(self) -> Result<()> {
+    pub fn close(mut self) -> Result<()> {
+        crate::trusted_time::flush(&mut self, std::time::Instant::now())?;
         self.connection
             .close()
             .map_err(|(_, error)| map_sqlite(error, "the catalog connection did not close"))

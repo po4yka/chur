@@ -12,7 +12,7 @@ Trash and private-note retention compared each deadline with the device clock. T
 ## Decision
 
 1. The catalog keeps one trusted-time high-water mark (catalog v18). Trash deadlines, trash restore checks, note deadlines, note restore checks and the expiry checks of both are judged against it.
-2. The mark advances by the monotonic time since it last moved inside an unlock session. The first advance of a session takes the gap to the device clock. One advance is at most one day. The mark never decreases. The first check on a catalog with no mark takes the device clock.
+2. The mark advances by the monotonic time since it last moved inside an unlock session. The first check in a new session starts a monotonic reference at the stored mark. A clean close saves even a sub-minute interval. One advance is at most one day. The mark never decreases. The first check on a catalog with no mark takes the device clock.
 3. A deadline is the trusted time at the trash action plus 30 days. Erasure may be late and is not earlier than the real elapsed time allows.
 4. The mark is local catalog state. It is not a sync record, and the sync tombstone rules are unchanged.
 5. The sync staging expiry stays on the device clock. It discards only a staged copy of data that the sender can send again.
@@ -34,7 +34,7 @@ Rejected for now. It needs platform code in the catalog crate for a bound that t
 ## Consequences
 
 - A forward jump delays erasure and never causes it. A clock set back does not stall retention inside a session.
-- A user who restarts the app each day with a clock 30 days ahead sees the mark advance by one day for each start. That is the declared bound.
-- A device that sleeps for long periods inside one process keeps a trailing mark until the next unlock session.
+- Repeated starts cannot accumulate a clock jump. Closed time does not count. An interrupted process can lose elapsed time since the last durable mark.
+- A device that sleeps for long periods inside one process keeps a trailing mark until subsequent checks in that session.
 - A catalog whose very first check follows a wrong clock keeps a wrong mark. This is the one case the design does not cover.
 - The catalog format moves to v18, so a v17-only reader refuses the vault.

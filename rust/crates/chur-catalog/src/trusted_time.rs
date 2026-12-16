@@ -13,7 +13,7 @@ pub fn now(db: &mut CatalogDb, wall_ms: u64) -> Result<u64> {
     advance(db, wall_ms, Instant::now())
 }
 
-pub(crate) fn advance(db: &mut CatalogDb, wall_ms: u64, at: Instant) -> Result<u64> {
+fn read(db: &CatalogDb) -> Result<Option<u64>> {
     let mark = db
         .connection()
         .query_row(
@@ -24,6 +24,29 @@ pub(crate) fn advance(db: &mut CatalogDb, wall_ms: u64, at: Instant) -> Result<u
         .optional()
         .map_err(|error| map_sqlite(error, "the trusted time could not be read"))?
         .map(|value| u64::try_from(value).unwrap_or(0));
+    Ok(mark)
+}
+
+pub(crate) fn projected(db: &CatalogDb, at: Instant) -> Result<u64> {
+    let elapsed = db.trusted_anchor.map_or(0, |anchor| {
+        millis(at.saturating_duration_since(anchor)).min(MAX_ADVANCE_MS)
+    });
+    Ok(read(db)?.unwrap_or(0).saturating_add(elapsed))
+}
+
+pub(crate) fn flush(db: &mut CatalogDb, at: Instant) -> Result<()> {
+    if let Some(anchor) = db.trusted_anchor
+        && at.saturating_duration_since(anchor) >= Duration::from_millis(1)
+    {
+        let mark = projected(db, at)?;
+        write(db, mark)?;
+        db.trusted_anchor = Some(at);
+    }
+    Ok(())
+}
+
+pub(crate) fn advance(db: &mut CatalogDb, wall_ms: u64, at: Instant) -> Result<u64> {
+    let mark = read(db)?;
     let Some(mark) = mark else {
         write(db, wall_ms)?;
         db.trusted_anchor = Some(at);
@@ -166,6 +189,21 @@ mod tests {
             START + hour
         );
         assert_eq!(stored(&db), Some((START + hour) as i64));
+    }
+
+    #[test]
+    fn closing_short_sessions_retains_only_observed_monotonic_time() {
+        let mut db = catalog();
+        let base = Instant::now();
+        advance(&mut db, START, base).unwrap();
+        flush(&mut db, at(base, 15_000)).unwrap();
+        db.trusted_anchor = None;
+        assert_eq!(
+            advance(&mut db, START + 30 * DAY, at(base, DAY)).unwrap(),
+            START + 15_000
+        );
+        flush(&mut db, at(base, DAY + 7_000)).unwrap();
+        assert_eq!(stored(&db), Some((START + 22_000) as i64));
     }
 
     #[test]

@@ -19,7 +19,7 @@ The device clock can jump: a manual change, a dead RTC battery, a bad NTP result
 - The first check in a new session with an existing mark starts a monotonic reference and returns the mark.
 - Later checks advance the mark by the monotonic time since it last moved.
 - One advance is at most one day (86,400,000 ms). Elapsed time that one advance did not use stays available in the same session.
-- An advance below one minute does not write a new mark. This avoids a durable commit for each page query.
+- During a session, an advance below one minute does not write a new mark. A clean close saves observed elapsed milliseconds even for a short session, subject to the same one-day cap. An interrupted session can lose time since the last write.
 - The mark never decreases. The write is `ON CONFLICT DO UPDATE ... WHERE excluded.trusted_ms > trusted_time.trusted_ms`.
 
 A trash entry and a trashed note store `expires_ms = trusted time + 30 days`. Chur erases them when the mark reaches that deadline. A system clock change after initialization cannot advance the mark, even across repeated unlocks. Time outside an open session does not count. The retention period can therefore exceed 30 calendar days. The user can still explicitly delete a trash item.

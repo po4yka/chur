@@ -70,6 +70,11 @@ class LibraryReloadHostTest {
         val reloaded = controller.page.value.objects
         assertEquals(loaded.map { it.id }, reloaded.map { it.id }, "the reload kept both rows, in order")
         assertTrue(reloaded[1].favorite, "the reloaded row carries the new favourite")
+        assertTrue(!loaded[1].favorite)
+        controller.loadNextPage()
+        val complete = withTimeout(10_000) { controller.page.first { it.objects.size == 3 } }
+        assertTrue(complete.objects[1].favorite)
+        assertEquals(3, complete.objects.distinct().size)
     }
 
     @Test

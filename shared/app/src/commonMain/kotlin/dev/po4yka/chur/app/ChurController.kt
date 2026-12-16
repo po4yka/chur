@@ -1035,14 +1035,14 @@ class ChurController(
 
     fun setFavorite(objectId: ByteArray, favorite: Boolean, onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.setFavorite(objectId, favorite) }
-        refresh { reload() }
+        refresh { privateSession()?.let { library.favoritesChanged(listOf(objectId), favorite, it::isCurrent) } }
         onSuccess()
     }
 
     fun setFavoritesForAll(objectIds: List<ByteArray>, favorite: Boolean,
                            onSuccess: () -> Unit = {}) = libraryAction {
         withContext(Dispatchers.Default) { repository.setFavorites(objectIds, favorite) }
-        refresh { reload() }
+        refresh { privateSession()?.let { library.favoritesChanged(objectIds, favorite, it::isCurrent) } }
         say(utilityText("Updated ${items(objectIds.size)}.", "Обновлено объектов: ${objectIds.size}."))
         onSuccess()
     }

@@ -7,6 +7,7 @@ import dev.po4yka.chur.ffi.ObjectPage
 import dev.po4yka.chur.ffi.ObjectProjection
 import dev.po4yka.chur.ffi.ObjectQuery
 import dev.po4yka.chur.ffi.QueryScope
+import dev.po4yka.chur.ffi.toHex
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -58,6 +59,26 @@ internal class LibraryController(private val read: suspend (ObjectQuery) -> Obje
     }
 
     private var exhausted = false
+
+    suspend fun favoritesChanged(ids: List<ByteArray>, favorite: Boolean, valid: () -> Boolean) {
+        val snapshot = current.value
+        if (query.scope != QueryScope.TIMELINE || snapshot.objects.isEmpty()) return refresh(valid = valid)
+        val version = revision
+        val head = read(query.copy(limit = 1))
+        if (revision != version || !valid()) return
+        if (head.catalogGeneration != snapshot.catalogGeneration + 1 || head.totalCount != snapshot.totalCount) {
+            return refresh(valid = valid)
+        }
+        val selected = ids.mapTo(mutableSetOf()) { it.toHex() }
+        snapshot.objects.forEachIndexed { index, row ->
+            if (row.id in selected && row.favorite != favorite) {
+                rows.removeAt(index)
+                rows.add(index, row.copy(favorite = favorite))
+            }
+        }
+        revision++
+        current.value = snapshot.copy(objects = rows.toList(), catalogGeneration = head.catalogGeneration)
+    }
 
     suspend fun refresh(target: Int = current.value.objects.size, valid: () -> Boolean = { true }) {
         val version = ++revision

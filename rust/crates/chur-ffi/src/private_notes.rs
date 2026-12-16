@@ -636,7 +636,43 @@ fn draft_path(session: &chur_catalog::vault::Session) -> std::path::PathBuf {
         .join(DRAFT_FILE)
 }
 
-pub(crate) fn clear_draft(session: &chur_catalog::vault::Session) -> Result<()> {
+static PENDING_DISCARDS: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+pub(crate) fn discard_on_panic(session: &chur_catalog::vault::Session) -> Result<()> {
+    let path = draft_path(session);
+    registry::lock(&PENDING_DISCARDS).insert(path.clone());
+    let recorded = std::fs::create_dir(path.with_extension("discard"))
+        .map_err(|_| chur_core::err!(IoFailure, "the draft discard could not be recorded"))
+        .and_then(|()| {
+            chur_catalog::paths::sync_directory(
+                &session.root_dir().vault(&session.object_store_id()),
+            )
+        });
+    finish_pending_discard(session)?;
+    recorded
+}
+
+pub(crate) fn finish_pending_discard(session: &chur_catalog::vault::Session) -> Result<()> {
+    let path = draft_path(session);
+    let marker = path.with_extension("discard");
+    let marked = marker
+        .try_exists()
+        .map_err(|_| chur_core::err!(IoFailure, "the draft discard marker could not be checked"))?;
+    if marked || registry::lock(&PENDING_DISCARDS).contains(&path) {
+        clear_draft(session)?;
+        if marked {
+            std::fs::remove_dir(marker).map_err(|_| {
+                chur_core::err!(IoFailure, "the draft discard marker could not be removed")
+            })?;
+        }
+        chur_catalog::paths::sync_directory(&session.root_dir().vault(&session.object_store_id()))?;
+        registry::lock(&PENDING_DISCARDS).remove(&path);
+    }
+    Ok(())
+}
+
+fn clear_draft(session: &chur_catalog::vault::Session) -> Result<()> {
     let path = draft_path(session);
     let mut removed = false;
     for file in [&path, &path.with_extension("tmp")] {

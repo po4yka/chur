@@ -314,6 +314,10 @@ pub unsafe extern "C" fn chur_vault_unlock(
             },
         );
         let mut session = unlocked?;
+        if let Err(error) = crate::private_notes::finish_pending_discard(&session) {
+            let _ = session.lock();
+            return Err(error);
+        }
         if let Err(error) = import::reconcile(&mut session) {
             let _ = session.lock();
             return Err(error);
@@ -379,7 +383,7 @@ pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status
         registry::lock(peer).take();
         const PANIC_LOCK_REASON: u32 = 4;
         let draft = if reason == PANIC_LOCK_REASON {
-            crate::private_notes::clear_draft(&guard)
+            crate::private_notes::discard_on_panic(&guard)
         } else {
             Ok(())
         };

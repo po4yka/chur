@@ -1763,6 +1763,28 @@ fn an_encrypted_note_draft_reopens_only_after_unlock_and_panic_clears_it() {
         OK
     );
     assert_eq!(call(session, &[13]), (OK, Vec::new()));
+    let draft = only_vault_directory(&root).join("note-draft");
+    let retained = draft.with_extension("retained");
+    assert_eq!(call(session, &request).0, OK);
+    std::fs::rename(&draft, &retained).unwrap();
+    std::fs::create_dir(&draft).unwrap();
+    assert_eq!(
+        unsafe { chur_vault_lock(session, 4) },
+        ChurStatus::IoFailure as i32
+    );
+    assert_eq!(call(session, &[13]).0, ChurStatus::VaultLocked as i32);
+    assert_eq!(unsafe { chur_session_close(session) }, OK);
+    assert_eq!(
+        unsafe { chur_vault_unlock(runtime, &unlock, &mut session) },
+        ChurStatus::IoFailure as i32
+    );
+    std::fs::remove_dir(&draft).unwrap();
+    std::fs::rename(&retained, &draft).unwrap();
+    session = unlock_with_password(runtime);
+    assert_eq!(call(session, &[13]), (OK, Vec::new()));
+    assert!(!draft.exists());
+    assert_eq!(call(session, &request).0, OK);
+    assert_eq!(call(session, &[13]), (OK, request[1..].to_vec()));
     assert_eq!(unsafe { chur_session_close(session) }, OK);
     assert_eq!(unsafe { chur_runtime_close(runtime) }, OK);
     std::fs::remove_dir_all(root).unwrap();

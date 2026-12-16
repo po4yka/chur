@@ -26,6 +26,8 @@ The editor checkpoints its current text as one encrypted local draft per vault. 
 
 An ordinary lock conceals the editor immediately and gives its save up to two seconds. A transaction that has already started can finish before the vault closes. If the save conflicts with a newer revision, the newer revision stays and the encrypted draft remains available on the next open. A save that has not started by the deadline cannot start. In that case the editor can recover the last completed checkpoint. An I/O failure can prevent the latest edit from reaching storage.
 
+Before panic deletion, the runtime records a pending purge in the vault directory. It removes this marker only after durable cleanup. Unlock retries a pending purge and refuses access on failure. If the filesystem refuses the marker, panic still attempts deletion and reports the error.
+
 Panic lock conceals the editor and cancels lock-time saves that have not started. This includes saves that an earlier lock captured and queued before the panic. The native close removes the vault's draft. A native transaction that has already started can finish before the close.
 
 Private text is not written to `SavedState`, `rememberSaveable`, navigation restoration, logs, public Notes, or platform backup. Note input requests no personalized learning on Android and disables autocorrection through the existing private keyboard options. These requests do not establish that a third-party keyboard or compromised platform cannot retain input.

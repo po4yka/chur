@@ -353,10 +353,14 @@ pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) 
     let mut opened: Option<(usize, Key)> = None;
     for index in 0..PASSWORD_DERIVATIONS {
         match candidates.get(index) {
-            Some(candidate) if locks.get(index).is_some_and(Option::is_some) => {
-                match candidate.body.open(&candidate.binding, &canonical) {
-                    Ok(root) if opened.is_none() => opened = Some((index, root)),
-                    _ => {}
+            Some(candidate) => {
+                if let Ok(root) = candidate.body.open(&candidate.binding, &canonical) {
+                    ensure!(
+                        opened.is_none(),
+                        Conflict,
+                        "the password matches multiple identities"
+                    );
+                    opened = Some((index, root));
                 }
             }
             _ => {
@@ -370,7 +374,7 @@ pub fn unlock_with_password(root_dir: &VaultRoot, password: &[u8], now_ms: u64) 
         Some((index, root)) => {
             let candidate = &candidates[index];
             let lock = locks[index].take().ok_or_else(|| {
-                chur_core::err!(InternalFailure, "the opened candidate holds no lock")
+                chur_core::err!(Conflict, "the matching identity is already open")
             })?;
             finish_unlock(
                 root_dir,
@@ -2059,6 +2063,28 @@ mod tests {
             ids.1
         );
         std::fs::remove_dir_all(root.base()).unwrap();
+    }
+
+    #[test]
+    fn a_legacy_password_collision_never_selects_an_identity_by_registry_order() {
+        let root = scratch();
+        let other = scratch();
+        let first = make(&root);
+        let second = make(&other);
+        let name = second.entry_name.clone();
+        drop(second);
+        std::fs::copy(other.registry_entry(&name), root.registry_entry(&name)).unwrap();
+        assert_eq!(
+            rejection(unlock_with_password(&root, PASSWORD, 2)),
+            ChurStatus::Conflict
+        );
+        drop(first);
+        assert_eq!(
+            rejection(unlock_with_password(&root, PASSWORD, 3)),
+            ChurStatus::Conflict
+        );
+        std::fs::remove_dir_all(root.base()).unwrap();
+        std::fs::remove_dir_all(other.base()).unwrap();
     }
 
     #[test]

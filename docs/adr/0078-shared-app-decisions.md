@@ -13,6 +13,13 @@
 
 The decisions below are accepted as they stood in the code. A later change to one of them updates its entry here, or moves it into the specification that owns the subject.
 
+### Session transitions and library results
+
+- `SessionCoordinator` permits one entry request at a time. Concealment invalidates the request immediately. Only the last cleanup for the current epoch can release the privacy cover. Replacing an open vault advances the epoch and retains the credential request that authorized the replacement.
+- `LibraryController` publishes an immutable snapshot for each query. A refresh keeps the loaded row count and reads at most 500 rows per call. If the catalog generation changes during the read, restart once. On a second change, keep the previous snapshot and report a conflict. A newer query or a lock invalidates pending reads.
+- A favorite change cannot alter timeline membership or sort order. If the catalog advanced by one generation and the count agrees, update only the selected rows. For another scope or a larger change, read the window again.
+- A committed library change remains successful if a projection cannot refresh. Ask the user to refresh the display. Permanent deletion stops at the first unconfirmed item. Report the confirmed prefix, the unconfirmed item and the count of items not attempted. Do not claim that the unconfirmed item is intact.
+
 ### Album export directory
 
 - An export directory lease creates exclusively, sanitizes names, picks an unused suffix on collision, and never replaces an existing file. Export must not overwrite user files or follow a name from private metadata. ([`shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AlbumExport.kt:14`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/AlbumExport.kt#L14))

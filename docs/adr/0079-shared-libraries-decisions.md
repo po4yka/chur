@@ -13,6 +13,13 @@
 
 The decisions below are accepted as they stood in the code. A later change to one of them updates its entry here, or moves it into the specification that owns the subject.
 
+### Session ownership and completion
+
+- A queued controller action captures the repository and the unlocked generation before dispatch. Dispatch to a worker and non-cancellable cleanup preserve this context. The repository checks the visit under its mutex before it uses a native session. Direct calls capture the generation before they wait for the mutex. Explicit editor and reader generations must also match.
+- A peer call borrows the current handle under the mutex. Native transport runs outside the repository mutex. Check the handle again before releasing the reply to the caller and clear the reply on failure.
+- A catalog query, an index read and a background refresh do not count as user activity. Library commands and editor gestures record activity explicitly. The controller can keep an active user transfer awake. The recovery phrase has its own deadline.
+- Lock and close are separate completion steps. Attempt both and retain the first native failure in the locked state. Show a security notice if cleanup fails. A replacement must fail if it cannot close the old session cleanly.
+
 ### Android isolated decoder
 
 - Video, audio, and HEIF/AVIF decoding use the system media services in a separate non-isolated child. An isolated process cannot reach the system media services. ([`shared/feature-import/src/androidMain/AndroidManifest.xml:11`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/shared/feature-import/src/androidMain/AndroidManifest.xml#L11))

@@ -80,6 +80,12 @@ class FileNoteStoreTest {
         val reopened = FileNoteStore(path).all()
         assertEquals(127, reopened.size)
         assertEquals(body, reopened.single { it.id == "fits" }.body)
+        store.remove("fits")
+        val full = FileNoteStore(path)
+        assertEquals(body, full.trash().single().body)
+        assertTrue(full.history("fits").isEmpty())
+        full.purge("fits")
+        assertEquals(126, FileNoteStore(path).all().size)
     }
 
     @Test

@@ -195,7 +195,7 @@ class FileNoteStore internal constructor(
 
     override suspend fun acknowledgeDisclosure(): Unit = mutate {
         val state = load()
-        if (!state.acknowledged) save(state.copy(acknowledged = true))
+        if (!state.acknowledged) commit(state.copy(acknowledged = true))
     }
 
     private suspend fun load(): NoteState {
@@ -240,29 +240,53 @@ class FileNoteStore internal constructor(
         Unit
     }
 
-    private suspend fun save(state: NoteState) {
+    private fun encode(state: NoteState): String? {
         val versions = state.notes.values.toList() + state.history.values.flatten().map { it.note }
         val contentBytes = versions.sumOf { note ->
             jsonStringBytes(note.title) + jsonStringBytes(note.body) + jsonStringBytes(note.id) +
                 jsonStringBytes(note.folder.orEmpty()) + note.tags.sumOf(::jsonStringBytes) +
                 note.attachments.sumOf { jsonStringBytes(it.name) + jsonStringBytes(it.mimeType) }
         }
-        require(contentBytes <= NoteState.MAX_STORE_BYTES) { "note store is too large" }
+        if (contentBytes > NoteState.MAX_STORE_BYTES) return null
         val text = json.encodeToString(
             NoteFile.serializer(),
             NoteFile(version = 4, notes = state.notes.values.toList(), disclosureAcknowledged = state.acknowledged, history = state.history),
         )
-        require(text.encodeToByteArray(throwOnInvalidSequence = true).size <= NoteState.MAX_STORE_BYTES) { "note store is too large" }
-        withContext(Dispatchers.Default) { writeFile(path, text) }
-        cache = state
+        return text.takeIf { it.encodeToByteArray(throwOnInvalidSequence = true).size <= NoteState.MAX_STORE_BYTES }
+    }
+
+    private fun fit(state: NoteState): Pair<NoteState, String> {
+        encode(state)?.let { return state to it }
+        val oldest = state.history.values.flatten().sortedBy { it.savedAtMs }
+        var low = 1
+        var high = oldest.size
+        var best: Pair<NoteState, String>? = null
+        while (low <= high) {
+            val count = (low + high) / 2
+            val removed = oldest.take(count).mapTo(mutableSetOf()) { it.note.id to it.id }
+            val retained = state.history.mapValues { (id, versions) ->
+                versions.filterNot { (id to it.id) in removed }
+            }.filterValues { it.isNotEmpty() }
+            val candidate = state.copy(history = retained)
+            val text = encode(candidate)
+            if (text == null) {
+                low = count + 1
+            } else {
+                best = candidate to text
+                high = count - 1
+            }
+        }
+        return requireNotNull(best) { "note store is too large" }
     }
 
     private suspend fun commit(next: NoteState) {
         val old = load()
         if (old == next) return
         next.validate()
-        save(next)
-        val live = next.blobs().keys
+        val (stored, text) = withContext(Dispatchers.Default) { fit(next) }
+        withContext(Dispatchers.Default) { writeFile(path, text) }
+        cache = stored
+        val live = stored.blobs().keys
         old.blobs().keys.filterNot { it in live }.forEach { deleteBlob(it) }
     }
 

@@ -28,7 +28,7 @@ public data class PeerSyncStatus(
     val failure: ChurStatus? = null,
     val pendingChanges: Long = 0,
     val missingOriginals: Long = 0,
-    internal val generation: Int = 0,
+    internal val generation: Long? = null,
 ) {
     override fun toString(): String = "PeerSyncStatus(busy=$busy, canApprove=$canApprove, invitation=${if (invitation == null) "absent" else "redacted"}, failure=$failure)"
 }
@@ -38,23 +38,32 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
     private val _status = MutableStateFlow(PeerSyncStatus())
     public val status: StateFlow<PeerSyncStatus> = _status.asStateFlow()
     private var boundary: SyncVaultBoundary? = null
-    @Volatile private var epoch: Int = 0
-    private class PendingPairing(val generation: Int, val credentials: DevicePairingCredentials)
+    private val activeGeneration: Long?
+        get() = _status.value.generation?.takeIf { it == boundary?.sessionGeneration }
+    private suspend fun beginSession(): Long {
+        val generation = boundary?.sessionGeneration ?: locked()
+        val running = currentCoroutineContext()[PeerRun]
+        if (running != null && (running.generation != generation || activeGeneration != generation))
+            throw CancellationException("peer session ended")
+        _status.update { if (it.generation == generation) it else PeerSyncStatus(generation = generation) }
+        return generation
+    }
+    private class PendingPairing(val generation: Long, val credentials: DevicePairingCredentials)
     @Volatile private var pairing: PendingPairing? = null
     private val pendingPairing: DevicePairingCredentials?
-        get() = pairing?.takeIf { it.generation == epoch }?.credentials
-    public fun bind(boundary: SyncVaultBoundary?) { this.boundary = boundary }
-    public fun endSession() { epoch++; pairing = null; _status.value = PeerSyncStatus(generation = epoch) }
+        get() = pairing?.takeIf { it.generation == activeGeneration }?.credentials
+    public fun bind(boundary: SyncVaultBoundary?) { endSession(); this.boundary = boundary }
+    public fun endSession() { pairing = null; _status.value = PeerSyncStatus() }
     public suspend fun refresh(): Boolean {
         val vault = boundary ?: return false
-        val generation = epoch
+        val generation = beginSession()
         val encoded = vault.peerCall(byteArrayOf(10))
         val pending = when (encoded.firstOrNull()?.toInt()) {
             0 -> { require(encoded.size == 1); null }
             1 -> decodeDevicePairingCredentials(encoded.copyOfRange(1, encoded.size))
             else -> throw ChurFailure(ChurStatus.NON_CANONICAL_ENCODING, "invalid pending peer evidence")
         }
-        if (generation != epoch) throw CancellationException("peer session ended")
+        if (generation != activeGeneration) throw CancellationException("peer session ended")
         pairing = pending?.let { PendingPairing(generation, it) }
         val canApprove = try { pending == null && vault.identity() != null && vault.pairedDevices() != null } catch (failure: ChurFailure) {
             if (failure.status != ChurStatus.RECOVERY_REQUIRED) throw failure
@@ -71,9 +80,9 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         return (boundary?.approveDevicePairing(request, clock()) ?: locked()).approval
     }
     public suspend fun acceptPairingApproval(approval: ByteArray) {
-        val generation = epoch
+        val generation = beginSession()
         val credentials = boundary?.startDevicePairing(approval) ?: locked()
-        if (generation != epoch) throw CancellationException("pairing session ended")
+        if (generation != activeGeneration) throw CancellationException("pairing session ended")
         pairing = PendingPairing(generation, credentials)
         publish(generation) { it.copy(phase = PeerSyncPhase.APPROVAL_VERIFIED) }
     }
@@ -142,7 +151,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
         }
     }
     private suspend fun runLocked(block: suspend () -> PeerMessage) {
-        val generation = epoch
+        val generation = beginSession()
         publish(generation) { it.copy(busy = true, failure = null, invitation = null, phase = PeerSyncPhase.PREPARING, pendingChanges = 0, missingOriginals = 0) }
         try {
             val result = withContext(PeerRun(generation)) { block() }
@@ -164,7 +173,7 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             publish(generation) { it.copy(failure = ChurStatus.INVALID_INPUT, phase = null) }
             throw ChurFailure(ChurStatus.INVALID_INPUT, "invalid peer invitation or peer record")
         } finally {
-            if (generation == epoch) {
+            if (generation == activeGeneration) {
                 try {
                     withContext(NonCancellable + PeerRun(generation)) { io(byteArrayOf(6)) }
                 } finally {
@@ -173,22 +182,22 @@ public class PeerSyncCoordinator(private val clock: () -> Long = { 0L }) {
             }
         }
     }
-    private fun publish(generation: Int, transform: (PeerSyncStatus) -> PeerSyncStatus) {
-        _status.update { if (it.generation == generation) transform(it) else it }
+    private fun publish(generation: Long, transform: (PeerSyncStatus) -> PeerSyncStatus) {
+        _status.update { if (it.generation == generation && boundary?.sessionGeneration == generation) transform(it) else it }
     }
     private suspend fun publishCurrent(transform: (PeerSyncStatus) -> PeerSyncStatus) {
-        publish(currentCoroutineContext()[PeerRun]?.epoch ?: epoch, transform)
+        publish(currentCoroutineContext()[PeerRun]?.generation ?: activeGeneration ?: return, transform)
     }
-    private class PeerRun(val epoch: Int) : AbstractCoroutineContextElement(Key) {
+    private class PeerRun(val generation: Long) : AbstractCoroutineContextElement(Key) {
         companion object Key : CoroutineContext.Key<PeerRun>
     }
     private suspend fun io(bytes: ByteArray): ByteArray {
         val context = currentCoroutineContext()
         context.ensureActive()
-        val generation = context[PeerRun]?.epoch
-        if (generation != null && generation != epoch) throw CancellationException("peer session ended")
+        val generation = context[PeerRun]?.generation
+        if (generation != null && generation != activeGeneration) throw CancellationException("peer session ended")
         val result = boundary?.peerCall(bytes) ?: locked()
-        if (generation != null && generation != epoch) throw CancellationException("peer session ended")
+        if (generation != null && generation != activeGeneration) throw CancellationException("peer session ended")
         return result
     }
     private suspend fun awaitReady() { while (!io(byteArrayOf(3)).contentEquals(byteArrayOf(1))) delay(20) }

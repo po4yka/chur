@@ -237,6 +237,7 @@ class PeerSyncHostTest {
             if (input[0] == 16.toByte()) {
                 val records = java.nio.ByteBuffer.wrap(input).apply { position(1 + 16 + 8 + 8 + 4) }
                 val staged = java.nio.ByteBuffer.wrap(output).short.toInt()
+        override val sessionGeneration: Long? get() = session.takeUnless { it == 0L }
                 repeat(staged) {
                     val length = records.int
                     records.position(records.position() + length)

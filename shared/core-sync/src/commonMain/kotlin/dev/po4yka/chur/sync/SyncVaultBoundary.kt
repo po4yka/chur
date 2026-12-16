@@ -15,6 +15,7 @@ import dev.po4yka.chur.ffi.SyncProcessReport
 import dev.po4yka.chur.ffi.SyncRecordKind
 
 public interface SyncVaultBoundary {
+    public val sessionGeneration: Long?
     public suspend fun peerCall(input: ByteArray): ByteArray
     public suspend fun identity(): SharingIdentity?
     public suspend fun acceptedHeads(): List<DeviceCursor>?

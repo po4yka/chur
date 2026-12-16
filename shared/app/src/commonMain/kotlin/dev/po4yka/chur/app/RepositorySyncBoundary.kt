@@ -8,10 +8,12 @@ import dev.po4yka.chur.ffi.SharedReceivePlan
 import dev.po4yka.chur.ffi.SharedSourceObject
 import dev.po4yka.chur.sync.SyncVaultBoundary
 import dev.po4yka.chur.vault.VaultRepository
+import dev.po4yka.chur.vault.VaultState
 
 class RepositorySyncBoundary(
     private val repository: VaultRepository,
 ) : SyncVaultBoundary {
+    override val sessionGeneration: Long? get() = (repository.state.value as? VaultState.Unlocked)?.generation
     override suspend fun peerCall(input: ByteArray): ByteArray = repository.peerCall(input)
     override suspend fun identity(): SharingIdentity? = repository.syncIdentity()
 

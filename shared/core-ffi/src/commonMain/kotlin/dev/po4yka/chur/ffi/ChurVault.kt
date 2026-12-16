@@ -1551,7 +1551,7 @@ enum class SyncRecordKind(
 data class SyncProcessReport(
     val applied: Long,
     val duplicates: Long,
-    val pending: CreationHandle,
+    val pending: Long,
     val rejected: Long,
     val firstRejection: Int,
 )
@@ -1696,6 +1696,6 @@ data class ImportRequest(
 )
 
 data class ReencryptionCounts(
-    val pending: CreationHandle,
+    val pending: Long,
     val failed: Long,
 )

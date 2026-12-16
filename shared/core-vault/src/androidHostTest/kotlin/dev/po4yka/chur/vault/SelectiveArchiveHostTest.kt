@@ -287,7 +287,7 @@ class SelectiveArchiveHostTest {
             assertNotNull(progress.importedObjectId())
         }
     }
-    private suspend fun failure(vault: VaultRepository, begin: suspend () -> Long): Int = try {
+    private suspend fun failure(vault: VaultRepository, begin: suspend () -> OperationHandle): Int = try {
         terminal(vault, begin()).status
     } catch (error: ChurFailure) { error.status.value }
     private suspend fun finish(vault: VaultRepository, operation: OperationHandle) { assertEquals(0, terminal(vault, operation).status) }

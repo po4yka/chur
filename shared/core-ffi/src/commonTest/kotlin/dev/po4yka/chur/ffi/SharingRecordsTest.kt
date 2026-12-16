@@ -8,10 +8,10 @@ class SharingRecordsTest {
     @Test
     fun shared_download_rejects_short_ids_before_native_calls() {
         assertFailsWith<IllegalArgumentException> {
-            ChurVault.appendSharedDownload(0, ByteArray(15), ByteArray(16), 0uL, byteArrayOf(1))
+            ChurVault.appendSharedDownload(SessionHandle.None, ByteArray(15), ByteArray(16), 0uL, byteArrayOf(1))
         }
         assertFailsWith<IllegalArgumentException> {
-            ChurVault.finishSharedDownload(0, ByteArray(16), ByteArray(15), 0)
+            ChurVault.finishSharedDownload(SessionHandle.None, ByteArray(16), ByteArray(15), 0)
         }
     }
 

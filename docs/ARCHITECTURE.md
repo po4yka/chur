@@ -417,6 +417,20 @@ Locking destroys the complete `VaultGraph` back stack.
 
 The Android `ChurHost` and iOS `Host` construct dependencies explicitly. `ChurController` drives `VaultRepository`; private controllers, readers, caches, and selections are bound to one session generation. Repository mutations check that generation under the repository mutex. Lock invalidates the generation, cancels work, closes the native session, and drops private UI state.
 
+The shared app owns these transitions on both platforms.
+
+- `SessionCoordinator` admits one entry request at a time. A new lock invalidates that request. Only the latest cleanup may remove the privacy cover.
+- `LibraryController` owns the active query and its immutable snapshots. It discards a refresh if the session or query changes. Two inconsistent reads leave the previous complete snapshot in place and report a conflict.
+- `BrowseNavigation` selects the query and handles selection changes. Platform routes own native presentation and permission checks.
+- The repository records explicit user activity. Routine projections and peer discovery do not reset the idle clock. A peer connection must release the session lock before it waits for the network and check its authority again when it attaches.
+
+A committed change and a successful refresh are separate outcomes. A failed
+refresh must not cause a second mutation. For permanent batch deletion the
+client reports the confirmed prefix, the item whose result it cannot confirm,
+and the remaining items. The Rust deletion journal completes each item.
+Export acceptance transfers responsibility for the temporary file to the
+platform. Only a destination that confirms completion can report a saved copy.
+
 A long-lived public owner MUST NOT retain a private session projection. There is no process-wide dependency container that owns vault keys.
 
 ### 10.5 Public persistence
@@ -732,6 +746,19 @@ chur/
 ```
 
 The `registry/` directory is not illustrative: its entry naming, its cap of two entries, and the order in which candidates are enumerated before unlock are normative in [`format/VAULT_DESCRIPTOR_V1.md`](format/VAULT_DESCRIPTOR_V1.md) §11 ([`ADR-0030`](adr/0030-freeze-the-vault-registry-and-discovery.md)). The per-attempt password-derivation count is fixed at two in [`security/KEY_SLOTS.md`](security/KEY_SLOTS.md) §8 ([`ADR-0026`](adr/0026-argon2id-memory-floor-and-candidate-set.md)) and does not follow the entry count.
+
+A missing registry does not authorize deletion. The runtime may reclaim only
+a directory with a valid `.preparing` marker after it obtains the directory
+claim and checks the registry again. Creation and restore remove the marker
+and sync the directory before they publish the descriptor. An interruption
+in that interval can leave an unregistered directory. Preserve it for recovery.
+Validate the descriptor before publication. A subsequent failure to sync the
+registry must not trigger deletion of a published store.
+
+The Rust maintenance module owns retention and deletion recovery. An object
+page can exclude expired items without deleting files or running a checkpoint.
+[ADR-0072](adr/0072-judge-retention-by-a-trusted-time-mark.md) defines how
+retention time advances across sessions.
 
 Directories MUST NOT be named `real`, `private`, `decoy`, `secret`, or `vault` in a way exposed outside the app sandbox. The remaining illustrative names above describe responsibilities, not necessarily final on-disk labels.
 

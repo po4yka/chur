@@ -4,6 +4,17 @@ import XCTest
 @testable import ChurScratch
 
 final class DirectoryExportTests: XCTestCase {
+    func testHandoffWaitsForTheMainQueueAndReturnsRejection() async {
+        let accepted = await Task.detached {
+            ExportHandoff.accept {
+                XCTAssertTrue(Thread.isMainThread)
+                return false
+            }
+        }.value
+        XCTAssertFalse(accepted)
+        await MainActor.run { XCTAssertTrue(ExportHandoff.accept { true }) }
+    }
+
     private var root: URL!
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

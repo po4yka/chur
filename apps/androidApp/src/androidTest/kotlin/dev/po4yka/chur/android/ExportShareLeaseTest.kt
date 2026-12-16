@@ -171,7 +171,7 @@ class ExportShareLeaseTest {
         ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.fromFd(destination!!.descriptor)).use {
             it.write(bytes)
         }
-        destination.publish()
+        destination.publishChecked()
         @Suppress("DEPRECATION")
         val send = context.launched.last().getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
         @Suppress("DEPRECATION")

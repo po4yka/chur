@@ -103,7 +103,7 @@ class DocumentExportDirectoryTest {
             repeat(2) { index ->
                 val destination = requireNotNull(child.createFile("a/b.bin", "application/octet-stream", 1))
                 write(destination.descriptor, byteArrayOf(index.toByte()))
-                destination.publish()
+                destination.publishChecked()
                 destination.close()
             }
             child.close()
@@ -127,7 +127,7 @@ class DocumentExportDirectoryTest {
                 repeat(2) {
                     val destination = requireNotNull(folder.createFile(name, "application/octet-stream", 1))
                     write(destination.descriptor, byteArrayOf(1))
-                    destination.publish()
+                    destination.publishChecked()
                 }
                 folder.close()
             }
@@ -146,7 +146,7 @@ class DocumentExportDirectoryTest {
         val album = root.createDirectory("Album")
         val complete = requireNotNull(album.createFile("complete.bin", "application/octet-stream", 1))
         write(complete.descriptor, byteArrayOf(1))
-        complete.publish()
+        complete.publishChecked()
         val discarded = requireNotNull(album.createFile("discard.bin", "application/octet-stream", 1))
         discarded.discard()
         val unfinished = requireNotNull(album.createFile("unfinished.bin", "application/octet-stream", 2))
@@ -173,7 +173,7 @@ class DocumentExportDirectoryTest {
             val destination = root.createFile("rename.bin", "application/octet-stream", 3)
             write(destination.descriptor, byteArrayOf(1, 2, 3))
             provider.refuseRename = true
-            failure { destination.publish() }
+            failure { destination.publishChecked() }
             assertFalse(File(provider.root, "rename.bin").exists())
             assertTrue(provider.root.list()!!.single().contains("chur-partial-"))
             destination.discard()
@@ -257,7 +257,7 @@ class DocumentExportDirectoryTest {
         try {
             val destination = root.createFile("cancelled.bin", "application/octet-stream", 1)
             write(destination.descriptor, byteArrayOf(1))
-            destination.publish()
+            destination.publishChecked()
             assertTrue(File(provider.root, "cancelled.bin").exists())
             destination.discard()
             destination.discard()
@@ -271,7 +271,7 @@ class DocumentExportDirectoryTest {
         val destination = root.createFile("locked.bin", "application/octet-stream", 1)
         root.invalidate()
         write(destination.descriptor, byteArrayOf(1))
-        failure { destination.publish() }
+        failure { destination.publishChecked() }
         assertFalse(File(provider.root, "locked.bin").exists())
         destination.discard()
         root.close()
@@ -316,7 +316,7 @@ class DocumentExportDirectoryTest {
                 assertTrue(OsConstants.S_ISFIFO(Os.fstat(it.fileDescriptor).st_mode))
             }
             write(destination.descriptor, bytes)
-            destination.publish()
+            destination.publishChecked()
             provider.awaitWrites()
             assertArrayEquals(bytes, File(provider.root, "stream.bin").readBytes())
         } finally { root.close() }

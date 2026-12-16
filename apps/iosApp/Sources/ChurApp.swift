@@ -109,11 +109,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     private lazy var exports = ShareExportSink(
         present: { [weak self] url, target in
-            if let scene = self?.scene {
-                scene.presentExport(url, target: target)
-            } else {
-                try? FileManager.default.removeItem(at: url)
-            }
+            self?.scene?.presentExport(url, target: target) ?? false
         },
         cancel: { [weak self] in
             self?.incomingSelection?.cancelPlaintext()
@@ -663,9 +659,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         delegate?.finish(nil)
     }
 
-    func presentExport(_ url: URL, target: ExportTarget) {
+    func presentExport(_ url: URL, target: ExportTarget) -> Bool {
+        guard window?.rootViewController != nil, FileManager.default.fileExists(atPath: url.path) else { return false }
         pendingExports.append((url, target))
         presentNextExport()
+        return activeExportURL == url || pendingExports.contains { $0.0 == url }
     }
 
     private func presentNextExport() {
@@ -1141,7 +1139,7 @@ private final class ApprovalPickerDelegate: NSObject, UIDocumentPickerDelegate {
 }
 
 private final class ShareExportSink: NSObject, ExportSink {
-    private let present: (URL, ExportTarget) -> Void
+    private let present: (URL, ExportTarget) -> Bool
     private let cancel: () -> Void
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("chur-exports", isDirectory: true)
     private var generation = 0
@@ -1150,7 +1148,7 @@ private final class ShareExportSink: NSObject, ExportSink {
     private var pickedDirectories: [String: DirectoryExportSession] = [:]
     private let activeDirectories = NSHashTable<DirectoryExportSession>.weakObjects()
 
-    init(present: @escaping (URL, ExportTarget) -> Void, cancel: @escaping () -> Void) {
+    init(present: @escaping (URL, ExportTarget) -> Bool, cancel: @escaping () -> Void) {
         self.present = present
         self.cancel = cancel
         super.init()
@@ -1193,9 +1191,14 @@ private final class ShareExportSink: NSObject, ExportSink {
 
     func cancelPending() {
         cancelDirectoryOperations()
+        directoryLock.lock()
         generation += 1
+        ready = false
+        directoryLock.unlock()
         cancel()
+        directoryLock.lock()
         ready = resetDirectory()
+        directoryLock.unlock()
     }
 
     private func resetDirectory() -> Bool {
@@ -1237,6 +1240,8 @@ private final class ShareExportSink: NSObject, ExportSink {
     }
 
     func create(displayName: String, contentType: String, target: ExportTarget, uri: String?) -> ExportSinkDestination? {
+        directoryLock.lock()
+        defer { directoryLock.unlock() }
         guard ready else { return nil }
         let createdGeneration = generation
         let ext = UTType(mimeType: contentType)?.preferredFilenameExtension
@@ -1262,7 +1267,12 @@ private final class ShareExportSink: NSObject, ExportSink {
             descriptor: descriptor,
             target: target,
             present: present,
-            valid: { [weak self] in self?.generation == createdGeneration }
+            valid: { [weak self] in
+                guard let self else { return false }
+                self.directoryLock.lock()
+                defer { self.directoryLock.unlock() }
+                return self.ready && self.generation == createdGeneration
+            }
         )
     }
 }
@@ -1271,11 +1281,11 @@ private final class ShareDestination: NSObject, ExportSinkDestination {
     let descriptor: Int32
     private let url: URL
     private let target: ExportTarget
-    private let present: (URL, ExportTarget) -> Void
+    private let present: (URL, ExportTarget) -> Bool
     private let valid: () -> Bool
     private var closed = false
 
-    init(url: URL, descriptor: Int32, target: ExportTarget, present: @escaping (URL, ExportTarget) -> Void, valid: @escaping () -> Bool) {
+    init(url: URL, descriptor: Int32, target: ExportTarget, present: @escaping (URL, ExportTarget) -> Bool, valid: @escaping () -> Bool) {
         self.url = url
         self.descriptor = descriptor
         self.target = target
@@ -1283,17 +1293,16 @@ private final class ShareDestination: NSObject, ExportSinkDestination {
         self.valid = valid
     }
 
-    func publish() {
-        DispatchQueue.main.async {
-            guard self.valid() else { self.discard(); return }
-            self.present(self.url, self.target)
+    func publishChecked() -> Bool {
+        ExportHandoff.accept {
+            guard self.valid(), self.present(self.url, self.target) else { return false }
             let url = self.url
             DispatchQueue.main.asyncAfter(deadline: .now() + 30 * 60) {
                 try? FileManager.default.removeItem(at: url)
             }
+            return true
         }
     }
-    func publishChecked() -> Bool { publish(); return true }
     func discard() { try? FileManager.default.removeItem(at: url) }
     func close() {
         if !closed { Darwin.close(descriptor); closed = true }
@@ -1316,7 +1325,6 @@ private final class ScopedDirectoryDestination: NSObject, ExportSinkDestination 
     private let file: DirectoryExportFile
     init(file: DirectoryExportFile) { self.file = file }
     var descriptor: Int32 { file.descriptor }
-    func publish() { _ = file.publishChecked() }
     func publishChecked() -> Bool { file.publishChecked() }
     func discard() { file.discard() }
     func close() { file.close() }

@@ -147,9 +147,10 @@ class ExportDestinations(
     ) : ExportSink.Destination {
         private var closed = false
         override val descriptor: Int get() = handle.fd
-        override fun publish() {
+        override fun publishChecked(): Boolean {
             close()
             publishAction()
+            return true
         }
         override fun discard() {
             close()
@@ -168,9 +169,10 @@ class ExportDestinations(
         private val discardAction: () -> Unit,
     ) : ExportSink.Destination {
         override val descriptor: Int get() = transfer.descriptor
-        override fun publish() {
+        override fun publishChecked(): Boolean {
             transfer.finish()
             publishAction()
+            return true
         }
         override fun discard() { close(); discardAction() }
         fun discardAfterSetupFailure() {
@@ -202,14 +204,15 @@ class ExportDestinations(
             return object : ExportSink.Destination {
                 private var closed = false
                 override val descriptor: Int get() = handle.fd
-                override fun publish() {
+                override fun publishChecked(): Boolean {
                     if (closed) throw ChurFailure(ChurStatus.CANCELLED, "the encrypted transfer")
                     handle.close()
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
                         destination.transfer.copyCiphertext(it)
                     }
-                    destination.publish()
+                    val accepted = destination.publishChecked()
                     close()
+                    return accepted
                 }
                 override fun discard() { try { destination.discard() } finally { close() } }
                 override fun close() {

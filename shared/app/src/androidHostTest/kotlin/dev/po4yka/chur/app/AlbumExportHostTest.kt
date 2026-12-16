@@ -72,7 +72,6 @@ class AlbumExportHostTest {
                 val output = RandomAccessFile(file, "rw")
                 return object : ExportSink.Destination {
                     override val descriptor = if (mode == Mode.BAD_DESCRIPTOR) -1 else descriptor(output)
-                    override fun publish() = Unit
                     override fun publishChecked(): Boolean {
                         if (mode == Mode.CANCEL_ON_PUBLISH) controller.cancelActiveOperation()
                         return mode != Mode.PUBLISH_FAILURE

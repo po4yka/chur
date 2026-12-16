@@ -263,7 +263,6 @@ class ExternalArchiveControllerHostTest {
         override val descriptor = descriptor(output)
         val events = CopyOnWriteArrayList<String>()
         val closed = CompletableDeferred<Unit>()
-        override fun publish(): Unit = error("checked publication required")
         override fun publishChecked(): Boolean { events += "publishChecked"; return true }
         override fun discard() { events += "discard"; file.delete() }
         override fun close() { events += "close"; output.close(); onClose(this); closed.complete(Unit) }

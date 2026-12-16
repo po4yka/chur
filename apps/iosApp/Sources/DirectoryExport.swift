@@ -1,6 +1,13 @@
 import Darwin
 import Foundation
 
+enum ExportHandoff {
+    static func accept(_ submit: () -> Bool) -> Bool {
+        if Thread.isMainThread { return submit() }
+        return DispatchQueue.main.sync(execute: submit)
+    }
+}
+
 final class DirectoryExportSession: @unchecked Sendable {
     private let lock = NSLock()
     private var rootURL: URL?

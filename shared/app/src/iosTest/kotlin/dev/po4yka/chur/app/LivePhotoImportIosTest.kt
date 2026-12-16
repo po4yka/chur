@@ -157,7 +157,6 @@ class LivePhotoImportIosTest {
     private class NativeOutput(var path: String, val target: String, val length: Long) : ExportSink.Destination {
         override val descriptor = open(path, O_WRONLY or O_CREAT or O_EXCL, 384).also { check(it >= 0) }
         var published = false; var closed = false
-        override fun publish() { check(publishChecked()) }
         override fun publishChecked(): Boolean {
             check(!closed && lseek(descriptor, 0, SEEK_END) == length); check(fsync(descriptor) == 0)
             if (rename(path, target) != 0) return false

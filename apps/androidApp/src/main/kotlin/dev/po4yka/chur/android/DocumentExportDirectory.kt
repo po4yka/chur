@@ -131,8 +131,8 @@ internal class DocumentExportDirectory private constructor(
         private var discarded = false
         override val descriptor: Int get() = transfer.descriptor
 
-        override fun publish(): Unit = synchronized(lease) {
-            if (published || discarded) return@synchronized
+        override fun publishChecked(): Boolean = synchronized(lease) {
+            if (published || discarded) return@synchronized published && !discarded
             requireOpen()
             transfer.finish()
             close()
@@ -142,6 +142,7 @@ internal class DocumentExportDirectory private constructor(
             requireOpen()
             published = true
             lease.pending.remove(this)
+            true
         }
 
         override fun discard(): Unit = synchronized(lease) {

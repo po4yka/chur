@@ -269,7 +269,6 @@ class PrivateNoteExportHostTest {
         var bytesAtPublication: ByteArray? = null
             private set
         val closed = CompletableDeferred<Unit>()
-        override fun publish(): Unit = error("the controller must check publication acceptance")
         override fun publishChecked(): Boolean {
             events += "publishChecked"
             bytesAtPublication = file.readBytes()

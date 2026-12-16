@@ -168,7 +168,6 @@ class LivePhotoExportHostTest {
         override val descriptor = descriptor(handle)
         var published = false
         var closed = false
-        override fun publish() { check(publishChecked()) }
         override fun publishChecked(): Boolean {
             check(!closed)
             check(handle.length() == expectedLength)

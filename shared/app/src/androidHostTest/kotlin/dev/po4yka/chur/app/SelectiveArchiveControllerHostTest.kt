@@ -47,7 +47,7 @@ class SelectiveArchiveControllerHostTest {
         val written = sink.closedOutput()
         assertEquals(ExportTarget.DEFAULT, written.creation.target)
         assertEquals(listOf("publishChecked", "close"), written.events)
-        assertEquals("Backup written. It opens with the password or phrase you use now.", controller.notice.value?.text)
+        assertEquals("Backup prepared. It opens with the password or phrase you use now.", controller.notice.value?.text)
     }
 
     @Test
@@ -353,7 +353,6 @@ class SelectiveArchiveControllerHostTest {
         var lengthOnDiscard = -1L
             private set
         val closed = CompletableDeferred<Unit>()
-        override fun publish(): Unit = error("archive publication must be checked")
         override fun publishChecked(): Boolean { events += "publishChecked"; return true }
         override fun discard() { events += "discard"; lengthOnDiscard = file.length(); file.delete() }
         override fun close() { events += "close"; output.close(); closed.complete(Unit) }

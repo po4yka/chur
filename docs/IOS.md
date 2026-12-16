@@ -1557,3 +1557,13 @@ Keep public-shell persistence completely separate from private-vault state.
 ```
 
 When an iOS convenience conflicts with Rust ownership, recoverability, integrity, or deterministic locking, the security invariant wins.
+
+### Export acceptance and ownership
+
+The writer owns each temporary file until the main queue accepts it into the
+current scene. The scene must have a presenter and the file must exist. A
+cancelled generation, a missing scene, or an immediate rejection returns
+failure to the writer. The writer discards rejected files and closes the
+descriptor on every path. The scene owns accepted files until completion,
+cancellation, or expiry. Acceptance does not prove that the user saved a copy.
+A failed scratch reset disables new exports until a reset succeeds.

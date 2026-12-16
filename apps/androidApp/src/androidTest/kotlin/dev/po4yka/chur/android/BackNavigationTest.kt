@@ -1512,7 +1512,7 @@ class BackNavigationTest {
         val tile = photoTile()
         tap { it == tile }
         tap(label("Move to Trash"))
-        assertTrue("the confirmation", await { find(label("Chur keeps this item for 30 days so you can restore it.")) != null })
+        assertTrue("the confirmation", await { find(label("Chur keeps this item for at least 30 days so you can restore it.")) != null })
         tap(label("Move to Trash"))
         try {
             assertTrue("the move is confirmed", await { find(label("Moved 1 item to Trash.")) != null })

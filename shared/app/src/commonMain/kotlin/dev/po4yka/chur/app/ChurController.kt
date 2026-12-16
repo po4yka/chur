@@ -129,11 +129,9 @@ class ChurController(
     private val _disclosureDue = MutableStateFlow(false)
     private val _publicDisclosureRequired = MutableStateFlow(true)
     val publicDisclosureRequired: StateFlow<Boolean> = _publicDisclosureRequired.asStateFlow()
-    private val _page = MutableStateFlow(ObjectPage(emptyList(), 0, 0, null))
+    private val library = LibraryController { query -> withContext(Dispatchers.Default) { repository.page(query) } }
     private val _albums = MutableStateFlow<List<AlbumSummary>>(emptyList())
     private val _tags = MutableStateFlow<List<TagSummary>>(emptyList())
-    private var currentQuery = ObjectQuery()
-    private var queryRevision = 0L
     private val _slots = MutableStateFlow<List<SlotSummary>>(emptyList())
     private val _reencryptionNotice = MutableStateFlow<String?>(null)
 
@@ -295,7 +293,7 @@ class ChurController(
     val trashedNotesState: StateFlow<List<Note>> = _trashedNotes.asStateFlow()
     val publicNoteWriteFailureId: StateFlow<String?> = _publicNoteWriteFailureId.asStateFlow()
 
-    val page: StateFlow<ObjectPage> = _page.asStateFlow()
+    val page: StateFlow<ObjectPage> = library.page
 
     val albums: StateFlow<List<AlbumSummary>> = _albums.asStateFlow()
     val tags: StateFlow<List<TagSummary>> = _tags.asStateFlow()
@@ -997,42 +995,19 @@ class ChurController(
     }
 
     fun load(query: ObjectQuery) {
-        currentQuery = query
-        val revision = ++queryRevision
+        val revision = library.reset(query)
         val guideToken = guide.session.value?.token
-        _page.value = ObjectPage(emptyList(), 0, 0, null)
         if (query.scope == QueryScope.SEARCH && query.terms.isNullOrBlank()) return
         guarded(clearMessage = false) {
             val result = withContext(Dispatchers.Default) { repository.page(query) }
-            if (revision == queryRevision) {
-                _page.value = result
+            if (revision == library.revision) {
+                library.replace(result)
                 if (!query.terms.isNullOrBlank()) guide.event(dev.po4yka.chur.app.onboarding.GuideStep.SEARCH, guideToken)
             }
         }
     }
 
-    private var loadingNextPageRevision: Long? = null
-
-    fun loadNextPage() = guarded(clearMessage = false) {
-        val query = currentQuery
-        val revision = queryRevision
-        if (loadingNextPageRevision == revision) return@guarded
-        val previous = _page.value
-        val cursor = previous.nextCursor ?: return@guarded
-        loadingNextPageRevision = revision
-        try {
-            val next = withContext(Dispatchers.Default) { repository.page(query.copy(cursor = cursor)) }
-            if (revision != queryRevision) return@guarded
-            val result = if (next.catalogGeneration != previous.catalogGeneration) {
-                pageThrough(query, previous.objects.size + next.objects.size)
-            } else {
-                next.copy(objects = previous.objects + next.objects)
-            }
-            if (revision == queryRevision) _page.value = result
-        } finally {
-            if (loadingNextPageRevision == revision) loadingNextPageRevision = null
-        }
-    }
+    fun loadNextPage() = guarded(clearMessage = false) { library.next() }
 
     fun loadAlbums() = guarded(clearMessage = false) {
         publishPrivate(_albums) { repository.albums() }
@@ -1909,8 +1884,8 @@ class ChurController(
                     } finally { password.fill(0); credential.clear() }
                     val result = try { drainProgress(operation, token) } finally { closeOperation(operation) }
                     if ((repository.state.value as? VaultState.Unlocked)?.generation != generation) return@tracked
-                    val revision = queryRevision
-                    val query = currentQuery.copy(cursor = null)
+                    val revision = library.revision
+                    val query = library.query.copy(cursor = null)
                     val refreshed = try {
                         withContext(Dispatchers.Default) {
                             fun checkGeneration() {
@@ -1931,7 +1906,7 @@ class ChurController(
                     } catch (_: Exception) { null }
                     if ((repository.state.value as? VaultState.Unlocked)?.generation != generation) return@tracked
                     if (refreshed != null) {
-                        if (queryRevision == revision) _page.value = refreshed.first
+                        if (library.revision == revision) library.replace(refreshed.first)
                         _albums.value = refreshed.second
                         _tags.value = refreshed.third
                     }
@@ -2458,33 +2433,9 @@ class ChurController(
         val session = privateSession() ?: return
         val generation = session.generation
         if (expectedGeneration == null || expectedGeneration == generation) {
-            val query = currentQuery
-            val revision = queryRevision
-            val result = if (query.scope == QueryScope.SEARCH && query.terms.isNullOrBlank()) {
-                ObjectPage(emptyList(), 0, 0, null)
-            } else pageThrough(query, _page.value.objects.size)
-            if (revision == queryRevision && session.isCurrent()) _page.value = result
+            library.refresh(valid = session::isCurrent)
         }
     }
-
-    private suspend fun pageThrough(query: ObjectQuery, rows: Int): ObjectPage =
-        withContext(Dispatchers.Default) {
-            var result = repository.page(query)
-            var restarted = false
-            while (result.objects.size < rows) {
-                val cursor = result.nextCursor ?: break
-                val next = repository.page(query.copy(cursor = cursor))
-                if (next.catalogGeneration == result.catalogGeneration) {
-                    result = next.copy(objects = result.objects + next.objects)
-                } else if (!restarted) {
-                    restarted = true
-                    result = repository.page(query)
-                } else {
-                    break
-                }
-            }
-            result
-        }
 
     private suspend fun refreshAlbums(expectedGeneration: Long? = null) {
         val session = privateSession() ?: return
@@ -2512,10 +2463,8 @@ class ChurController(
         _guideObscured.value = hostBackground
         contentIndexer.reset()
         _activeOperation.value = null
-        currentQuery = ObjectQuery()
-        queryRevision++
+        library.reset()
         thumbnails.invalidate()
-        _page.value = ObjectPage(emptyList(), 0, 0, null)
         _albums.value = emptyList()
         _tags.value = emptyList()
         _slots.value = emptyList()
@@ -2566,7 +2515,7 @@ class ChurController(
     private suspend fun enterVault(notice: String? = null) {
         val generation = (repository.state.value as? VaultState.Unlocked)?.generation ?: return
         val epoch = lockEpoch
-        val initialQueryRevision = queryRevision
+        val initialQueryRevision = library.revision
         privacy.setEnabled(true)
         guide.event(dev.po4yka.chur.app.onboarding.GuideStep.RESTORE_UNLOCK)
         guide.event(dev.po4yka.chur.app.onboarding.GuideStep.CREATE)
@@ -2576,7 +2525,7 @@ class ChurController(
         post(notice)
         val initialPage = withContext(Dispatchers.Default + repository.sessionContext()) { repository.page(ObjectQuery()) }
         if (epoch != lockEpoch || (repository.state.value as? VaultState.Unlocked)?.generation != generation) return
-        if (queryRevision == initialQueryRevision) _page.value = initialPage
+        if (library.revision == initialQueryRevision) library.replace(initialPage)
         startReencryption(epoch)
         sync?.let { engine ->
             guarded(clearMessage = false, context = sessionSync) {

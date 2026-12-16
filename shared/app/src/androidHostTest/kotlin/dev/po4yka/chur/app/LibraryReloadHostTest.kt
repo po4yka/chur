@@ -1,5 +1,7 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.core.model.ChurStatus
+import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.ffi.ObjectQuery
 import dev.po4yka.chur.ffi.StreamKind
 import dev.po4yka.chur.imports.Derivative
@@ -21,6 +23,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -67,6 +70,28 @@ class LibraryReloadHostTest {
         val reloaded = controller.page.value.objects
         assertEquals(loaded.map { it.id }, reloaded.map { it.id }, "the reload kept both rows, in order")
         assertTrue(reloaded[1].favorite, "the reloaded row carries the new favourite")
+    }
+
+    @Test
+    fun two_generation_changes_keep_the_last_snapshot_and_report_conflict(): Unit = runBlocking {
+        val id = importOne(1)
+        importOne(2)
+        val previous = controller.vault.page(ObjectQuery(limit = 1))
+        var favorite = true
+        val pages = LibraryController { query ->
+            val result = controller.vault.page(query.copy(limit = 1))
+            if (query.cursor == null) {
+                controller.vault.setFavorite(id, favorite)
+                favorite = !favorite
+            }
+            result
+        }
+        pages.replace(previous)
+        assertEquals(ChurStatus.CONFLICT, assertFailsWith<ChurFailure> { pages.refresh(2) }.status)
+        assertEquals(previous, pages.page.value)
+        pages.next()
+        assertEquals(2, pages.page.value.objects.size)
+        assertEquals(1, previous.objects.size)
     }
 
     private suspend fun importOne(n: Int): ByteArray {

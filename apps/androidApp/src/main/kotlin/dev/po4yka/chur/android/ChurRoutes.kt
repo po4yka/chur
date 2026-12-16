@@ -103,7 +103,7 @@ import dev.po4yka.chur.app.vault.VaultActions
 import dev.po4yka.chur.app.vault.VaultDestination
 import dev.po4yka.chur.app.vault.ContentView
 import dev.po4yka.chur.app.vault.AlbumOrder
-import dev.po4yka.chur.app.vault.browseQuery
+import dev.po4yka.chur.app.vault.BrowseNavigation
 import dev.po4yka.chur.app.vault.browseSearchScope
 import dev.po4yka.chur.app.ArchiveCredential
 import dev.po4yka.chur.app.ArchiveSource
@@ -133,11 +133,8 @@ import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.ObjectDetail
 import dev.po4yka.chur.ffi.ObjectPage
 import dev.po4yka.chur.ffi.ObjectProjection
-import dev.po4yka.chur.ffi.ObjectQuery
-import dev.po4yka.chur.ffi.QueryScope
 import dev.po4yka.chur.ffi.QuerySort
 import dev.po4yka.chur.ffi.StreamKind
-import dev.po4yka.chur.ffi.TagSummary
 import dev.po4yka.chur.ffi.fromHex
 import dev.po4yka.chur.imports.AndroidMediaCodec
 import dev.po4yka.chur.notes.Note
@@ -622,33 +619,34 @@ private fun VaultRoute(controller: ChurController) {
     var showingPrivateNotes by remember(generation) { mutableStateOf(false) }
     var privateNotesBusy by remember(generation) { mutableStateOf(false) }
     var privateNoteCreateRequest by remember(generation) { mutableStateOf<Long?>(null) }
-    var searchFocusRequest by remember(generation) { mutableStateOf<Long?>(null) }
+    val browse = remember(generation) { BrowseNavigation() }
+    var searchFocusRequest by browse::searchFocusRequest
     var shellNavigationBusy by remember(generation) { mutableStateOf(false) }
     var choosingPrivateNoteExport by remember(generation) { mutableStateOf<PrivateNoteExportRequest?>(null) }
     var pendingPrivateNoteExport by remember(generation) { mutableStateOf<PrivateNoteExportRequest?>(null) }
     var thumbnailsConcealed by remember(generation) { mutableStateOf(true) }
-    var destination by remember { mutableStateOf(VaultDestination.LIBRARY) }
+    var destination by browse::destination
     var mediaView by remember { mutableStateOf(ContentView.GRID) }
     var albumView by remember { mutableStateOf(ContentView.LIST) }
-    var mediaSort by remember { mutableStateOf(QuerySort.CAPTURE_DESC) }
-    var albumSort by remember { mutableStateOf(QuerySort.ALBUM_MANUAL) }
-    var mediaKinds by remember { mutableStateOf(0) }
+    var mediaSort by browse::mediaSort
+    var albumSort by browse::albumSort
+    var mediaKinds by browse::mediaKinds
     var albumOrder by remember { mutableStateOf(AlbumOrder.MANUAL) }
     var albumFilter by remember { mutableStateOf("") }
-    var terms by remember(generation) { mutableStateOf("") }
-    var openAlbum by remember(generation) { mutableStateOf<AlbumSummary?>(null) }
+    var terms by browse::terms
+    var openAlbum by browse::openAlbum
 
-    var openTag by remember { mutableStateOf<TagSummary?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var trashOpen by remember { mutableStateOf(false) }
-    var quarantineOpen by remember { mutableStateOf(false) }
-    var recentlyAdded by remember(generation) { mutableStateOf(false) }
+    var openTag by browse::openTag
+    var favoritesOnly by browse::favoritesOnly
+    var trashOpen by browse::trashOpen
+    var quarantineOpen by browse::quarantineOpen
+    var recentlyAdded by browse::recentlyAdded
     LaunchedEffect(tags) {
         openTag = openTag?.let { current -> tags.firstOrNull { it.id == current.id } }
     }
     var viewing by remember(generation) { mutableStateOf<ObjectProjection?>(null) }
     var visibleMediaIds by remember(generation) { mutableStateOf(emptySet<String>()) }
-    var selection by remember(generation) { mutableStateOf(setOf<String>()) }
+    var selection by browse::selection
     LaunchedEffect(albums) {
         val current = openAlbum
         if (current != null) {
@@ -664,16 +662,8 @@ private fun VaultRoute(controller: ChurController) {
     }
     fun navigateAlbum(target: AlbumSummary?) {
         focusManager.clearFocus()
-        terms = ""
         viewing = null
-        selection = emptySet()
-        openTag = null
-        favoritesOnly = false
-        trashOpen = false
-        quarantineOpen = false
-        recentlyAdded = false
-        destination = VaultDestination.ALBUMS
-        openAlbum = target?.let { albumPath(albums, it.id).lastOrNull() }
+        browse.navigate(VaultDestination.ALBUMS, target?.let { albumPath(albums, it.id).lastOrNull() })
     }
 
     var creatingAlbum by remember { mutableStateOf(false) }
@@ -737,14 +727,7 @@ private fun VaultRoute(controller: ChurController) {
         }
         if (!controller.acknowledgeLauncherAction(request.token, generation)) return@LaunchedEffect
         focusManager.clearFocus()
-        openAlbum = null
-        openTag = null
-        favoritesOnly = false
-        trashOpen = false
-        quarantineOpen = false
-        recentlyAdded = false
-        selection = emptySet()
-        terms = ""
+        browse.navigate(destination)
         mediaKinds = 0
         when (request.action) {
             LauncherAction.IMPORT -> {
@@ -880,21 +863,9 @@ private fun VaultRoute(controller: ChurController) {
         }
     }
 
-    LaunchedEffect(destination, openAlbum, openTag, favoritesOnly, trashOpen, quarantineOpen, recentlyAdded,
+    LaunchedEffect(browse, destination, openAlbum, openTag, favoritesOnly, trashOpen, quarantineOpen, recentlyAdded,
         terms, mediaSort, albumSort, mediaKinds) {
-        val query = browseQuery(destination, openAlbum, openTag, favoritesOnly,
-            trashOpen, terms, mediaSort, albumSort, mediaKinds, quarantine = quarantineOpen,
-            recentlyAdded = recentlyAdded)
-        when {
-            query != null -> controller.load(query)
-            destination == VaultDestination.SEARCH -> controller.load(
-                ObjectQuery(QueryScope.SEARCH, terms = ""))
-            destination == VaultDestination.ALBUMS -> controller.loadAlbums()
-            destination == VaultDestination.SETTINGS -> {
-                controller.loadSlots()
-            }
-            else -> Unit
-        }
+        browse.load(controller)
     }
 
     val thumbnails = rememberGalleryThumbnails(
@@ -1326,17 +1297,7 @@ private fun VaultRoute(controller: ChurController) {
             actions = VaultActions(
                 publicSettingsContent = { dev.po4yka.chur.app.publicshell.DiscreetSettings(controller) },
                 onThumbnailsConcealedChange = { thumbnailsConcealed = it },
-                onDestination = {
-                    terms = ""
-                    openAlbum = null
-                    openTag = null
-                    favoritesOnly = false
-                    trashOpen = false
-                    quarantineOpen = false
-                    recentlyAdded = false
-                    selection = emptySet()
-                    destination = it
-                },
+                onDestination = { browse.navigate(it) },
                 onOpen = open@{ projection ->
                     if (!renderedMediaIsCurrent()) return@open
                     if (selection.isNotEmpty() && selectionCommandsBlocked()) return@open
@@ -1345,11 +1306,11 @@ private fun VaultRoute(controller: ChurController) {
                         focusManager.clearFocus()
                         viewing = projection
                     } else {
-                        selection = selection.toggle(projection.id)
+                        browse.toggleSelection(projection.id)
                     }
                 },
                 onToggleSelection = { projection ->
-                    if (renderedMediaIsCurrent() && !selectionCommandsBlocked()) selection = selection.toggle(projection.id)
+                    if (renderedMediaIsCurrent() && !selectionCommandsBlocked()) browse.toggleSelection(projection.id)
                 },
                 onOpenPrivateNotes = { terms = ""; focusManager.clearFocus(); selection = emptySet(); recentlyAdded = false; privateNoteCreateRequest = null; showingPrivateNotes = true },
                 onImport = { choosingImport = true },
@@ -1546,9 +1507,6 @@ private fun VaultRoute(controller: ChurController) {
         )
     }
 }
-
-private fun Set<String>.toggle(id: String): Set<String> =
-    if (id in this) this - id else this + id
 
 @Composable
 private fun ViewerRoute(

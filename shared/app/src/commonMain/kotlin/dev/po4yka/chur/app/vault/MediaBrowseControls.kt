@@ -33,6 +33,7 @@ import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.ffi.QuerySort
 import dev.po4yka.chur.ffi.QueryScope
 import dev.po4yka.chur.ffi.ObjectQuery
+import dev.po4yka.chur.app.ChurController
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.TagSummary
 
@@ -81,6 +82,53 @@ fun browseSearchScope(
     destination: VaultDestination, album: AlbumSummary?, tag: TagSummary?,
     favorites: Boolean, trash: Boolean, quarantine: Boolean, recentlyAdded: Boolean,
 ) = BrowseSearchScope(destination, album?.id, tag?.id, favorites, trash, quarantine, recentlyAdded)
+
+class BrowseNavigation {
+    var destination by mutableStateOf(VaultDestination.LIBRARY)
+    var searchFocusRequest by mutableStateOf<Long?>(null)
+    var terms by mutableStateOf("")
+    var openAlbum by mutableStateOf<AlbumSummary?>(null)
+    var openTag by mutableStateOf<TagSummary?>(null)
+    var favoritesOnly by mutableStateOf(false)
+    var trashOpen by mutableStateOf(false)
+    var quarantineOpen by mutableStateOf(false)
+    var recentlyAdded by mutableStateOf(false)
+    var selection by mutableStateOf(emptySet<String>())
+    var mediaSort by mutableStateOf(QuerySort.CAPTURE_DESC)
+    var albumSort by mutableStateOf(QuerySort.ALBUM_MANUAL)
+    var mediaKinds by mutableStateOf(0)
+
+    fun navigate(target: VaultDestination, album: AlbumSummary? = null) {
+        destination = target
+        terms = ""
+        searchFocusRequest = null
+        openAlbum = album.takeIf { target == VaultDestination.ALBUMS }
+        openTag = null
+        favoritesOnly = false
+        trashOpen = false
+        quarantineOpen = false
+        recentlyAdded = false
+        selection = emptySet()
+    }
+
+    fun toggleSelection(id: String) {
+        selection = if (id in selection) selection - id else selection + id
+    }
+
+    internal fun query(): ObjectQuery? = browseQuery(
+        destination, openAlbum, openTag, favoritesOnly, trashOpen, terms,
+        mediaSort, albumSort, mediaKinds, quarantineOpen, recentlyAdded,
+    ) ?: if (destination == VaultDestination.SEARCH) ObjectQuery(QueryScope.SEARCH, terms = "") else null
+
+    fun load(controller: ChurController) {
+        val query = query()
+        when {
+            query != null -> controller.load(query)
+            destination == VaultDestination.ALBUMS -> controller.loadAlbums()
+            destination == VaultDestination.SETTINGS -> controller.loadSlots()
+        }
+    }
+}
 
 internal data class BrowseQueryLocation(
     val scope: BrowseSearchScope,

@@ -74,7 +74,7 @@ import dev.po4yka.chur.app.vault.VaultActions
 import dev.po4yka.chur.app.vault.VaultDestination
 import dev.po4yka.chur.app.vault.ContentView
 import dev.po4yka.chur.app.vault.AlbumOrder
-import dev.po4yka.chur.app.vault.browseQuery
+import dev.po4yka.chur.app.vault.BrowseNavigation
 import dev.po4yka.chur.app.vault.browseSearchScope
 import dev.po4yka.chur.app.vault.BrowseQueryLocation
 import dev.po4yka.chur.app.vault.SelectiveExportDialog
@@ -101,11 +101,8 @@ import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.ObjectDetail
 import dev.po4yka.chur.ffi.ObjectPage
 import dev.po4yka.chur.ffi.ObjectProjection
-import dev.po4yka.chur.ffi.ObjectQuery
-import dev.po4yka.chur.ffi.QueryScope
 import dev.po4yka.chur.ffi.QuerySort
 import dev.po4yka.chur.ffi.StreamKind
-import dev.po4yka.chur.ffi.TagSummary
 import dev.po4yka.chur.ffi.fromHex
 import dev.po4yka.chur.imports.IosMediaCodec
 import dev.po4yka.chur.notes.Note
@@ -452,7 +449,8 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     var showingPrivateNotes by remember(generation) { mutableStateOf(false) }
     var privateNotesBusy by remember(generation) { mutableStateOf(false) }
     var initialCreateRequest by remember(generation) { mutableStateOf<Long?>(null) }
-    var searchFocusRequest by remember(generation) { mutableStateOf<Long?>(null) }
+    val browse = remember(generation) { BrowseNavigation() }
+    var searchFocusRequest by browse::searchFocusRequest
     val nativeChrome = checkNotNull(LocalIosVaultChrome.current)
     val scenes = checkNotNull(LocalIosVaultScenes.current)
     val guideSession by controller.guide.session.collectAsState()
@@ -482,16 +480,16 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     var shellNavigationBusy by remember(generation) { mutableStateOf(false) }
     var choosingPrivateNoteExport by remember(generation) { mutableStateOf<PrivateNoteExportRequest?>(null) }
     var thumbnailsConcealed by remember(generation) { mutableStateOf(true) }
-    var destination by remember { mutableStateOf(VaultDestination.LIBRARY) }
+    var destination by browse::destination
     var mediaView by remember { mutableStateOf(ContentView.GRID) }
     var albumView by remember { mutableStateOf(ContentView.LIST) }
-    var mediaSort by remember { mutableStateOf(QuerySort.CAPTURE_DESC) }
-    var albumSort by remember { mutableStateOf(QuerySort.ALBUM_MANUAL) }
-    var mediaKinds by remember { mutableStateOf(0) }
+    var mediaSort by browse::mediaSort
+    var albumSort by browse::albumSort
+    var mediaKinds by browse::mediaKinds
     var albumOrder by remember { mutableStateOf(AlbumOrder.MANUAL) }
     var albumFilter by remember { mutableStateOf("") }
-    var terms by remember(generation) { mutableStateOf("") }
-    var openAlbum by remember(generation) { mutableStateOf<AlbumSummary?>(null) }
+    var terms by browse::terms
+    var openAlbum by browse::openAlbum
     var exportingAlbum by remember(generation) { mutableStateOf<AlbumSummary?>(null) }
     var albumPickerPending by remember(generation) { mutableStateOf(false) }
     var documentPickerPending by remember(generation) { mutableStateOf(false) }
@@ -518,15 +516,15 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         }
     }
 
-    var openTag by remember { mutableStateOf<TagSummary?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var trashOpen by remember { mutableStateOf(false) }
-    var quarantineOpen by remember { mutableStateOf(false) }
-    var recentlyAdded by remember(generation) { mutableStateOf(false) }
+    var openTag by browse::openTag
+    var favoritesOnly by browse::favoritesOnly
+    var trashOpen by browse::trashOpen
+    var quarantineOpen by browse::quarantineOpen
+    var recentlyAdded by browse::recentlyAdded
     LaunchedEffect(tags) {
         openTag = openTag?.let { current -> tags.firstOrNull { it.id == current.id } }
     }
-    var selection by remember(generation) { mutableStateOf(setOf<String>()) }
+    var selection by browse::selection
     var viewing by remember(generation) { mutableStateOf<ObjectProjection?>(null) }
     LaunchedEffect(albums) {
         val current = openAlbum
@@ -543,17 +541,8 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     }
     fun navigateAlbum(target: AlbumSummary?) {
         focusManager.clearFocus()
-        terms = ""
-        searchFocusRequest = null
         viewing = null
-        selection = emptySet()
-        openTag = null
-        favoritesOnly = false
-        trashOpen = false
-        quarantineOpen = false
-        recentlyAdded = false
-        destination = VaultDestination.ALBUMS
-        openAlbum = target?.let { albumPath(albums, it.id).lastOrNull() }
+        browse.navigate(VaultDestination.ALBUMS, target?.let { albumPath(albums, it.id).lastOrNull() })
     }
 
     var visibleMediaIds by remember(generation) { mutableStateOf(emptySet<String>()) }
@@ -593,16 +582,8 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         }
         if (!controller.acknowledgeLauncherAction(request.token, generation)) return@LaunchedEffect
         focusManager.clearFocus()
-        openAlbum = null
-        openTag = null
-        favoritesOnly = false
-        trashOpen = false
-        quarantineOpen = false
-        recentlyAdded = false
-        selection = emptySet()
-        terms = ""
+        browse.navigate(destination)
         mediaKinds = 0
-        searchFocusRequest = null
         when (request.action) {
             LauncherAction.IMPORT -> {
                 showingPrivateNotes = false
@@ -630,21 +611,9 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
         terms, mediaSort, albumSort, mediaKinds,
     )
     var loadedLocation by remember(generation) { mutableStateOf<BrowseQueryLocation?>(null) }
-    LaunchedEffect(destination, openAlbum, openTag, favoritesOnly, trashOpen, quarantineOpen, recentlyAdded,
+    LaunchedEffect(browse, destination, openAlbum, openTag, favoritesOnly, trashOpen, quarantineOpen, recentlyAdded,
         terms, mediaSort, albumSort, mediaKinds) {
-        val query = browseQuery(destination, openAlbum, openTag, favoritesOnly,
-            trashOpen, terms, mediaSort, albumSort, mediaKinds, quarantine = quarantineOpen,
-            recentlyAdded = recentlyAdded)
-        when {
-            query != null -> controller.load(query)
-            destination == VaultDestination.SEARCH -> controller.load(
-                ObjectQuery(QueryScope.SEARCH, terms = ""))
-            destination == VaultDestination.ALBUMS -> controller.loadAlbums()
-            destination == VaultDestination.SETTINGS -> {
-                controller.loadSlots()
-            }
-            else -> Unit
-        }
+        browse.load(controller)
         loadedLocation = browseLocation
     }
 
@@ -1178,18 +1147,7 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
     val shellActions = VaultActions(
         publicSettingsContent = { dev.po4yka.chur.app.publicshell.DiscreetSettings(controller) },
         onThumbnailsConcealedChange = { thumbnailsConcealed = it },
-        onDestination = { target -> ordinaryShellAction {
-            terms = ""
-            searchFocusRequest = null
-            openAlbum = null
-            openTag = null
-            favoritesOnly = false
-            trashOpen = false
-            quarantineOpen = false
-            recentlyAdded = false
-            selection = emptySet()
-            destination = target
-        } },
+        onDestination = { target -> ordinaryShellAction { browse.navigate(target) } },
         onOpen = open@{ projection ->
             if (!renderedMediaIsCurrent() || routeModalCommandsBlocked()) return@open
             if (selection.isEmpty()) {
@@ -1199,11 +1157,11 @@ private fun VaultRoute(controller: ChurController, vaultState: VaultState) {
                 viewerVisit++
                 viewing = projection
             } else {
-                selection = selection.toggle(projection.id)
+                browse.toggleSelection(projection.id)
             }
         },
         onToggleSelection = { projection ->
-            if (renderedMediaIsCurrent() && !routeModalCommandsBlocked()) { viewing = null; selection = selection.toggle(projection.id) }
+            if (renderedMediaIsCurrent() && !routeModalCommandsBlocked()) { viewing = null; browse.toggleSelection(projection.id) }
         },
         onOpenPrivateNotes = { ordinaryShellAction { terms = ""; focusManager.clearFocus(); searchFocusRequest = null; selection = emptySet(); recentlyAdded = false; initialCreateRequest = null; showingPrivateNotes = true } },
         onImport = { ordinaryShellAction { choosingImportSource = true } },
@@ -1737,9 +1695,6 @@ private fun selectedObjects(
     page: ObjectPage,
     selection: Set<String>,
 ): List<ByteArray> = page.objects.filter { it.id in selection }.map { it.objectId }
-
-private fun Set<String>.toggle(id: String): Set<String> =
-    if (id in this) this - id else this + id
 
 public object IosMediaPicker {
     public var present: (

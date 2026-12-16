@@ -1,6 +1,7 @@
 package dev.po4yka.chur.app
 
 import dev.po4yka.chur.app.vault.MediaKindFilter
+import dev.po4yka.chur.app.vault.BrowseNavigation
 import dev.po4yka.chur.app.vault.BrowseQueryLocation
 import dev.po4yka.chur.app.vault.browseSearchScope
 import dev.po4yka.chur.app.vault.ThumbnailRendition
@@ -22,6 +23,28 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MediaBrowseControlsTest {
+    @Test
+    fun changing_destination_resets_selection_and_dispatches_the_correct_page() {
+        val browse = BrowseNavigation()
+        val album = AlbumSummary(ByteArray(16) { 7 }, 0, "Album")
+        browse.navigate(VaultDestination.ALBUMS, album)
+        assertEquals(QueryScope.ALBUM, browse.query()?.scope)
+        browse.toggleSelection("one")
+        browse.toggleSelection("two")
+        browse.toggleSelection("one")
+        assertEquals(setOf("two"), browse.selection)
+        browse.terms = "old"
+        browse.navigate(VaultDestination.SEARCH)
+        assertTrue(browse.selection.isEmpty())
+        assertNull(browse.openAlbum)
+        assertEquals(QueryScope.SEARCH, browse.query()?.scope)
+        assertEquals("", browse.query()?.terms)
+        browse.navigate(VaultDestination.SETTINGS)
+        assertNull(browse.query())
+        browse.navigate(VaultDestination.ALBUMS)
+        assertNull(browse.query())
+    }
+
     @Test
     fun an_unlocked_session_hides_photos_video_posters_and_audio_covers_by_default() {
         val state = VaultUiState()

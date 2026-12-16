@@ -366,6 +366,7 @@ pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status
         let Entry::Session {
             session: guarded,
             publication_cache,
+            peer,
             ..
         } = entry.as_ref()
         else {
@@ -374,10 +375,8 @@ pub unsafe extern "C" fn chur_vault_lock(session: Handle, reason: u32) -> Status
                 "the handle is of another type",
             ));
         };
-        if let Entry::Session { peer, .. } = entry.as_ref() {
-            registry::lock(peer).take();
-        }
         let mut guard = registry::lock(guarded);
+        registry::lock(peer).take();
         const PANIC_LOCK_REASON: u32 = 4;
         let draft = if reason == PANIC_LOCK_REASON {
             crate::private_notes::clear_draft(&guard)

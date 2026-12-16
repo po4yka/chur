@@ -66,6 +66,27 @@ val cargoBuildAppleRelease =
         )
     }
 
+val generateChurJni by tasks.registering {
+    val contract = layout.projectDirectory.file("src/commonMain/kotlin/dev/po4yka/chur/ffi/ChurNative.kt")
+    val template = layout.projectDirectory.file("src/androidMain/ChurJni.kt.in")
+    val directory = layout.buildDirectory.dir("generated/churJni")
+    inputs.files(contract, template)
+    outputs.dir(directory)
+    doLast {
+        val declarations = contract.asFile.readText()
+            .substringAfter("internal expect object ChurNative {")
+            .substringBeforeLast("}")
+            .replace("fun ", "external fun ")
+            .replace("ChurBuffer", "ByteBuffer")
+            .replace("fun playbackPosition(", "fun playbackPositionGet(")
+            .replace("fun savePlaybackPosition(", "fun playbackPositionPut(")
+            .replace("        destinationOffset: Int,\n", "")
+        val output = directory.get().file("dev/po4yka/chur/ffi/ChurJni.kt").asFile
+        output.parentFile.mkdirs()
+        output.writeText(template.asFile.readText().replace("@COMMON_DECLARATIONS@", declarations.trim()))
+    }
+}
+
 kotlin {
     jvmToolchain(
         libs.versions.jdk
@@ -105,6 +126,7 @@ kotlin {
     }
 
     sourceSets {
+        getByName("androidMain").kotlin.srcDir(generateChurJni)
         commonMain.dependencies {
             api(project(":shared:core-model"))
         }

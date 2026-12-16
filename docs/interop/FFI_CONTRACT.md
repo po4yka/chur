@@ -1033,3 +1033,16 @@ chur_status_t chur_reencryption_counts(chur_handle_t session, uint64_t *out_pend
 
 [ADR-0069](../adr/0069-re-encrypt-objects-after-revocation.md) and [`../sync/REVOCATION.md`](../sync/REVOCATION.md) §3.2 define the work. `chur_reencryption_begin` starts one pass as an operation of kind `CHUR_OPERATION_REENCRYPTION` (6). The host starts it after unlock, while the application is in the foreground, and polls, cancels, and closes it like any operation; a lock cancels it. `processed` and `total` count objects. The pass holds the session for one chunk or one catalog step at a time, so other calls on the session proceed while it runs. A pass ends with success when objects failed; `chur_reencryption_counts` then reports them in `out_failed`, with the objects still to re-encrypt in `out_pending`. Both counts are zero in an identity with no completed rotation that it owns. `chur_vault_unlock` does no re-encryption.
 
+
+### Kotlin resource types and JNI declarations
+
+Only the FFI module can construct runtime, creation and session handles from
+native integers. The repository uses a distinct empty value for each kind.
+The native registry must still reject expired and wrong-kind handles.
+
+The common Kotlin declaration in `ChurNative.kt` defines the shared method
+signatures. Gradle generates the corresponding Android external declarations
+before compilation. A direct buffer window accounts for the reader destination
+offset on Android. The two playback calls retain their native symbol names.
+The Android template contains the additional native entry points. Changes to
+`chur.h` still require a review of the Rust exports and both platform adapters.

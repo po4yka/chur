@@ -20,7 +20,7 @@ Freeze the v1 boundary:
 - the handshake exports the version pair, the object-format range, the key-slot range, the build flavor, and a `uint64_t` capability bitmask, so all five gate facts are retrievable before a vault opens;
 - v1 has no foreign callbacks: progress is polled from the operation handle;
 - the FFI artifacts build with `panic = "unwind"`, and every export wraps its body in `catch_unwind` and returns `INTERNAL_FAILURE`;
-- the control plane uses the same C ABI through a KMP `expect`/`actual` adapter. No UniFFI, no Gobley, no generated boundary. `chur.h`, checked in with the first `chur-ffi` export, is the deliverable.
+- the control plane uses the same C ABI through a KMP `expect`/`actual` adapter. Keep ownership, conversion, and error handling in the adapters. Gradle generates the shared JNI method declarations from the Kotlin expect object. The Android template adds platform-specific methods. `chur.h`, checked in with the first `chur-ffi` export, is the deliverable.
 
 ## Alternatives considered
 
@@ -46,7 +46,7 @@ Rejected for v1. Callbacks need a delivery-thread contract, a re-entrancy rule, 
 
 ### Tradeoffs
 
-- hand-written bindings on both platforms must be kept in step with `chur.h`. The ABI version check of `FFI_CONTRACT.md` §2 detects drift at run time, and a header-diff job joins the workflow of [`0031`](0031-continuous-integration-owns-gate-enforcement.md) when the header lands;
+- the platform adapters must stay in step with `chur.h`. The ABI version check of `FFI_CONTRACT.md` §2 detects drift at run time, and a header-diff job joins the workflow of [`0031`](0031-continuous-integration-owns-gate-enforcement.md) when the header lands;
 - polling costs one extra call per progress tick compared with a callback.
 
 ## Security impact

@@ -53,7 +53,7 @@ Recorded as ADRs:
 - The immutable encrypted media container is separate from the mutable object-key envelope — [`ADR-0003`](adr/0003-separate-object-key-envelope.md).
 - Rust owns the SQLCipher catalog — accepted [`ADR-0004`](adr/0004-rust-owned-private-catalog.md) and [`ADR-0038`](adr/0038-adopt-sqlcipher-as-the-v1-catalog-engine.md). The last entry in the [Rust migration table](../rust/crates/chur-catalog/src/schema.rs) defines the current physical schema. See the [schema specifications](README.md) for each change. Device and audit acceptance remain separate.
 - Real and decoy vaults have independent roots, catalogs, object namespaces, caches, and sessions — [`ADR-0005`](adr/0005-real-and-decoy-vault-isolation.md).
-- FFI is split into a structured control plane and a bounded streaming data plane — [`ADR-0006`](adr/0006-control-and-data-plane-ffi.md). Both planes use the hand-written C ABI frozen by [`ADR-0016`](adr/0016-freeze-the-v1-c-abi.md); v1 has no generated binding layer.
+- FFI is split into a structured control plane and a bounded streaming data plane — [`ADR-0006`](adr/0006-control-and-data-plane-ffi.md). Both planes use the hand-written C ABI frozen by [`ADR-0016`](adr/0016-freeze-the-v1-c-abi.md); Gradle derives the common JNI declarations from the Kotlin contract. The native adapters own buffer windows and data conversion.
 - The initial product is a local recoverable vault without cloud sharing — [`ADR-0007`](adr/0007-local-first-before-sync.md).
 - A portable backup complements, and never replaces, the Chur vault format; its framing and its single optional `age` layer are frozen by [`ADR-0018`](adr/0018-freeze-backup-package-framing.md).
 

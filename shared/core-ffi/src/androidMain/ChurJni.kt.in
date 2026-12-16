@@ -1,0 +1,24 @@
+package dev.po4yka.chur.ffi
+
+import java.nio.ByteBuffer
+
+internal object ChurJni {
+    init { System.loadLibrary("chur_jni") }
+
+    external fun jpegXlOpen(source: ByteBuffer, length: Int, outHandle: LongArray, outInfo: IntArray): Int
+    external fun jpegXlOpenFd(descriptor: Int, outHandle: LongArray, outInfo: IntArray): Int
+    external fun jpegXlRender(handle: Long, index: Int, maxEdge: Int, destination: ByteBuffer, outDuration: IntArray): Int
+    external fun jpegXlClose(handle: Long): Int
+    external fun sharingObjectRead(
+        session: Long,
+        objectId: ByteArray,
+        offset: Long,
+        maxBytes: Int,
+        destination: ByteBuffer,
+        outWritten: IntArray,
+        rangeSha256: ByteArray,
+    ): Int
+    external fun objectKeyIssue(session: Long, input: ByteBuffer, length: Int, destination: ByteBuffer, outWritten: IntArray): Int
+
+    @COMMON_DECLARATIONS@
+}

@@ -881,9 +881,15 @@ class ChurController(
     private suspend fun closeNativeSession(reason: LockReason) {
         try {
             withContext(Dispatchers.Default) { repository.lock(reason) }
+            reportLockFailure()
         } finally {
             withContext(NonCancellable) { thumbnails.clear() }
         }
+    }
+
+    private fun reportLockFailure() {
+        val failure = (repository.state.value as? VaultState.Locked)?.lastFailure ?: return
+        post(userCopy(failure), security = true)
     }
 
     fun beginHostActivity() {
@@ -966,6 +972,7 @@ class ChurController(
                 if (concealedEpoch != lockEpoch || after is VaultState.Unlocked || after is VaultState.Creating) {
                     return@withContext
                 }
+                reportLockFailure()
                 exports.cancelPending()
                 if (concealedEpoch != lockEpoch || _route.value != concealedRoute) return@withContext
                 privacy.setEnabled(needsPrivacyCover(repository.state.value, _route.value, _recoveryPhrase.value != null))

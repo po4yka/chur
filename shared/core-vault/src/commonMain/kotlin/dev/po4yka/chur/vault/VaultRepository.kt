@@ -87,7 +87,7 @@ class VaultRepository(
     suspend fun create(password: ByteArray, offerRecovery: Boolean): String? =
         mutex.withLock {
             requireRuntime()
-            endSession(LockReason.USER)
+            closeForReplacement()
             abandonCreation()
             _state.value = VaultState.Creating
             var pending = 0L
@@ -157,13 +157,13 @@ class VaultRepository(
     suspend fun lock(reason: LockReason) = mutex.withLock { lockSession(reason) }
 
     private fun lockSession(reason: LockReason) {
-        endSession(reason)
+        val failure = endSession(reason)
         if (abandonCreation()) {
-            _state.value = closedState()
+            _state.value = closedState(failure)
             return
         }
         if (_state.value !is VaultState.NoVault) {
-            _state.value = VaultState.Locked()
+            _state.value = VaultState.Locked(failure)
         }
     }
 
@@ -225,9 +225,8 @@ class VaultRepository(
 
     suspend fun shutdown() = mutex.withLock {
         if (runtime != 0L) {
-            abandonCreation()
-            recoveryStaged = false
-            runCatching { ChurVault.closeRuntime(runtime) }
+            lockSession(LockReason.USER)
+            ChurVault.closeRuntime(runtime)
             runtime = 0L
             session = 0L
         }
@@ -818,7 +817,7 @@ class VaultRepository(
     }
 
     private inline fun openSession(open: () -> Long) {
-        endSession(LockReason.USER)
+        closeForReplacement()
         abandonCreation()
         try {
             session = open()
@@ -836,25 +835,40 @@ class VaultRepository(
     }
 
     private fun activate(pending: Long) {
-        endSession(LockReason.USER)
+        closeForReplacement()
         session = ChurVault.activateCreation(pending)
         generation += 1
         touch()
         _state.value = VaultState.Unlocked(generation)
     }
 
-    private fun endSession(reason: LockReason) {
+    private fun closeForReplacement() {
+        val failure = endSession(LockReason.USER) ?: return
+        _state.value = VaultState.Locked(failure)
+        throw ChurFailure(failure, "the previous session did not close cleanly")
+    }
+
+    private fun endSession(reason: LockReason): ChurStatus? {
+        var failure: ChurStatus? = null
+        fun finish(action: () -> Unit) {
+            try {
+                action()
+            } catch (error: ChurFailure) {
+                if (failure == null) failure = error.status
+            }
+        }
         if (session != 0L) {
             val initialReason = if (panicGeneration.value == generation) LockReason.PANIC else reason
-            runCatching { ChurVault.lock(session, initialReason) }
+            finish { ChurVault.lock(session, initialReason) }
             if (initialReason != LockReason.PANIC && panicGeneration.value == generation) {
-                runCatching { ChurVault.lock(session, LockReason.PANIC) }
+                finish { ChurVault.lock(session, LockReason.PANIC) }
             }
             panicGeneration.compareAndSet(generation, null)
-            runCatching { ChurVault.closeSession(session) }
+            finish { ChurVault.closeSession(session) }
             session = 0L
         }
         recoveryStaged = false
+        return failure
     }
 
     private fun abandonCreation(): Boolean {

@@ -44,6 +44,22 @@ class VaultRepositoryHostTest {
     }
 
     @Test
+    fun panic_reports_a_draft_that_could_not_be_removed_and_closes_the_session() = runBlocking {
+        val repository = repository()
+        repository.start()
+        repository.create(PASSWORD.encodeToByteArray(), offerRecovery = false)
+        val store = roots.single().resolve("vaults").listFiles()!!.single { it.isDirectory }
+        val blocked = store.resolve("note-draft")
+        assertTrue(blocked.mkdir())
+        repository.lock(LockReason.PANIC)
+        assertEquals(ChurStatus.IO_FAILURE, assertIs<VaultState.Locked>(repository.state.value).lastFailure)
+        assertEquals(ChurStatus.VAULT_LOCKED, assertFailsWith<ChurFailure> { repository.page(ObjectQuery()) }.status)
+        assertTrue(blocked.delete())
+        repository.unlock(PASSWORD.encodeToByteArray())
+        repository.shutdown()
+    }
+
+    @Test
     fun a_queued_action_cannot_mutate_a_reopened_session() = runBlocking {
         val repository = repository()
         repository.start()

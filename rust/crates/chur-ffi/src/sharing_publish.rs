@@ -146,7 +146,7 @@ pub(crate) fn peer_sources(
         AuthenticationFailed,
         "peer source collection does not belong to this vault"
     );
-    let candidates = sharing_publication::candidates(db, &collection, &after)?;
+    let candidates = sharing_publication::peer_source_ids(db, &collection, &after)?;
     let mut writer = Writer::new();
     writer.u8(u8::try_from(candidates.len()).map_err(|_| {
         Error::new(
@@ -154,8 +154,16 @@ pub(crate) fn peer_sources(
             "peer source page is too large",
         )
     })?);
-    for item in candidates {
-        writer.id(&item.object_id);
+    for id in candidates {
+        writer.id(&id);
+        let item = match sharing_publication::candidate(db, &collection, &id) {
+            Ok(item) => item,
+            Err(error) if error.status() == ChurStatus::NotFound => {
+                writer.u8(0);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         match cached_sha256(owner, session, &item) {
             Ok(hash) => {
                 writer

@@ -981,6 +981,16 @@ mod tests {
         let neighbor_key = store::active_envelope(&vault.db, &neighbor).expect("neighbor key");
         store::mark_corrupt(&mut vault.db, &object_id).expect("verified corruption");
         assert_eq!(listed(&vault.db), 1);
+        let peer_ids =
+            crate::sharing_publication::peer_source_ids(&vault.db, &vault.collection, &[0; 16])
+                .expect("peer availability");
+        assert!(peer_ids.contains(&object_id));
+        assert!(peer_ids.contains(&neighbor));
+        let published =
+            crate::sharing_publication::candidates(&vault.db, &vault.collection, &[0; 16])
+                .expect("publishable sources");
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].object_id, neighbor);
         assert_eq!(
             rejection(discard_corrupt_replica(&mut vault.db, &neighbor)),
             ChurStatus::Conflict

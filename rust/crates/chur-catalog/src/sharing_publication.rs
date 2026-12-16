@@ -38,19 +38,42 @@ pub fn candidates(
     collection_id: &Id,
     after_object_id: &[u8; 16],
 ) -> Result<Vec<Candidate>> {
+    source_ids(db, collection_id, after_object_id, false)?
+        .into_iter()
+        .map(|id| candidate(db, collection_id, &id))
+        .collect()
+}
+
+pub fn peer_source_ids(
+    db: &CatalogDb,
+    collection_id: &Id,
+    after_object_id: &[u8; 16],
+) -> Result<Vec<Id>> {
+    source_ids(db, collection_id, after_object_id, true)
+}
+
+fn source_ids(
+    db: &CatalogDb,
+    collection_id: &Id,
+    after_object_id: &[u8; 16],
+    include_corrupt: bool,
+) -> Result<Vec<Id>> {
     let mut statement = db
         .connection()
         .prepare(
             "SELECT object_id FROM objects
-          WHERE collection_id = ?1 AND state = 1 AND object_id > ?2
+          WHERE collection_id = ?1 AND (state = ?3 OR (?4 AND state = ?5)) AND object_id > ?2
           ORDER BY object_id LIMIT 64",
         )
         .map_err(|error| map_sqlite(error, "shared objects could not be listed"))?;
-    let ids = statement
+    statement
         .query_map(
             params![
                 collection_id.as_bytes().as_slice(),
-                after_object_id.as_slice()
+                after_object_id.as_slice(),
+                ObjectState::Active.value(),
+                include_corrupt,
+                ObjectState::Corrupt.value()
             ],
             |row| row.get::<_, Vec<u8>>(0),
         )
@@ -62,9 +85,6 @@ pub fn candidates(
                 Error::new(ChurStatus::CatalogCorrupt, "shared object ID is malformed")
             })
         })
-        .collect::<Result<Vec<_>>>()?;
-    ids.into_iter()
-        .map(|id| candidate(db, collection_id, &id))
         .collect()
 }
 

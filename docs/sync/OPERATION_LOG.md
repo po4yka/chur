@@ -108,6 +108,7 @@ A revoked device must not pin the vector:
 
 - the `RevokeDevice` operation records the revoked device's final accepted head, so ordering against that device's earlier operations survives without an entry in every later operation;
 - native authors omit devices whose revocation they have accepted;
+- an operation that observes an accepted `RevokeDevice` operation also observes the revoked device up to `final_accepted_device_sequence`. Apply this rule again when the revocation author is itself revoked. Authors, receivers, and replay use the same rule for the happens-before relation of §4.2. It adds no wire field and authorizes no operation above the cutoff;
 - an active author's retained observation of a revoked device is a historical claim. Its required dependency is `min(observed_sequence, final_accepted_device_sequence)`. A zero cutoff requires no record from that device. This does not authorize any operation above the signed cutoff;
 - an author that had not yet observed the revocation may still name the device, and its operation is handled under [`REVOCATION.md`](REVOCATION.md) §7;
 - a revoked device stops counting against the 32-device maximum once its revocation is accepted.

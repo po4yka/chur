@@ -92,6 +92,61 @@ impl CausalStamp {
             })
             .is_ok_and(|index| self.observed_heads[index].2 >= sequence)
     }
+
+    pub fn observe_revocations(&mut self, revocations: &BTreeMap<Id, AcceptedRevocation>) {
+        let vault_id = self.identity_vault_id;
+        loop {
+            let mut raised = false;
+            for (revoked, revocation) in revocations {
+                let sequence = revocation.final_accepted_sequence;
+                if *revoked == self.device_id
+                    || self.observes(&vault_id, revoked, sequence)
+                    || !self.observes(
+                        &vault_id,
+                        &revocation.issuer_device_id,
+                        revocation.issuer_sequence,
+                    )
+                {
+                    continue;
+                }
+                let head = (vault_id, *revoked, sequence);
+                match self
+                    .observed_heads
+                    .binary_search_by_key(&(vault_id, *revoked), |(vault, device, _)| {
+                        (*vault, *device)
+                    }) {
+                    Ok(index) => self.observed_heads[index] = head,
+                    Err(index) => self.observed_heads.insert(index, head),
+                }
+                raised = true;
+            }
+            if !raised {
+                break;
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedRevocation {
+    issuer_device_id: Id,
+    issuer_sequence: u64,
+    final_accepted_sequence: u64,
+}
+
+impl AcceptedRevocation {
+    #[must_use]
+    pub const fn new(
+        issuer_device_id: Id,
+        issuer_sequence: u64,
+        final_accepted_sequence: u64,
+    ) -> Self {
+        Self {
+            issuer_device_id,
+            issuer_sequence,
+            final_accepted_sequence,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

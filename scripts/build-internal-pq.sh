@@ -38,8 +38,10 @@ pin_workspace() {
 }
 (pin_workspace rust) & library=$!
 (pin_workspace rust/fuzz) & fuzz=$!
-wait "$library"
-wait "$fuzz"
+status=0
+wait "$library" || status=$?
+wait "$fuzz" || status=$?
+[[ $status == 0 ]] || exit "$status"
 
 case "$1" in
     prepare) printf 'Internal PQ sources: %s\n' "$destination" ;;

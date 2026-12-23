@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 
@@ -83,11 +84,12 @@ actual fun PublicNoteBinaryExportAction(filename: String, mimeType: String, enab
     val loader by rememberUpdatedState(load)
     val failure by rememberUpdatedState(onFailure)
     var alive by remember { mutableStateOf(true) }
-    var pending by remember { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { alive = false } }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mimeType)) { uri ->
+        val requested = pending
         pending = false
-        if (uri != null && alive && latestEnabled) scope.launch {
+        if (uri != null && requested && alive && latestEnabled) scope.launch {
             var bytes: ByteArray? = null
             try {
                 bytes = loader()

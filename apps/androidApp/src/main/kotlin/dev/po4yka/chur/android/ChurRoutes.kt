@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -510,6 +511,18 @@ private fun RestoreRoute(controller: ChurController) {
 }
 
 @Composable
+private fun <I, O> rememberUnsavedLauncher(
+    contract: ActivityResultContract<I, O>,
+    onResult: (O) -> Unit,
+): ManagedActivityResultLauncher<I, O> {
+    lateinit var launcher: ManagedActivityResultLauncher<I, O>
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+        launcher = rememberLauncherForActivityResult(contract, onResult)
+    }
+    return launcher
+}
+
+@Composable
 private fun ExternalArchiveRoute(controller: ChurController) {
     val context = LocalContext.current
     val codec = remember(context) { AndroidMediaCodec(context) }
@@ -678,7 +691,7 @@ private fun VaultRoute(controller: ChurController) {
     var choosingExport by remember { mutableStateOf(false) }
     var exportingAlbum by remember(generation) { mutableStateOf<AlbumSummary?>(null) }
     var pendingAlbumExport by remember(generation) { mutableStateOf<ByteArray?>(null) }
-    var pendingDocumentImport by remember(generation) { mutableStateOf<Pair<Long, ByteArray?>?>(null) }
+    var pendingImport by remember(generation) { mutableStateOf<Pair<Long, ByteArray?>?>(null) }
     DisposableEffect(controller, generation) {
         onDispose {
             if (pendingAlbumExport != null) {
@@ -693,8 +706,8 @@ private fun VaultRoute(controller: ChurController) {
                     controller.endHostActivity()
                 }
             }
-            if (pendingDocumentImport != null) {
-                pendingDocumentImport = null
+            if (pendingImport != null) {
+                pendingImport = null
                 if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
                     controller.endHostActivity()
                 }
@@ -702,7 +715,6 @@ private fun VaultRoute(controller: ChurController) {
         }
     }
     var choosingImport by remember { mutableStateOf(false) }
-    var importAlbumId by remember { mutableStateOf<ByteArray?>(null) }
     var originals by remember { mutableStateOf<List<ImportedOriginal>>(emptyList()) }
     val launcherRequest by controller.launcherRequest.collectAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -711,7 +723,7 @@ private fun VaultRoute(controller: ChurController) {
         confirmingDelete || confirmingEmptyTrash || choosingExport || choosingImport ||
         choosingArchive != null || choosingArchiveImport || choosingPrivateNoteExport != null ||
         pendingPrivateNoteExport != null || exportingAlbum != null || pendingAlbumExport != null ||
-        pendingDocumentImport != null || originals.isNotEmpty() || devicePairing != null ||
+        pendingImport != null || originals.isNotEmpty() || devicePairing != null ||
         quickSettingsLockBusy || operation != null
     val launcherNavigationBusy = guideNavigationBusy || viewing != null
     DisposableEffect(controller, launcherNavigationBusy, guideNavigationBusy) {
@@ -734,7 +746,6 @@ private fun VaultRoute(controller: ChurController) {
                 showingPrivateNotes = false
                 privateNoteCreateRequest = null
                 destination = VaultDestination.LIBRARY
-                importAlbumId = null
                 choosingImport = true
             }
             LauncherAction.SEARCH -> {
@@ -775,38 +786,46 @@ private fun VaultRoute(controller: ChurController) {
         if (vaultState is VaultState.Unlocked) controller.loadAlbums()
     }
 
-    val codec = remember { AndroidMediaCodec(context) }
+    val codec = remember { AndroidMediaCodec(context.applicationContext) }
     val importer = remember { MediaImporter(codec) }
-    val onPicked: (List<Uri>) -> Unit = fun(uris: List<Uri>) {
-        if ((controller.vaultState.value as? VaultState.Unlocked)?.generation != generation) return
+    fun takeImport(): Pair<Long, ByteArray?>? {
+        val pending = pendingImport ?: return null
+        pendingImport = null
+        if ((controller.vaultState.value as? VaultState.Unlocked)?.generation != pending.first) return null
         controller.endHostActivity()
-        val albumId = importAlbumId
-        importAlbumId = null
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                val outcomes = controller.importAll(importer, uris.size, albumId, generation) { index, _ -> codec.open(uris[index]) }
-                if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
-                    originals = outcomes.mapIndexedNotNull { index, outcome ->
-                        (outcome as? MediaImporter.Outcome.Imported)?.let {
-                            ImportedOriginal(uris[index], it.objectId, generation)
-                        }
+        return pending
+    }
+    fun armImport(): Boolean {
+        if (pendingImport != null) return false
+        pendingImport = generation to openAlbum?.albumId?.copyOf()
+        controller.beginHostActivity()
+        return true
+    }
+    fun dropImport() {
+        pendingImport = null
+        controller.endHostActivity()
+    }
+    val onPicked: (List<Uri>) -> Unit = fun(uris: List<Uri>) {
+        val (session, albumId) = takeImport() ?: return
+        if (uris.isEmpty()) return
+        controller.importPicked(importer, uris.size, albumId, session, { codec.open(uris[it]) }) { outcomes ->
+            if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == session) {
+                originals = outcomes.mapIndexedNotNull { index, outcome ->
+                    (outcome as? MediaImporter.Outcome.Imported)?.let {
+                        ImportedOriginal(uris[index], it.objectId, session)
                     }
                 }
             }
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), onPicked)
-    val mediaFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
-    val livePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
-    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val pending = pendingDocumentImport
-        pendingDocumentImport = null
-        if (pending != null && (controller.vaultState.value as? VaultState.Unlocked)?.generation == pending.first) {
-            controller.endHostActivity()
-            if (uris.isNotEmpty()) scope.launch {
-                controller.importAll(importer, uris.size, pending.second) { index, _ -> codec.open(uris[index], asFile = true) }
-            }
+    val picker = rememberUnsavedLauncher(ActivityResultContracts.PickMultipleVisualMedia(), onPicked)
+    val mediaFilePicker = rememberUnsavedLauncher(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
+    val audioPicker = rememberUnsavedLauncher(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
+    val livePhotoPicker = rememberUnsavedLauncher(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
+    val documentPicker = rememberUnsavedLauncher(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val (session, albumId) = takeImport() ?: return@rememberUnsavedLauncher
+        if (uris.isNotEmpty()) {
+            controller.importPicked(importer, uris.size, albumId, session, { codec.open(uris[it], asFile = true) })
         }
     }
     lateinit var archiveExportPicker: ManagedActivityResultLauncher<String, Uri?>
@@ -889,8 +908,7 @@ private fun VaultRoute(controller: ChurController) {
                 headlineContent = { Text(utilityText("Photos and videos", "Фото и видео")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
-                    importAlbumId = openAlbum?.albumId
-                    controller.beginHostActivity()
+                    if (!armImport()) return@clickable
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 },
             )
@@ -898,12 +916,11 @@ private fun VaultRoute(controller: ChurController) {
                 headlineContent = { Text(utilityText("Media files", "Медиафайлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
-                    importAlbumId = openAlbum?.albumId
-                    controller.beginHostActivity()
+                    if (!armImport()) return@clickable
                     try {
                         mediaFilePicker.launch(arrayOf("*/*"))
                     } catch (_: Exception) {
-                        controller.endHostActivity()
+                        dropImport()
                         controller.report(utilityText("The media file picker could not be opened.", "Не удалось открыть окно выбора медиафайла."))
                     }
                 },
@@ -912,8 +929,7 @@ private fun VaultRoute(controller: ChurController) {
                 headlineContent = { Text(utilityText("Audio files", "Аудиофайлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
-                    importAlbumId = openAlbum?.albumId
-                    controller.beginHostActivity()
+                    if (!armImport()) return@clickable
                     audioPicker.launch(arrayOf("audio/*"))
                 },
             )
@@ -921,12 +937,11 @@ private fun VaultRoute(controller: ChurController) {
                 headlineContent = { Text(utilityText("Live Photo packages", "Пакеты Live Photo")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
-                    importAlbumId = openAlbum?.albumId
-                    controller.beginHostActivity()
+                    if (!armImport()) return@clickable
                     try {
                         livePhotoPicker.launch(arrayOf("application/vnd.chur.live-photo", "application/octet-stream"))
                     } catch (_: Exception) {
-                        controller.endHostActivity()
+                        dropImport()
                         controller.report(utilityText("The Live Photo file picker could not be opened.", "Не удалось открыть окно выбора Live Photo."))
                     }
                 },
@@ -942,14 +957,11 @@ private fun VaultRoute(controller: ChurController) {
                 headlineContent = { Text(utilityText("Documents and files", "Документы и файлы")) },
                 modifier = Modifier.clickable(role = Role.Button) {
                     choosingImport = false
-                    if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
-                        pendingDocumentImport = generation to openAlbum?.albumId?.copyOf()
-                        controller.beginHostActivity()
+                    if ((controller.vaultState.value as? VaultState.Unlocked)?.generation == generation && armImport()) {
                         try {
                             documentPicker.launch(arrayOf("*/*"))
                         } catch (_: Exception) {
-                            pendingDocumentImport = null
-                            controller.endHostActivity()
+                            dropImport()
                             controller.report(utilityText("The file picker could not be opened.", "Не удалось открыть окно выбора файла."))
                         }
                     }
@@ -1212,7 +1224,7 @@ private fun VaultRoute(controller: ChurController) {
         creatingAlbum || choosingAlbum || choosingTag || managingTags || confirmingDelete || confirmingEmptyTrash ||
         choosingExport || choosingImport || choosingArchive != null || choosingArchiveImport ||
         choosingPrivateNoteExport != null || pendingPrivateNoteExport != null || exportingAlbum != null ||
-        pendingAlbumExport != null || pendingDocumentImport != null || originals.isNotEmpty() ||
+        pendingAlbumExport != null || pendingImport != null || originals.isNotEmpty() ||
         devicePairing != null || quickSettingsLockBusy || incomingShare != null
     fun updateSearch(value: String) {
         if (!trashOpen && currentSearchScope() == renderedSearchScope &&
@@ -1574,11 +1586,24 @@ private fun ViewerRoute(
             pendingLiveRestore = null
         }
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        controller.endHostActivity()
+    var pendingFileExport by remember(generation) { mutableStateOf<ByteArray?>(null) }
+    DisposableEffect(generation) {
+        onDispose {
+            if (pendingFileExport != null &&
+                (controller.vaultState.value as? VaultState.Unlocked)?.generation == generation) {
+                controller.endHostActivity()
+            }
+            pendingFileExport = null
+        }
+    }
+    val filePicker = rememberUnsavedLauncher(ActivityResultContracts.StartActivityForResult()) { result ->
+        val selected = pendingFileExport ?: return@rememberUnsavedLauncher
+        pendingFileExport = null
+        val current = (controller.vaultState.value as? VaultState.Unlocked)?.generation == generation
+        if (current) controller.endHostActivity()
         result.data?.data?.let { uri ->
-            if (controller.vaultState.value is VaultState.Unlocked) {
-                controller.export(projection.objectId, ExportTarget.FILES, uri.toString())
+            if (current) {
+                controller.export(selected, ExportTarget.FILES, uri.toString())
             } else {
                 viewerScope.launch(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
             }
@@ -1708,6 +1733,8 @@ private fun ViewerRoute(
             onChoose = { target ->
                 choosingExport = false
                 if (target == ExportTarget.FILES) {
+                    if (pendingFileExport != null) return@ExportOptionsDialog
+                    pendingFileExport = projection.objectId.copyOf()
                     controller.beginHostActivity()
                     filePicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)

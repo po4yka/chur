@@ -1,10 +1,19 @@
 package dev.po4yka.chur.app
 
+import dev.po4yka.chur.ffi.StreamKind
+import dev.po4yka.chur.imports.Derivative
+import dev.po4yka.chur.imports.MediaCodec
+import dev.po4yka.chur.imports.PickedMedia
+import dev.po4yka.chur.imports.ProbedMedia
 import dev.po4yka.chur.notes.InMemoryNoteStore
 import dev.po4yka.chur.vault.VaultRepository
 import dev.po4yka.chur.vault.VaultState
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -15,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AutoLockHostTest {
@@ -117,6 +127,58 @@ class AutoLockHostTest {
         now += 30_000
         controller.checkIdle()
         assertIs<VaultState.Locked>(controller.vaultState.value)
+    }
+
+    @Test
+    fun an_operation_active_at_a_timer_tick_leaves_the_auto_lock_running(): Unit = runBlocking {
+        val controller = open(PASSWORD)
+        val release = CountDownLatch(1)
+        val opened = AtomicInteger()
+        controller.importPicked(MediaImporter(NoCodec), 1, null, generationOf(controller), {
+            opened.incrementAndGet()
+            release.await(10, TimeUnit.SECONDS)
+            null
+        })
+        delay(2_500)
+        assertEquals(1, opened.get())
+        release.countDown()
+        withTimeout(10_000) { controller.activeOperation.first { it == null } }
+
+        now += 121_000
+        withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
+    }
+
+    @Test
+    fun a_panic_lock_stops_an_import_before_its_next_item(): Unit = runBlocking {
+        val controller = open(PASSWORD)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val opened = AtomicInteger()
+        controller.importPicked(MediaImporter(NoCodec), 2, null, generationOf(controller), {
+            opened.incrementAndGet()
+            entered.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            null
+        })
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        controller.panic()
+        release.countDown()
+        withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
+        unlocked(controller, PASSWORD)
+        assertEquals(1, opened.get())
+    }
+
+    private fun generationOf(controller: ChurController) =
+        (controller.vaultState.value as VaultState.Unlocked).generation
+
+    private object NoCodec : MediaCodec {
+        override fun probe(media: PickedMedia): ProbedMedia? = null
+        override fun derive(
+            media: PickedMedia,
+            probe: ProbedMedia,
+            kind: StreamKind,
+            cancelRequested: () -> Boolean,
+        ): Derivative? = null
     }
 
     private suspend fun open(password: String): ChurController {

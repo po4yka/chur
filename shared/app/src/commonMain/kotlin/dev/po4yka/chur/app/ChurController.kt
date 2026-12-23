@@ -338,7 +338,7 @@ class ChurController(
         _deviceSlotStrict.value =
             withContext(Dispatchers.Default) { deviceSlotPolicy.read() }
         refreshDeviceUnlockOffer()
-        guarded { runIdleTimer() }
+        scope.launch { runIdleTimer() }
         started = true
         dispatchLauncherAction()
     }
@@ -442,7 +442,15 @@ class ChurController(
             if (current !is VaultState.Unlocked && current !is VaultState.Creating) return@collectLatest
             while (true) {
                 delay(IDLE_TICK_MS)
-                checkIdle()
+                try {
+                    checkIdle()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: ChurFailure) {
+                    post(userCopy(failure.status), security = failure.status in SECURITY_STATUSES)
+                } catch (_: Exception) {
+                    post(userCopy(ChurStatus.INTERNAL_FAILURE))
+                }
             }
         }
     }
@@ -1019,7 +1027,10 @@ class ChurController(
         publishPrivate(_slots) { repository.slots() }
     }
 
-    private fun libraryAction(action: suspend LibraryMutation.() -> Unit) = guarded {
+    private fun libraryAction(
+        copy: (ChurStatus) -> String = ::userCopy,
+        action: suspend LibraryMutation.() -> Unit,
+    ) = guarded(copy = copy) {
         val session = privateSession() ?: return@guarded
         repository.noteActivity()
         val mutation = LibraryMutation()
@@ -1072,7 +1083,7 @@ class ChurController(
         onSuccess()
     }
 
-    fun permanentlyDeleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction {
+    fun permanentlyDeleteAll(objectIds: List<ByteArray>, onSuccess: () -> Unit = {}) = libraryAction(::deletionCopy) {
         val result = try {
             withContext(Dispatchers.Default) { deleteBatch(objectIds, repository::permanentlyDelete) }
         } finally {
@@ -1084,7 +1095,7 @@ class ChurController(
             say(utilityText(
                 "Confirmed deletions: ${result.confirmed}. One deletion is unconfirmed. Not attempted: ${result.unattempted}. ",
                 "Удалено: ${result.confirmed}. Удаление одного объекта не подтверждено. Осталось без обработки: ${result.unattempted}. ",
-            ) + userCopy(result.failed), security = result.failed in SECURITY_STATUSES)
+            ) + deletionCopy(result.failed), security = result.failed in SECURITY_STATUSES)
             return@libraryAction
         }
         say(utilityText("Deleted permanently.", "Объекты удалены безвозвратно."))
@@ -1102,7 +1113,7 @@ class ChurController(
         say(utilityText("Damaged copies removed from this device.", "Повреждённые копии удалены с этого устройства."))
     }
 
-    fun emptyTrash(onSuccess: () -> Unit = {}) = libraryAction {
+    fun emptyTrash(onSuccess: () -> Unit = {}) = libraryAction(::deletionCopy) {
         try {
             withContext(Dispatchers.Default) { repository.emptyTrash() }
         } finally {
@@ -2237,6 +2248,17 @@ class ChurController(
             }
             importItem(importer, token, generation, requestedObjectId) { open() }
         }
+    }
+
+    fun importPicked(
+        importer: MediaImporter,
+        count: Int,
+        albumId: ByteArray?,
+        expectedGeneration: Long,
+        open: suspend (index: Int) -> PickedMedia?,
+        onFinished: (List<MediaImporter.Outcome>) -> Unit = {},
+    ) = guarded(clearMessage = false, context = sessionSync) {
+        onFinished(importAll(importer, count, albumId, expectedGeneration) { index, _ -> open(index) })
     }
 
     suspend fun importAll(

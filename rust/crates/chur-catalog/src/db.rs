@@ -1,10 +1,11 @@
-use core::fmt;
+use core::{cell::RefCell, fmt};
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure, err};
 use chur_crypto::{
     Key,
     kdf::{Context, Label, derive},
 };
+use chur_sync_protocol::operation_log::OperationLog;
 use rusqlite::Connection;
 use zeroize::Zeroizing;
 
@@ -69,6 +70,9 @@ pub struct CatalogDb {
     pub(crate) download_target: Option<crate::sharing_receive::DownloadTarget>,
     pub(crate) own_source_cache: Option<crate::own_sync::SourceCache>,
     pub(crate) trusted_anchor: Option<std::time::Instant>,
+    pub(crate) log_replay: RefCell<Option<crate::replay::Replay<OperationLog>>>,
+    pub(crate) state_replay:
+        RefCell<Option<crate::replay::Replay<crate::sync_receive::StateReplay>>>,
     #[cfg(test)]
     pub(crate) own_source_replays: usize,
 }
@@ -93,6 +97,8 @@ impl CatalogDb {
             own_source_cache: None,
             download_target: None,
             trusted_anchor: None,
+            log_replay: RefCell::new(None),
+            state_replay: RefCell::new(None),
             #[cfg(test)]
             own_source_replays: 0,
         };

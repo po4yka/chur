@@ -227,7 +227,7 @@ pub fn unsignable(
         return Ok(None);
     };
     let keys = crate::sync_keys::key_directory(db, root, vault_id)?;
-    let state = crate::sync_receive::load_materialized_state(db, &keys)?;
+    let state = crate::sync_receive::materialized_state(db, &keys)?;
     let mut blocked = Vec::new();
     for object_id in object_ids {
         let collection_id = crate::store::object(db, object_id)?.collection_id;
@@ -262,7 +262,7 @@ pub fn erase_with_sync(
         return erase(db, object_id, now_ms);
     }
     let keys = crate::sync_keys::key_directory(db, root, vault_id)?;
-    let accepted = crate::sync_receive::load_materialized_state(db, &keys)?;
+    let accepted = crate::sync_receive::materialized_state(db, &keys)?;
     if !accepted.object_is_purged(object_id) {
         crate::sharing_publication::publish_deletion(db, root, vault_id, object_id, now_ms)?;
     }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use chur_core::{ChurStatus, Error, Id, Result, bail, ensure};
 use chur_crypto::{Commitment, Key, Nonce};
@@ -34,7 +34,7 @@ struct AcceptedHead {
 #[derive(Clone)]
 struct AcceptedRecord {
     digest: Commitment,
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -807,7 +807,7 @@ impl OperationLog {
             (*operation.device_id(), operation.device_sequence()),
             AcceptedRecord {
                 digest,
-                bytes: operation.encode(),
+                bytes: operation.encode().into(),
             },
         );
         self.operation_ids.insert(*operation.operation_id(), digest);
@@ -855,9 +855,9 @@ impl OperationLog {
                 self.heads
                     .get(operation.device_id())
                     .and_then(|head| self.accepted.get(&(*operation.device_id(), head.sequence)))
-                    .map_or_else(Vec::new, |record| record.bytes.clone())
+                    .map_or_else(Vec::new, |record| record.bytes.to_vec())
             },
-            |record| record.bytes.clone(),
+            |record| record.bytes.to_vec(),
         );
         self.forks.insert(
             *operation.device_id(),
@@ -941,7 +941,7 @@ impl OperationLog {
             .iter()
             .find(|head| *head.device_id() == device_id)
             .and_then(|head| self.accepted.get(&(device_id, head.device_sequence())))
-            .map_or_else(Vec::new, |record| record.bytes.clone());
+            .map_or_else(Vec::new, |record| record.bytes.to_vec());
         self.forks.insert(
             device_id,
             ForkEvidence {

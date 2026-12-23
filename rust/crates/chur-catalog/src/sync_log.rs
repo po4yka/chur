@@ -17,6 +17,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::{
     db::{CatalogDb, as_sqlite_integer, from_sqlite_integer, map_sqlite},
+    replay::Replay,
     schema::bump_generation,
 };
 
@@ -383,6 +384,9 @@ impl DurableOperationLog {
             SyncHeadRollback,
             "a remote checkpoint cannot replace the latest own checkpoint"
         );
+        if !own {
+            ensure_local_history(db, checkpoint)?;
+        }
         match self.log.accept_checkpoint(checkpoint, membership) {
             Ok(outcome) => {
                 if let Some((existing, _)) = existing.as_ref()
@@ -610,11 +614,43 @@ pub(crate) fn ensure_local_author(
     Ok(())
 }
 
+fn ensure_local_history(db: &CatalogDb, checkpoint: &Checkpoint) -> Result<()> {
+    let local: Option<Vec<u8>> = db
+        .connection()
+        .query_row(
+            "SELECT device_id FROM sync_identity_envelopes WHERE active = 1 AND recovery_only = 0",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| map_sqlite(error, "the local device could not be read"))?;
+    let Some(local) = local.map(|bytes| Id::from_slice(&bytes)).transpose()? else {
+        return Ok(());
+    };
+    if checkpoint.issuer_device_id() == &local {
+        return Ok(());
+    }
+    for head in checkpoint
+        .heads()
+        .iter()
+        .filter(|head| head.device_id() == &local)
+    {
+        let accepted = operation_at(db, &local, head.device_sequence())?;
+        ensure!(
+            accepted.is_some_and(|(_, digest)| digest == *head.operation_digest()),
+            SyncHeadRollback,
+            "a peer checkpoint names local history that this device did not write"
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn check_undelivered_checkpoint(
     db: &mut CatalogDb,
     membership: &MembershipState,
     checkpoint: &Checkpoint,
 ) -> Result<()> {
+    ensure_local_history(db, checkpoint)?;
     let mut trial = load(db, membership)?;
     match trial.log.accept_checkpoint(checkpoint, membership) {
         Err(error) if error.status() == ChurStatus::SyncChainFork => {
@@ -653,19 +689,24 @@ pub fn acknowledge_forks(db: &mut CatalogDb) -> Result<()> {
 }
 
 pub fn load(db: &CatalogDb, membership: &MembershipState) -> Result<DurableOperationLog> {
+    let mut log = replay(db, membership)?;
+    restore_and_validate_heads(db, membership, &mut log)?;
+    restore_checkpoints(db, membership, &mut log)?;
+    let forked_devices = validate_forks(db, membership)?;
+    Ok(DurableOperationLog {
+        log,
+        forked_devices,
+    })
+}
+
+fn replay(db: &CatalogDb, membership: &MembershipState) -> Result<OperationLog> {
     let devices = device_ids(db)?;
-    let total: i64 = db
-        .connection()
-        .query_row("SELECT count(*) FROM sync_operations", [], |row| row.get(0))
-        .map_err(|error| map_sqlite(error, "accepted operations could not be counted"))?;
-    let total = from_sqlite_integer(total, "the operation count is negative")?;
-    let mut next: BTreeMap<Id, u64> = devices.iter().map(|device| (*device, 1)).collect();
-    let mut restored = 0u64;
-    let mut log = OperationLog::new();
-    while restored < total {
+    let cached = db.log_replay.take();
+    let mut replay: Replay<OperationLog> = Replay::resume(db, cached, Some(membership))?;
+    while !replay.finished() {
         let mut progressed = false;
         for device_id in &devices {
-            let sequence = next[device_id];
+            let sequence = replay.next(device_id)?;
             let Some((operation, digest)) = operation_at(db, device_id, sequence)? else {
                 continue;
             };
@@ -674,21 +715,13 @@ pub fn load(db: &CatalogDb, membership: &MembershipState) -> Result<DurableOpera
                 CatalogCorrupt,
                 "an accepted operation digest is malformed"
             );
-            match log
+            match replay
+                .value
                 .restore_protected_catalog_history(&operation, membership)
                 .map_err(corrupt_log)?
             {
                 ApplyOutcome::Applied => {
-                    next.insert(
-                        *device_id,
-                        sequence.checked_add(1).ok_or_else(|| {
-                            Error::new(
-                                ChurStatus::CatalogCorrupt,
-                                "an accepted operation sequence has no successor",
-                            )
-                        })?,
-                    );
-                    restored += 1;
+                    replay.advance(*device_id, sequence, digest);
                     progressed = true;
                 }
                 ApplyOutcome::PendingCause => {}
@@ -704,13 +737,9 @@ pub fn load(db: &CatalogDb, membership: &MembershipState) -> Result<DurableOpera
             "accepted operation history has a missing or cyclic cause"
         );
     }
-    restore_and_validate_heads(db, membership, &mut log)?;
-    restore_checkpoints(db, membership, &mut log)?;
-    let forked_devices = validate_forks(db, membership)?;
-    Ok(DurableOperationLog {
-        log,
-        forked_devices,
-    })
+    let log = replay.value.clone();
+    db.log_replay.replace(Some(replay));
+    Ok(log)
 }
 
 pub fn records_after(db: &CatalogDb, device_id: &Id, after_sequence: u64) -> Result<Vec<Vec<u8>>> {

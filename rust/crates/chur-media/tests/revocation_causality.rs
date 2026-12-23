@@ -6,11 +6,12 @@ use chur_catalog::{
     sync_staging::LockedStaging,
     vault::{self, Session},
 };
-use chur_core::Id;
+use chur_core::{ChurStatus, Id};
 use chur_crypto::{Key, random};
 use chur_media::{backup, progress::Uninterrupted};
 use chur_sync_protocol::{
     KeyDomain,
+    checkpoint::{Checkpoint, CheckpointHead},
     membership::RevocationRecord,
     operation::Operation,
     payload::{OperationPayload, PayloadBody},
@@ -193,6 +194,95 @@ fn dependent_effect(source: &mut Session, secret: &Key, object: Id, terminal: bo
         .unwrap(),
     )
     .unwrap();
+}
+#[test]
+fn a_peer_checkpoint_cannot_freeze_or_advance_the_local_chain() {
+    let a_root = root();
+    let mut a = vault::create(&a_root, PASSWORD, NOW)
+        .unwrap()
+        .activate()
+        .unwrap();
+    let secret = a.root_secret().unwrap().duplicate();
+    let vault = a.vault_id();
+    let (enrollment, _) =
+        sync_receive::provision_local_identity(a.catalog().unwrap(), &secret, vault).unwrap();
+    let a_device = *enrollment.device_id();
+    original(&mut a, &secret, b"initial original");
+    let (mut b, b_device) = pair(&mut a, &secret, &a_device);
+    relay(&a, &mut b, &secret, &a_device);
+    relay(&b, &mut a, &secret, &b_device);
+
+    let honest = Checkpoint::decode(
+        &device_pairing::current_checkpoint(b.catalog().unwrap(), &secret, vault, NOW + 5).unwrap(),
+    )
+    .unwrap();
+    let head = |device: &Id| {
+        honest
+            .heads()
+            .iter()
+            .find(|head| head.device_id() == device)
+            .unwrap()
+            .device_sequence()
+    };
+    let membership = sync_membership::load(b.catalog_ref().unwrap())
+        .unwrap()
+        .unwrap();
+    let (_, identity) = sync_keys::local_identity(b.catalog_ref().unwrap(), &secret, &membership)
+        .unwrap()
+        .unwrap();
+    for (sequence, staged) in [
+        (head(&a_device), false),
+        (head(&a_device), true),
+        (head(&a_device) + 5, false),
+        (head(&a_device) + 5, true),
+    ] {
+        let heads = honest
+            .heads()
+            .iter()
+            .map(|head| {
+                if head.device_id() == &a_device {
+                    CheckpointHead::new(a_device, sequence, [7; 32])
+                } else {
+                    head.clone()
+                }
+            })
+            .collect();
+        let forged = Checkpoint::new(
+            vault,
+            b_device,
+            head(&b_device),
+            honest.membership_generation(),
+            *honest.membership_commitment(),
+            heads,
+            *honest.collection_epoch_commitment(),
+            *honest.catalog_state_commitment(),
+        )
+        .unwrap()
+        .sign(identity.signing_key())
+        .encode();
+        if staged {
+            sync_engine::stage_inbound(
+                a.root_dir(),
+                vault,
+                sync_engine::StagedKind::Checkpoint,
+                NOW + 10,
+                &forged,
+            )
+            .unwrap();
+            let report = deliver(&mut a, &secret, &[]);
+            assert_eq!(report.first_rejection, Some(ChurStatus::SyncHeadRollback));
+        } else {
+            let error = sync_engine::confirm_peer_history(a.catalog().unwrap(), &b_device, &forged)
+                .unwrap_err();
+            assert_eq!(error.status(), ChurStatus::SyncHeadRollback);
+        }
+        let forks = sync_log::fork_counts(a.catalog_ref().unwrap()).unwrap();
+        assert_eq!((forks.detected, forks.acknowledged), (0, 0));
+    }
+
+    album(&mut a, &secret, "Still able to write");
+    relay(&a, &mut b, &secret, &a_device);
+    sync_engine::confirm_peer_history(a.catalog().unwrap(), &b_device, &honest.encode()).unwrap();
 }
 #[test]
 fn a_zero_revocation_cannot_partition_a_concurrent_active_peers_ready_dependency() {

@@ -207,7 +207,7 @@ pub fn project_rewrap(
     ensure!(
         active != 0,
         CatalogCorrupt,
-        "an active object has no active key envelope"
+        "a retained object has no active key envelope"
     );
     transaction
         .execute(
@@ -346,7 +346,7 @@ fn load_connection(
         )
         .map_err(|error| map_sqlite(error, "the collection epoch could not be read"))?;
     let current_epoch = from_sqlite_integer(current_epoch, "the collection epoch is negative")?;
-    let envelopes = active_object_envelopes(connection, vault_id, collection_id)?;
+    let envelopes = retained_object_envelopes(connection, vault_id, collection_id)?;
     let row: Option<RotationRow> = connection
         .query_row(
             "SELECT target_epoch, owner_device_id, membership_generation,
@@ -399,7 +399,7 @@ fn load_connection(
     Ok(CollectionRotation { state, complete })
 }
 
-fn active_object_envelopes(
+fn retained_object_envelopes(
     connection: &Connection,
     vault_id: Id,
     collection_id: Id,
@@ -413,15 +413,16 @@ fn active_object_envelopes(
                  ON e.object_id = p.object_id
                 AND e.generation = p.envelope_generation
                 AND e.status = 1
-              WHERE p.collection_id = ?1 AND o.state = ?2
+              WHERE p.collection_id = ?1 AND o.state IN (?2, ?3)
               ORDER BY p.object_id",
         )
-        .map_err(|error| map_sqlite(error, "active object envelopes could not be prepared"))?;
+        .map_err(|error| map_sqlite(error, "retained object envelopes could not be prepared"))?;
     let rows = statement
         .query_map(
             params![
                 collection_id.as_bytes().as_slice(),
-                i64::from(ObjectState::Active.value())
+                i64::from(ObjectState::Active.value()),
+                i64::from(ObjectState::Trashed.value()),
             ],
             |row| {
                 Ok((
@@ -432,11 +433,11 @@ fn active_object_envelopes(
                 ))
             },
         )
-        .map_err(|error| map_sqlite(error, "active object envelopes could not be read"))?;
+        .map_err(|error| map_sqlite(error, "retained object envelopes could not be read"))?;
     let mut envelopes = Vec::new();
     for row in rows {
-        let (object, epoch, generation, body) =
-            row.map_err(|error| map_sqlite(error, "an active object envelope could not be read"))?;
+        let (object, epoch, generation, body) = row
+            .map_err(|error| map_sqlite(error, "an retained object envelope could not be read"))?;
         let object_id = crate::row::id(&object, "an object envelope id is malformed")?;
         let epoch = from_sqlite_integer(epoch, "an object envelope epoch is negative")?;
         let generation =
@@ -455,21 +456,22 @@ fn active_object_envelopes(
     }
     let expected: i64 = connection
         .query_row(
-            "SELECT count(*) FROM objects WHERE collection_id = ?1 AND state = ?2",
+            "SELECT count(*) FROM objects WHERE collection_id = ?1 AND state IN (?2, ?3)",
             params![
                 collection_id.as_bytes().as_slice(),
-                i64::from(ObjectState::Active.value())
+                i64::from(ObjectState::Active.value()),
+                i64::from(ObjectState::Trashed.value()),
             ],
             |row| row.get(0),
         )
-        .map_err(|error| map_sqlite(error, "active objects could not be counted"))?;
+        .map_err(|error| map_sqlite(error, "retained objects could not be counted"))?;
     ensure!(
-        from_sqlite_integer(expected, "the active object count is negative")?
+        from_sqlite_integer(expected, "the retained object count is negative")?
             == u64::try_from(envelopes.len()).map_err(|_| {
                 Error::new(ChurStatus::CatalogCorrupt, "the object count is too large")
             })?,
         CatalogCorrupt,
-        "an active object has no current envelope projection"
+        "an retained object has no current envelope projection"
     );
     Ok(envelopes)
 }
@@ -595,6 +597,57 @@ mod tests {
                 Nonce::new([9; 24]),
             )
             .expect("rewrap")
+    }
+
+    #[test]
+    fn rotation_rewraps_an_object_in_trash() {
+        let mut fixture = setup();
+        fixture
+            .db
+            .connection()
+            .execute(
+                "UPDATE objects SET state = ?1 WHERE object_id = ?2",
+                params![
+                    i64::from(ObjectState::Trashed.value()),
+                    id(10).as_bytes().as_slice()
+                ],
+            )
+            .expect("trash");
+        let collection = CollectionKeyEnvelope::seal(
+            &fixture.root,
+            id(1),
+            id(10),
+            2,
+            2,
+            Nonce::new([8; 24]),
+            &fixture.new_key,
+        )
+        .expect("collection envelope");
+        fixture
+            .db
+            .transaction(|transaction| {
+                project_begin(
+                    transaction,
+                    id(1),
+                    id(10),
+                    &fixture.membership,
+                    id(2),
+                    1,
+                    1_000,
+                    collection,
+                    &fixture.root,
+                )
+            })
+            .expect("begin");
+        let rotation = load(
+            &fixture.db,
+            id(1),
+            id(10),
+            &fixture.membership,
+            &fixture.root,
+        )
+        .expect("begun");
+        assert_eq!(rotation.next_missing_object(), Some(&id(10)));
     }
 
     #[test]

@@ -25,7 +25,7 @@ A signed membership operation removes the device. Clients then:
 - record the accepted revocation point defined in [`DEVICE_IDENTITY.md`](DEVICE_IDENTITY.md) §9 in the `RevokeDevice` operation, so later operations may omit the device from `observed_heads` per [`OPERATION_LOG.md`](OPERATION_LOG.md) §4.4;
 - reject every operation signed by it above the accepted revocation point, unconditionally and regardless of when the peer delivers it;
 - stop issuing root/collection envelopes;
-- rotate affected collection epochs according to policy;
+- keep the collection epochs. A device of the same vault holds the vault root key, and a new collection key is wrapped by that root key. Thus, a new epoch gives no protection from that device;
 - revoke peer auth tokens;
 - preserve old signatures for historical verification;
 - warn if forked unseen operations exist.

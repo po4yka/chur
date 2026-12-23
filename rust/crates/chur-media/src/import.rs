@@ -656,6 +656,13 @@ pub fn reconcile_one(session: &mut Session, id: &Id) -> Result<bool> {
     Ok(false)
 }
 
+pub(crate) fn discard_retired_stream(session: &mut Session, stream_id: &Id) -> Result<()> {
+    let record = journal::read(session.catalog_ref()?, stream_id)?;
+    let root = session.root_dir().clone();
+    let store = session.object_store_id();
+    finish_abandonment(session, &root, &store, &record)
+}
+
 fn finish_abandonment(
     session: &mut Session,
     root_dir: &chur_catalog::paths::VaultRoot,

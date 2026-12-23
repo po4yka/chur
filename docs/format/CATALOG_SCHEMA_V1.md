@@ -181,7 +181,7 @@ Albums are logical groupings. Membership operations are revisioned and synchroni
 
 Asset kinds include thumbnail, preview, poster frame, waveform, OCR, faces, and embeddings. Each binds to object and source content revision so stale derivatives cannot be presented as current.
 
-A new derivative of the same kind and source revision replaces the earlier one. The transaction that activates the new stream deletes the earlier stream row, and the container of that stream is then deleted. A derivative can be made again from the original. Thus, a damaged or missing derivative is deleted with its row, and it does not change the state of the object.
+A new derivative of the same kind and source revision replaces the earlier one. The transaction that activates the new stream deletes the earlier stream row and writes a `DEAD` import journal row for its container. The runtime then deletes the container and closes the journal row. If the runtime stops before that, reconciliation at the next unlock deletes the container. A derivative can be made again from the original. Thus, a damaged or missing derivative is deleted with its row, and it does not change the state of the object.
 
 ## 11. Import journal
 

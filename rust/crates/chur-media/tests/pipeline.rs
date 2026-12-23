@@ -621,6 +621,42 @@ fn a_derived_asset_round_trips_and_sets_the_thumbnail_flag() {
 }
 
 #[test]
+fn a_replaced_thumbnail_that_could_not_be_unlinked_goes_at_the_next_reconciliation() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_photo(&mut session, 5_000, "a.jpg");
+    let put = |session: &mut Session| {
+        derived::put(
+            session,
+            &object_id,
+            StreamKind::ThumbnailSmall,
+            320,
+            240,
+            &plaintext(2_048),
+            NOW,
+        )
+        .expect("thumbnail");
+    };
+    put(&mut session);
+    let stream = store::streams(session.catalog_ref().unwrap(), &object_id)
+        .unwrap()
+        .into_iter()
+        .find(|stream| stream.stream_kind == StreamKind::ThumbnailSmall)
+        .unwrap();
+    let path = session
+        .root_dir()
+        .container(&session.object_store_id(), &stream.container_path_id);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    put(&mut session);
+    assert!(path.exists());
+
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, b"retired").unwrap();
+    import::reconcile(&mut session).unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_derivative_above_its_long_edge_is_refused() {
     let (_root, mut session) = new_vault();
     let (object_id, _) = import_photo(&mut session, 5_000, "a.jpg");

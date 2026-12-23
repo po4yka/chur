@@ -104,6 +104,7 @@ pub fn create(
     now_ms: u64,
     progress: &mut impl Progress,
 ) -> Result<BackupSummary> {
+    let start = destination.stream_position().ok();
     let first = create_once(session, destination, now_ms, progress);
     let damaged = first.as_ref().is_err_and(|error| {
         matches!(
@@ -111,7 +112,11 @@ pub fn create(
             ChurStatus::ObjectCorrupt | ChurStatus::ObjectIncomplete | ChurStatus::NotFound
         )
     });
-    if !damaged || !drop_damaged_derivatives(session, progress)? {
+    if !damaged
+        || start.is_none()
+        || destination.stream_position().ok() != start
+        || !drop_damaged_derivatives(session, progress)?
+    {
         return first;
     }
     create_once(session, destination, now_ms, progress)

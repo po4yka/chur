@@ -6,7 +6,7 @@ use chur_format::constants::{IntegritySummary, ObjectState, StreamKind};
 use chur_format::container::{StreamIdentity, StreamReader};
 
 use crate::progress::Progress;
-use crate::store::{ContainerFile, container_exists, unlink_container};
+use crate::store::{ContainerFile, container_exists};
 use crate::{keys, reader};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +167,7 @@ pub(crate) fn drop_damaged_derivatives(
     object_id: &Id,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<usize> {
+    keys::object_key(session, object_id)?;
     let store_id = session.object_store_id();
     let mut dropped = 0;
     for stream in store::streams(session.catalog_ref()?, object_id)? {
@@ -180,6 +181,7 @@ pub(crate) fn drop_damaged_derivatives(
             .root_dir()
             .container(&store_id, &stream.container_path_id);
         let damaged = match error.status() {
+            ChurStatus::Cancelled => return Err(error),
             ChurStatus::ObjectCorrupt => true,
             ChurStatus::ObjectIncomplete => {
                 std::fs::metadata(&path).is_ok_and(|file| file.len() < stream.ciphertext_size)
@@ -188,10 +190,10 @@ pub(crate) fn drop_damaged_derivatives(
             _ => false,
         };
         if !damaged {
-            return Err(error);
+            continue;
         }
         store::remove_derived_stream(session.catalog()?, &stream)?;
-        unlink_container(session.root_dir(), &store_id, &stream.container_path_id)?;
+        let _ = crate::import::discard_retired_stream(session, &stream.stream_id);
         dropped += 1;
     }
     Ok(dropped)

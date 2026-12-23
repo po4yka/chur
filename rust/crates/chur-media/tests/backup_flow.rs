@@ -314,6 +314,55 @@ fn a_damaged_or_missing_thumbnail_does_not_block_a_backup() {
     }
 }
 
+struct DropsThumbnail {
+    package: Cursor<Vec<u8>>,
+    thumbnail: std::path::PathBuf,
+}
+
+impl std::io::Write for DropsThumbnail {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _ = std::fs::remove_file(&self.thumbnail);
+        self.package.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.package.flush()
+    }
+}
+
+impl std::io::Seek for DropsThumbnail {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.package.seek(position)
+    }
+}
+
+#[test]
+fn a_thumbnail_lost_after_the_package_started_fails_the_backup() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_one(&mut session, 8_192, "a.jpg", 0x9937);
+    let thumbnail = thumbnail(&mut session, &object_id, 0x9938);
+    let mut destination = DropsThumbnail {
+        package: Cursor::new(Vec::new()),
+        thumbnail,
+    };
+    assert!(backup::create(&mut session, &mut destination, NOW, &mut Uninterrupted).is_err());
+}
+
+#[test]
+fn an_integrity_scan_leaves_a_thumbnail_of_an_unknown_version() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_one(&mut session, 8_192, "a.jpg", 0x9939);
+    let path = thumbnail(&mut session, &object_id, 0x993a);
+    let mut bytes = std::fs::read(&path).expect("container");
+    let version = chur_format::constants::MAGIC_OBJECT.len();
+    bytes[version..version + 2].fill(0xff);
+    std::fs::write(&path, bytes).expect("rewrite");
+
+    let outcome = chur_media::integrity::scan_object(&mut session, &object_id, NOW).expect("scan");
+    assert_eq!(outcome.state, chur_format::constants::ObjectState::Active);
+    assert!(path.exists());
+}
+
 #[test]
 fn an_integrity_scan_drops_a_damaged_thumbnail_and_keeps_the_object() {
     let (_root, mut session) = new_vault();

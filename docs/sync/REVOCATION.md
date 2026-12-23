@@ -37,7 +37,7 @@ Forward-looking procedure:
 1. authenticate membership change;
 2. create `SecurityCollectionKey[epoch+1]`;
 3. issue grants to remaining verified devices;
-4. rewrap every active object key of the collection to the new epoch, per §3.1;
+4. rewrap every object key of the collection to the new epoch, per §3.1. This includes an object in Trash, but not an object that an earlier rotation left at an older epoch. §3.2 replaces that object;
 5. use new epoch for future objects/operations;
 6. retire old key from active sessions after the rewrap of §3.1 completes;
 7. retain enough historical context to verify old operations;
@@ -50,7 +50,7 @@ A rewrap keeps the object key. A removed member that opened an object before the
 Rewrap is eager, and the device that signed the membership change owns it. Lazy rewrap was rejected: an object whose envelope is still under the old epoch stays readable by the member just removed, so a lazy policy is an exposure window whose length is a storage detail rather than a decision.
 
 - step 2 takes effect immediately, so every object created after it is already under the new epoch and is never rewrapped;
-- the owning device repeatedly selects the smallest active `object_id` with no authenticated envelope at the target epoch and commits its rewrapped envelope in one catalog transaction. There is no cursor: after interruption or concurrent work, the same indexed query finds the next real hole. [ADR-0047](../adr/0047-resume-rewrap-from-the-next-missing-envelope.md) supersedes the unsafe highest-completed cursor of ADR-0024;
+- the owning device repeatedly selects the smallest active or trashed `object_id` with no authenticated envelope at the target epoch and commits its rewrapped envelope in one catalog transaction. There is no cursor: after interruption or concurrent work, the same indexed query finds the next real hole. [ADR-0047](../adr/0047-resume-rewrap-from-the-next-missing-envelope.md) supersedes the unsafe highest-completed cursor of ADR-0024;
 - rewrap is idempotent per object. An envelope already at the target epoch is skipped, so a resumed, retried, or duplicated pass converges to the same result;
 - the revocation is presented to the user as complete only when the walk reaches the end. Until then the interface states that rotation is in progress and that objects not yet rewrapped remain readable by the removed member;
 - if the owning device has not finished within 24 hours of the accepted membership change according to this device's local accepted-at time, any other authorized device continues the same next-missing loop. The peer supplies no trusted timestamp. Two devices running concurrently are safe because a target-epoch envelope is verified and skipped per object;

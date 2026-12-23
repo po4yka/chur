@@ -385,7 +385,7 @@ impl DurableOperationLog {
             "a remote checkpoint cannot replace the latest own checkpoint"
         );
         if !own {
-            ensure_local_history(db, checkpoint)?;
+            ensure_local_history(db, membership, checkpoint)?;
         }
         match self.log.accept_checkpoint(checkpoint, membership) {
             Ok(outcome) => {
@@ -614,7 +614,21 @@ pub(crate) fn ensure_local_author(
     Ok(())
 }
 
-fn ensure_local_history(db: &CatalogDb, checkpoint: &Checkpoint) -> Result<()> {
+fn ensure_local_history(
+    db: &CatalogDb,
+    membership: &MembershipState,
+    checkpoint: &Checkpoint,
+) -> Result<()> {
+    let signed = membership
+        .device(checkpoint.issuer_device_id())
+        .is_some_and(|issuer| {
+            issuer
+                .signing_public_keys()
+                .any(|key| checkpoint.verify_signature(key).is_ok())
+        });
+    if !signed {
+        return Ok(());
+    }
     let local: Option<Vec<u8>> = db
         .connection()
         .query_row(
@@ -650,7 +664,7 @@ pub(crate) fn check_undelivered_checkpoint(
     membership: &MembershipState,
     checkpoint: &Checkpoint,
 ) -> Result<()> {
-    ensure_local_history(db, checkpoint)?;
+    ensure_local_history(db, membership, checkpoint)?;
     let mut trial = load(db, membership)?;
     match trial.log.accept_checkpoint(checkpoint, membership) {
         Err(error) if error.status() == ChurStatus::SyncChainFork => {

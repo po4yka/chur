@@ -15,7 +15,7 @@ Fuzzing targets every parser, decoder boundary, state machine, and FFI entry tha
 
 ## 2. Initial Rust targets
 
-Sixteen targets exist in `rust/fuzz/fuzz_targets/`, one per parser whose subject is implemented:
+Seventeen targets exist in `rust/fuzz/fuzz_targets/`. Each covers one parser, except `parse_peer_record`:
 
 ```text
 parse_canonical_value
@@ -34,7 +34,10 @@ validate_ffi_input
 parse_signed_operation
 parse_collection_grant
 parse_device_identity
+parse_peer_record
 ```
+
+`parse_peer_record` uses the first input byte to select one of ten peer record decoders: checkpoint, object prekey, object key grant, pairing request, pairing approval, collection membership record, collection operation, enrollment, revocation, and operation payload. It also requires that a decoded record encodes to the same bytes.
 
 One more is named by this section and does not exist, because its parser does not:
 

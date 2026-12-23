@@ -86,6 +86,7 @@ The decisions below are accepted as they stood in the code. A later change to on
 
 ### Object deletion
 
+- One pending deletion cannot block unlock, synchronization, or another deletion. The engine checks that it can sign a deletion before it commits `DELETING`, and a sweep keeps a failed row for the next run. A recovery-only identity, a revoked local device, or a frozen local chain cannot sign, and a local erase without the signed purge would let a peer return the object.
 - A foreign signed lifecycle purge never deletes custody rows of a pending object. A pending object has no objects row; its custody rows carry their own collection binding. ([`rust/crates/chur-catalog/src/deletion.rs:216`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/deletion.rs#L216))
 - A recipient's purge removes only its local key copy and does not wait for remote authorization or epoch projections. Local key destruction needs no remote state. ([`rust/crates/chur-catalog/src/deletion.rs:270`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/deletion.rs#L270))
 - A received own-vault purge does not republish a current-epoch prefix from the erased key. The source persisted the shared outbox event first and the receiving device no longer has the key. ([`rust/crates/chur-catalog/src/deletion.rs:279`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-catalog/src/deletion.rs#L279))

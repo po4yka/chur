@@ -2,8 +2,11 @@
 
 use chur_core::Id;
 use chur_crypto::{Key, Nonce};
+use std::collections::BTreeMap;
+
 use chur_sync_protocol::convergence::{
-    CausalStamp, MergeOutcome, ObjectLifecycle, ObservedRemoveSet, ScalarRegister,
+    AcceptedRevocation, CausalRelation, CausalStamp, MergeOutcome, ObjectLifecycle,
+    ObservedRemoveSet, ScalarRegister, causal_relation,
 };
 use chur_sync_protocol::operation::{DeviceSigningKey, ObservedHead, Operation};
 
@@ -373,4 +376,42 @@ fn permanent_purge_dominates_concurrent_and_future_restore_in_both_orders() {
             MergeOutcome::Obsolete
         );
     }
+}
+
+#[test]
+fn an_observed_revocation_orders_the_revoked_chain_up_to_its_cutoff() {
+    let key = DeviceSigningKey::from_seed([2; 32]);
+    let stamp = |marker, device, sequence, observed| {
+        CausalStamp::from_operation(&operation(
+            &key,
+            marker,
+            id(device),
+            sequence,
+            if sequence == 1 { [0; 32] } else { [marker; 32] },
+            observed,
+        ))
+    };
+    let revocations = BTreeMap::from([
+        (id(3), AcceptedRevocation::new(id(4), 5, 7)),
+        (id(4), AcceptedRevocation::new(id(5), 2, 6)),
+    ]);
+    let relation = |sequence, mut later: CausalStamp| {
+        let earlier = stamp(20, 3, sequence, Vec::new());
+        later.observe_revocations(&revocations);
+        causal_relation(&earlier, &later).expect("relation")
+    };
+
+    let direct = || stamp(21, 6, 1, vec![ObservedHead::new(id(4), 5)]);
+    assert_eq!(relation(7, direct()), CausalRelation::Before);
+    assert_eq!(relation(8, direct()), CausalRelation::Concurrent);
+    let through_a_revoked_issuer = stamp(22, 6, 1, vec![ObservedHead::new(id(5), 2)]);
+    assert_eq!(
+        relation(7, through_a_revoked_issuer),
+        CausalRelation::Before
+    );
+    let before_the_revocation = stamp(23, 6, 1, vec![ObservedHead::new(id(4), 4)]);
+    assert_eq!(
+        relation(7, before_the_revocation),
+        CausalRelation::Concurrent
+    );
 }

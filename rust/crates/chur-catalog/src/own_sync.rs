@@ -905,6 +905,16 @@ pub(crate) fn project_live_album_memberships(
     Ok(())
 }
 
+pub(crate) fn deletion_target(state: &MaterializedState, object_id: &Id) -> Option<(Id, u64)> {
+    if state.object_is_purged(object_id) {
+        return None;
+    }
+    state
+        .committed_objects()
+        .find(|(id, _, _, _, _)| id == object_id)
+        .map(|(_, collection, generation, _, _)| (collection, generation))
+}
+
 pub fn publish_deletion(
     db: &mut CatalogDb,
     root: &Key,
@@ -914,15 +924,9 @@ pub fn publish_deletion(
 ) -> Result<()> {
     let keys = sync_keys::key_directory(db, root, vault_id)?;
     let mut state = sync_receive::load_materialized_state(db, &keys)?;
-    let Some((_, collection, generation, _visible, _)) = state
-        .committed_objects()
-        .find(|(id, _, _, _, _)| id == object_id)
-    else {
+    let Some((collection, generation)) = deletion_target(&state, object_id) else {
         return Ok(());
     };
-    if state.object_is_purged(object_id) {
-        return Ok(());
-    }
     let membership = sync_membership::load(db)?.ok_or_else(|| {
         Error::new(
             ChurStatus::RecoveryRequired,

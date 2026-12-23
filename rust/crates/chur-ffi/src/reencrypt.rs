@@ -169,6 +169,7 @@ fn replace_bounded(
             NotFound,
             "the object to re-encrypt is not active or trashed"
         );
+        chur_media::maintenance::ensure_deletable(&session, retired)?;
         let metadata = store::active_metadata(db, retired)?;
         let streams = store::streams(db, retired)?;
         let source = reader::open(&session, retired, StreamKind::Original)?;
@@ -279,6 +280,11 @@ fn replace_bounded(
             ChurStatus::Cancelled,
             "re-encryption was cancelled",
         ));
+    }
+    if let Err(error) = chur_media::maintenance::ensure_deletable(&session, retired) {
+        drop(sealed);
+        abandon(&mut session);
+        return Err(error);
     }
     match sealed.activate(
         &mut session,
@@ -986,6 +992,60 @@ mod tests {
         assert_eq!(backoff_ms(2), 120_000);
         assert_eq!(backoff_ms(40), BACKOFF_MAX_MS);
         clear_failure(&missing);
+    }
+
+    fn freeze_local_chain(session: &mut Session) {
+        session
+            .catalog()
+            .unwrap()
+            .transaction(|tx| {
+                tx.execute(
+                    "INSERT INTO sync_forks SELECT device_id, 1, x'01', x'01' FROM sync_devices",
+                    [],
+                )
+                .map(|_| ())
+                .map_err(|_| Error::new(ChurStatus::IoFailure, "the chain could not be frozen"))
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn an_object_whose_deletion_cannot_be_signed_is_not_replaced() {
+        let fixture = fixture();
+        let before = stored_ids(&session(&fixture));
+        freeze_local_chain(&mut session(&fixture));
+        run_to_end(&fixture);
+        let session = session(&fixture);
+        let kept = store::object(session.catalog_ref().unwrap(), &fixture.published).unwrap();
+        assert_eq!(kept.state, ObjectState::Active);
+        assert!(backing_off(&fixture.published, NOW + 11));
+        assert_eq!(stored_ids(&session).len(), before.len());
+        clear_failure(&fixture.published);
+    }
+
+    #[test]
+    fn a_chain_frozen_during_the_copy_leaves_the_object_in_place() {
+        let fixture = fixture();
+        let before = stored_ids(&session(&fixture));
+        let frozen = Cell::new(false);
+        let freeze_once = || {
+            if !frozen.replace(true) {
+                freeze_local_chain(&mut session(&fixture));
+            }
+            false
+        };
+        let error =
+            replace(&fixture.session, &fixture.published, NOW + 2, &freeze_once).unwrap_err();
+        assert_eq!(error.status(), ChurStatus::SyncChainFork);
+        let session = session(&fixture);
+        let kept = store::object(session.catalog_ref().unwrap(), &fixture.published).unwrap();
+        assert_eq!(kept.state, ObjectState::Active);
+        assert_eq!(stored_ids(&session), before);
+        assert!(
+            chur_catalog::journal::live(session.catalog_ref().unwrap())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

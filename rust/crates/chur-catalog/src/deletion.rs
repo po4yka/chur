@@ -1,4 +1,4 @@
-use chur_core::{Id, Result, ensure};
+use chur_core::{Error, Id, Result, ensure};
 use chur_format::constants::ObjectState;
 use rusqlite::{Transaction, params};
 
@@ -209,6 +209,43 @@ pub(crate) fn project_purge(
         unindex_search(transaction, object_id)?;
     }
     Ok(())
+}
+
+pub fn unsignable(
+    db: &CatalogDb,
+    root: &chur_crypto::Key,
+    vault_id: Id,
+    object_ids: &[Id],
+) -> Result<Option<(Error, Vec<Id>)>> {
+    if object_ids.is_empty() {
+        return Ok(None);
+    }
+    let Some(membership) = crate::sync_membership::load(db)? else {
+        return Ok(None);
+    };
+    let Err(cause) = crate::sync_log::ensure_local_author(db, root, &membership) else {
+        return Ok(None);
+    };
+    let keys = crate::sync_keys::key_directory(db, root, vault_id)?;
+    let state = crate::sync_receive::load_materialized_state(db, &keys)?;
+    let mut blocked = Vec::new();
+    for object_id in object_ids {
+        let collection_id = crate::store::object(db, object_id)?.collection_id;
+        if crate::store::collection(db, &collection_id)?.policy_type
+            != crate::model::COLLECTION_POLICY_SHARED
+            && (crate::own_sync::deletion_target(&state, object_id).is_some()
+                || crate::sharing_publication::published_source(
+                    db,
+                    vault_id,
+                    object_id,
+                    &collection_id,
+                )?
+                .is_some())
+        {
+            blocked.push(*object_id);
+        }
+    }
+    Ok((!blocked.is_empty()).then_some((cause, blocked)))
 }
 
 pub fn erase_with_sync(

@@ -678,3 +678,41 @@ fn a_deferred_generation_purge_erases_custody_when_an_active_restore_resolves_it
     let mut package = Cursor::new(Vec::new());
     backup::create(&mut d, &mut package, NOW + 22, &mut Uninterrupted).unwrap();
 }
+#[test]
+fn an_object_created_by_a_revoked_device_is_purged_on_every_active_device() {
+    let a_root = root();
+    let mut a = vault::create(&a_root, PASSWORD, NOW)
+        .unwrap()
+        .activate()
+        .unwrap();
+    let secret = a.root_secret().unwrap().duplicate();
+    let vault = a.vault_id();
+    let (enrollment, _) =
+        sync_receive::provision_local_identity(a.catalog().unwrap(), &secret, vault).unwrap();
+    let a_device = *enrollment.device_id();
+    original(&mut a, &secret, b"initial original");
+    let (mut b, b_device) = pair(&mut a, &secret, &a_device);
+    let (mut c, c_device) = pair(&mut a, &secret, &a_device);
+    relay(&a, &mut b, &secret, &a_device);
+    relay(&c, &mut b, &secret, &c_device);
+    let (by_issuer, _) = original(&mut b, &secret, b"purged by the revoking device");
+    let (by_peer, _) = original(&mut b, &secret, b"purged by another active device");
+    relay(&c, &mut a, &secret, &c_device);
+    relay(&b, &mut a, &secret, &b_device);
+    relay(&b, &mut c, &secret, &b_device);
+
+    device_pairing::prepare_revoke(a.catalog().unwrap(), &secret, vault, b_device, NOW + 11)
+        .unwrap();
+    own_sync::publish_deletion(a.catalog().unwrap(), &secret, vault, &by_issuer, NOW + 12).unwrap();
+    relay(&a, &mut c, &secret, &a_device);
+    own_sync::publish_deletion(c.catalog().unwrap(), &secret, vault, &by_peer, NOW + 13).unwrap();
+    relay(&c, &mut a, &secret, &c_device);
+
+    for session in [&a, &c] {
+        let db = session.catalog_ref().unwrap();
+        let directory = sync_keys::key_directory(db, &secret, vault).unwrap();
+        let state = sync_receive::load_materialized_state(db, &directory).unwrap();
+        assert!(state.object_is_purged(&by_issuer));
+        assert!(state.object_is_purged(&by_peer));
+    }
+}

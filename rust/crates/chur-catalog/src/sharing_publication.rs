@@ -6,6 +6,7 @@ use chur_format::constants::{ObjectState, StreamKind};
 use chur_format::envelope::ObjectKeyEnvelope;
 use chur_sync_protocol::{
     KeyDomain,
+    collection_membership::CollectionMembershipState,
     collection_operation::CollectionOperation,
     payload::{MetadataField, MetadataFieldId, OperationPayload, PayloadBody},
 };
@@ -391,19 +392,17 @@ fn publish_page_in(
     Ok(published)
 }
 
-pub fn publish_deletion(
-    db: &mut CatalogDb,
-    root: &Key,
+pub(crate) fn published_source(
+    db: &CatalogDb,
     vault_id: Id,
     object_id: &Id,
-    now_ms: u64,
-) -> Result<()> {
-    let object = store::object(db, object_id)?;
-    let Some(state) = sharing::load(db, &object.collection_id)? else {
-        return Ok(());
+    collection_id: &Id,
+) -> Result<Option<CollectionMembershipState>> {
+    let Some(state) = sharing::load(db, collection_id)? else {
+        return Ok(None);
     };
     if state.source_vault_id() != &vault_id {
-        return Ok(());
+        return Ok(None);
     }
     let published: i64 = db
         .connection()
@@ -413,9 +412,20 @@ pub fn publish_deletion(
             |row| row.get(0),
         )
         .map_err(|error| map_sqlite(error, "published deletion cause could not be read"))?;
-    if published == 0 {
+    Ok((published != 0).then_some(state))
+}
+
+pub fn publish_deletion(
+    db: &mut CatalogDb,
+    root: &Key,
+    vault_id: Id,
+    object_id: &Id,
+    now_ms: u64,
+) -> Result<()> {
+    let object = store::object(db, object_id)?;
+    let Some(state) = published_source(db, vault_id, object_id, &object.collection_id)? else {
         return Ok(());
-    }
+    };
     let collection = object.collection_id;
     let key = sync_keys::collection_key(db, root, vault_id, collection, state.collection_epoch())?;
     let domain = KeyDomain::collection(&key, &collection, state.collection_epoch())?;

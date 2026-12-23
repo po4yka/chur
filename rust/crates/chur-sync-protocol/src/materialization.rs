@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use chur_core::{ChurStatus, Error, Id, Result};
 
 use crate::convergence::{
-    CausalRelation, CausalStamp, MergeOutcome, ObjectLifecycle, ObservedRemoveSet, ScalarRegister,
-    causal_relation,
+    AcceptedRevocation, CausalRelation, CausalStamp, MergeOutcome, ObjectLifecycle,
+    ObservedRemoveSet, ScalarRegister, causal_relation,
 };
+use crate::membership::RevocationRecord;
 use crate::operation::Operation;
 use crate::payload::{MetadataFieldId, OperationPayload, PayloadBody};
 
@@ -73,6 +74,7 @@ pub struct MaterializedState {
     tag_names: BTreeMap<Id, ScalarRegister<String>>,
     object_tags: ObservedRemoveSet<(Id, Id)>,
     deferred: BTreeMap<Id, (Operation, OperationPayload)>,
+    revocations: BTreeMap<Id, AcceptedRevocation>,
 }
 
 impl MaterializedState {
@@ -81,12 +83,25 @@ impl MaterializedState {
         Self::default()
     }
 
+    pub fn record_revocation(&mut self, operation: &Operation, record: &RevocationRecord) {
+        self.revocations
+            .entry(*record.revoked_device_id())
+            .or_insert_with(|| {
+                AcceptedRevocation::new(
+                    *operation.device_id(),
+                    operation.device_sequence(),
+                    record.final_accepted_device_sequence(),
+                )
+            });
+    }
+
     pub fn apply(
         &mut self,
         operation: &Operation,
         payload: &OperationPayload,
     ) -> Result<MergeOutcome> {
-        let stamp = CausalStamp::from_operation(operation);
+        let mut stamp = CausalStamp::from_operation(operation);
+        stamp.observe_revocations(&self.revocations);
         match payload.body() {
             PayloadBody::CreateObject {
                 object_id,

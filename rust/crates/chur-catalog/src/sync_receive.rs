@@ -204,6 +204,9 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                 });
             let payload = OperationPayload::open_for_operation(&operation, keys)
                 .map_err(corrupt_materialized_state)?;
+            if let PayloadBody::RevokeDevice(record) = payload.body() {
+                state.record_revocation(&operation, record);
+            }
             if !matches!(
                 payload.body(),
                 PayloadBody::AddDevice(_)
@@ -764,8 +767,13 @@ pub fn accept_operation(
             );
             log.accept_with(db, &operation, membership, |_| Ok(()))
         }
-        PayloadBody::AddDevice(_) | PayloadBody::RevokeDevice(_) => {
-            accept_membership_operation(db, log, membership, keys, record)
+        PayloadBody::AddDevice(_) => accept_membership_operation(db, log, membership, keys, record),
+        PayloadBody::RevokeDevice(revocation) => {
+            let outcome = accept_membership_operation(db, log, membership, keys, record)?;
+            if outcome == ApplyOutcome::Applied {
+                state.record_revocation(&operation, revocation);
+            }
+            Ok(outcome)
         }
         PayloadBody::CreateCollectionEpoch { .. } | PayloadBody::RewrapObjectKey { .. } => {
             accept_rotation_operation(db, log, membership, keys, root, now_ms, record)

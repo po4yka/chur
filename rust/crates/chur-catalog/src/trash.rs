@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use chur_core::{Id, Result, ensure};
 use chur_format::constants::ObjectState;
 use rusqlite::params;
@@ -48,6 +50,13 @@ pub fn set(db: &mut CatalogDb, ids: &[Id], restore: bool, now_ms: u64) -> Result
         }
         bump_generation(tx)
     })
+}
+
+pub fn restorable(db: &CatalogDb, now_ms: u64) -> Result<Vec<Id>> {
+    let expired: BTreeSet<Id> = pending(db, Some(now_ms))?.into_iter().collect();
+    let mut ids = pending(db, None)?;
+    ids.retain(|id| !expired.contains(id));
+    Ok(ids)
 }
 
 pub fn pending(db: &CatalogDb, expired_at_ms: Option<u64>) -> Result<Vec<Id>> {

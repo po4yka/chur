@@ -239,6 +239,8 @@ A permanent source deletion first persists its signed `PurgeObject` in the durab
 
 Garbage collection runs at the first unlock of a session and again after each deletion that session performs. It never runs while locked, because it needs the catalog key that lock has already zeroized. A run sweeps every row left in `DELETING` or `TOMBSTONED`, so an interrupted deletion always completes rather than being repaired.
 
+A deletion that the vault must sign needs an ordinary local identity and a local device chain that is not frozen. Check this before step 1. If the check fails, return the cause and leave the object in its current state. Expired Trash that fails the check stays in Trash until a later sweep. A run continues after a row that fails, keeps that row for the next run, and does not make unlock, synchronization, or re-encryption fail. A deletion that the user started returns the error of its own object.
+
 Recovery of a half-deleted object rolls forward and never back, because rolling back would return to `ACTIVE` an object whose key may already be gone:
 
 - `state` `DELETING`, with or without envelopes: repeat key removal and the WAL barrier; missing rows alone do not prove that old WAL frames were removed;

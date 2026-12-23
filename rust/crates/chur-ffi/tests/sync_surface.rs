@@ -3,7 +3,8 @@
 
 use chur_catalog::sync_receive;
 use chur_ffi::api::{chur_runtime_close, chur_runtime_open, chur_session_close, chur_vault_unlock};
-use chur_ffi::records::{ChurRuntimeConfigV1, ChurUnlockRequestV1};
+use chur_ffi::product::{chur_object_delete, chur_trash_restore_all};
+use chur_ffi::records::{ChurObjectRefV1, ChurRuntimeConfigV1, ChurUnlockRequestV1};
 use chur_ffi::sync::{
     ChurSyncReportV1, chur_sync_fork_acknowledge, chur_sync_fork_state, chur_sync_process,
     chur_sync_stage,
@@ -288,5 +289,138 @@ fn a_fork_state_survives_a_restart_and_acknowledging_it_keeps_the_chain_frozen()
     assert_eq!(pass(runtime, session, &accepted.encode()), fork_status);
     assert_eq!(state(session), (0, 1));
     close((runtime, session));
+    std::fs::remove_dir_all(path).expect("cleanup");
+}
+
+#[test]
+fn a_deletion_that_cannot_be_signed_does_not_block_unlock_or_other_deletions() {
+    use chur_catalog::vault::{self, Session};
+    use chur_catalog::{deletion, own_sync, paths::VaultRoot, sharing_publication, store, trash};
+    use chur_core::{ChurStatus, Id};
+    use chur_format::constants::ObjectState;
+    use chur_media::{backup, import, progress::Uninterrupted};
+
+    const LONG_AGO: u64 = 1_700_000_000_000;
+
+    fn directory() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "chur-ffi-unsigned-deletion-{}",
+            chur_crypto::random::id().expect("random id").to_hex()
+        ));
+        std::fs::create_dir_all(&path).expect("directory");
+        path
+    }
+    fn original(session: &mut Session, bytes: &[u8]) -> Id {
+        import::import_bytes(
+            session,
+            import::SourceCapability {
+                requested_object_id: None,
+                seekable: true,
+                known_length: Some(bytes.len() as u64),
+                content_type_hint: "application/octet-stream".into(),
+                original_filename: Some("private.bin".into()),
+                capture_time_ms: None,
+            },
+            import::CanonicalMedia::opaque(),
+            "application/octet-stream",
+            &zeroize::Zeroizing::new(bytes.to_vec()),
+            LONG_AGO,
+        )
+        .expect("import")
+    }
+
+    let source_path = directory();
+    let mut source = vault::create(&VaultRoot::new(&source_path), PASSWORD, LONG_AGO)
+        .expect("create")
+        .activate()
+        .expect("activate");
+    let secret = source.root_secret().expect("root").duplicate();
+    let vault_id = source.vault_id();
+    sync_receive::provision_local_identity(source.catalog().expect("catalog"), &secret, vault_id)
+        .expect("identity");
+    let [stuck, expired, requested, recent] =
+        [b"stuck", b"expir", b"asked", b"fresh"].map(|bytes| original(&mut source, bytes));
+    let collection = store::object(source.catalog_ref().expect("catalog"), &stuck)
+        .expect("object")
+        .collection_id;
+    for object in [stuck, expired, requested, recent] {
+        let candidate = sharing_publication::candidate(
+            source.catalog_ref().expect("catalog"),
+            &collection,
+            &object,
+        )
+        .expect("candidate");
+        own_sync::publish(
+            source.catalog().expect("catalog"),
+            &secret,
+            vault_id,
+            collection,
+            &[candidate],
+        )
+        .expect("publish");
+    }
+    let mut package = std::io::Cursor::new(Vec::new());
+    backup::create(&mut source, &mut package, LONG_AGO, &mut Uninterrupted).expect("backup");
+    drop(source);
+
+    let path = directory();
+    let root = VaultRoot::new(&path);
+    backup::restore(&root, &mut package, PASSWORD, &mut Uninterrupted).expect("restore");
+    let mut restored = vault::unlock_with_password(&root, PASSWORD, LONG_AGO).expect("unlock");
+    let unpublished = original(&mut restored, b"local");
+    let catalog = restored.catalog().expect("catalog");
+    trash::set(catalog, &[expired, unpublished], false, LONG_AGO).expect("trash");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_millis() as u64;
+    trash::set(catalog, &[recent], false, now).expect("trash");
+    deletion::begin(catalog, &stuck).expect("begin");
+    drop(restored);
+
+    let path_bytes = path.to_str().expect("UTF-8 path").as_bytes();
+    let config = ChurRuntimeConfigV1 {
+        root_path: path_bytes.as_ptr(),
+        root_path_length: path_bytes.len() as u32,
+    };
+    let unlock = ChurUnlockRequestV1 {
+        factor: 1,
+        reserved: [0; 3],
+        secret: PASSWORD.as_ptr(),
+        secret_length: PASSWORD.len() as u32,
+    };
+    for _ in 0..2 {
+        let (mut runtime, mut session) = (0, 0);
+        assert_eq!(unsafe { chur_runtime_open(&config, &mut runtime) }, 0);
+        assert_eq!(
+            unsafe { chur_vault_unlock(runtime, &unlock, &mut session) },
+            0
+        );
+        let object = ChurObjectRefV1 {
+            object_id: *requested.as_bytes(),
+        };
+        assert_eq!(
+            ChurStatus::from_i32(unsafe { chur_object_delete(session, &object) }),
+            ChurStatus::RecoveryRequired
+        );
+        assert_eq!(chur_trash_restore_all(session), 0);
+        assert_eq!(unsafe { chur_session_close(session) }, 0);
+        assert_eq!(unsafe { chur_runtime_close(runtime) }, 0);
+    }
+
+    let restored = vault::unlock_with_password(&root, PASSWORD, LONG_AGO).expect("unlock");
+    let state = |object: &Id| {
+        store::object(restored.catalog_ref().expect("catalog"), object).map(|found| found.state)
+    };
+    assert_eq!(state(&stuck).expect("stuck"), ObjectState::Deleting);
+    assert_eq!(state(&expired).expect("expired"), ObjectState::Trashed);
+    assert_eq!(state(&requested).expect("requested"), ObjectState::Active);
+    assert_eq!(state(&recent).expect("recent"), ObjectState::Active);
+    assert_eq!(
+        state(&unpublished).expect_err("erased").status(),
+        ChurStatus::NotFound
+    );
+    drop(restored);
+    std::fs::remove_dir_all(source_path).expect("cleanup");
     std::fs::remove_dir_all(path).expect("cleanup");
 }

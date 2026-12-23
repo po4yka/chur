@@ -586,6 +586,30 @@ pub struct ForkCounts {
     pub acknowledged: u64,
 }
 
+pub(crate) fn ensure_local_author(
+    db: &CatalogDb,
+    root: &Key,
+    membership: &MembershipState,
+) -> Result<()> {
+    let (device_id, _) =
+        crate::sync_keys::local_identity(db, root, membership)?.ok_or_else(|| {
+            Error::new(
+                ChurStatus::RecoveryRequired,
+                "the local device identity is absent",
+            )
+        })?;
+    let frozen: bool = db
+        .connection()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_forks WHERE device_id = ?1)",
+            [device_id.as_bytes().as_slice()],
+            |row| row.get(0),
+        )
+        .map_err(|error| map_sqlite(error, "the local fork state could not be read"))?;
+    ensure!(!frozen, SyncChainFork, "the local device chain is frozen");
+    Ok(())
+}
+
 pub(crate) fn check_undelivered_checkpoint(
     db: &mut CatalogDb,
     membership: &MembershipState,

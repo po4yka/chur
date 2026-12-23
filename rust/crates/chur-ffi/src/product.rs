@@ -618,10 +618,11 @@ pub extern "C" fn chur_trash_empty(session: Handle) -> Status {
         let mut guard = registry::lock(guarded);
         sweep_expired_trash(&mut guard, crate::api::now_ms())?;
         let ids = trash::pending(guard.catalog_ref()?, None)?;
+        let mut outcome = Ok(());
         for id in ids {
-            run_deletion(&mut guard, &id, crate::api::now_ms())?;
+            outcome = outcome.and(run_deletion(&mut guard, &id, crate::api::now_ms()));
         }
-        Ok(())
+        outcome
     })
 }
 
@@ -637,14 +638,15 @@ pub extern "C" fn chur_corrupt_empty(session: Handle) -> Status {
             return Err(wrong_type());
         };
         let mut session = registry::lock(guarded);
+        let corrupt = deletion::corrupt_objects(session.catalog_ref()?)?;
         {
             let _lifecycle = registry::reader_lifecycle();
-            for id in deletion::corrupt_objects(session.catalog_ref()?)? {
-                registry::invalidate_object_readers(&session, &id)?;
-                deletion::discard_corrupt_replica(session.catalog()?, &id)?;
+            for id in &corrupt {
+                registry::invalidate_object_readers(&session, id)?;
+                deletion::discard_corrupt_replica(session.catalog()?, id)?;
             }
         }
-        finish_pending_deletions(&mut session, crate::api::now_ms())
+        finish_pending_deletions(&mut session, crate::api::now_ms())?.require(&corrupt)
     })
 }
 
@@ -664,7 +666,7 @@ pub extern "C" fn chur_trash_restore_all(session: Handle) -> Status {
         };
         let mut guard = registry::lock(guarded);
         let trusted = sweep_expired_trash(&mut guard, crate::api::now_ms())?;
-        let ids = trash::pending(guard.catalog_ref()?, None)?;
+        let ids = trash::restorable(guard.catalog_ref()?, trusted)?;
         if ids.is_empty() {
             return Ok(());
         }
@@ -1481,8 +1483,13 @@ fn write_record(record: &[u8], buffer: &mut [u8], bytes_written: *mut usize) -> 
 }
 
 pub(crate) fn run_deletion(session: &mut Session, object_id: &Id, now_ms: u64) -> Result<()> {
-    deletion::begin(session.catalog()?, object_id)?;
-    finish_pending_deletions(session, now_ms)
+    let _lifecycle = registry::reader_lifecycle();
+    chur_media::maintenance::delete(
+        session,
+        object_id,
+        now_ms,
+        registry::invalidate_object_readers,
+    )
 }
 
 pub(crate) fn sweep_expired_trash(session: &mut Session, now_ms: u64) -> Result<u64> {
@@ -1493,10 +1500,12 @@ pub(crate) fn sweep_expired_trash(session: &mut Session, now_ms: u64) -> Result<
     )
 }
 
-pub(crate) fn finish_pending_deletions(session: &mut Session, now_ms: u64) -> Result<()> {
+pub(crate) fn finish_pending_deletions(
+    session: &mut Session,
+    now_ms: u64,
+) -> Result<chur_media::maintenance::Drained> {
     let _lifecycle = registry::reader_lifecycle();
     chur_media::maintenance::finish(session, now_ms, registry::invalidate_object_readers)
-        .map(|_| ())
 }
 
 /// # Safety

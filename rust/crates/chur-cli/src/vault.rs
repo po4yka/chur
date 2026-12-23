@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use chur_catalog::paths::VaultRoot;
 use chur_catalog::query::{ObjectQuery, Page, Scope, Sort, page};
+use chur_catalog::store;
 use chur_catalog::vault::{self, Session};
-use chur_catalog::{deletion, store};
 use chur_core::{ChurStatus, Error, Id, Result, bail};
 use chur_format::constants::{IntegritySummary, MediaClass, ObjectState, StreamKind};
 use chur_media::import::{CanonicalMedia, SourceCapability};
@@ -95,17 +95,13 @@ fn startup_work(session: &mut Session) -> Result<()> {
     export::clear_scratch(session)?;
     chur_media::backup::clear_snapshot(session)?;
     let sweep = chur_media::maintenance::sweep(session, now_ms(), |_, _| Ok(()))?;
-    if killed > 0 || orphans > 0 || sweep.recovered > 0 || sweep.expired > 0 {
+    if killed > 0 || orphans > 0 || sweep.recovered > 0 || sweep.expired > 0 || sweep.blocked > 0 {
         println!(
-            "recovered: {killed} dead import(s), {orphans} orphan temporary container(s), {} pending deletion(s), {} expired trash item(s)",
-            sweep.recovered, sweep.expired
+            "recovered: {killed} dead import(s), {orphans} orphan temporary container(s), {} pending deletion(s), {} expired trash item(s), {} blocked deletion(s)",
+            sweep.recovered, sweep.expired, sweep.blocked
         );
     }
     Ok(())
-}
-
-pub fn collect_deletions(session: &mut Session) -> Result<usize> {
-    chur_media::maintenance::finish(session, now_ms(), |_, _| Ok(()))
 }
 
 pub fn import_file(session: &mut Session, path: &Path, content_type: &str) -> Result<Id> {
@@ -303,11 +299,11 @@ pub fn restore(session: &mut Session, object_id: &Id) -> Result<()> {
 }
 
 pub fn restore_all(session: &mut Session) -> Result<()> {
-    let ids = chur_catalog::trash::pending(session.catalog_ref()?, None)?;
+    let trusted = trusted_now(session)?;
+    let ids = chur_catalog::trash::restorable(session.catalog_ref()?, trusted)?;
     if ids.is_empty() {
         return Ok(());
     }
-    let trusted = trusted_now(session)?;
     chur_catalog::trash::set(session.catalog()?, &ids, true, trusted)
 }
 
@@ -321,16 +317,16 @@ pub fn purge(session: &mut Session, object_id: &Id) -> Result<()> {
             "only a trashed or corrupt object can be purged"
         );
     }
-    deletion::begin(session.catalog()?, object_id)?;
-    collect_deletions(session).map(|_| ())
+    chur_media::maintenance::delete(session, object_id, now_ms(), |_, _| Ok(()))
 }
 
 pub fn empty_trash(session: &mut Session) -> Result<()> {
     let ids = chur_catalog::trash::pending(session.catalog_ref()?, None)?;
+    let mut outcome = Ok(());
     for id in ids {
-        purge(session, &id)?;
+        outcome = outcome.and(purge(session, &id));
     }
-    Ok(())
+    outcome
 }
 
 pub fn parse_id(value: &str) -> Result<Id> {

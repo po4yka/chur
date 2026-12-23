@@ -55,7 +55,12 @@ pub(crate) fn cached_sha256(
             "handle is not a session",
         ));
     };
-    hash_with_cache(&mut registry::lock(publication_cache), session, item)
+    hash_with_cache(
+        &mut registry::lock(publication_cache),
+        session,
+        item,
+        &|| registry::closing(owner),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -185,8 +190,9 @@ fn hash_with_cache(
     cache: &mut VerificationCache,
     session: &chur_catalog::vault::Session,
     item: &Candidate,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<[u8; 32]> {
-    let result = verified_hash(cache, session, item);
+    let result = verified_hash(cache, session, item, cancelled);
     if result.is_err() {
         cache.entries.remove(&item.object_id);
     }
@@ -197,6 +203,7 @@ fn verified_hash(
     cache: &mut VerificationCache,
     session: &chur_catalog::vault::Session,
     item: &Candidate,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<[u8; 32]> {
     let db = session.catalog_ref()?;
     let collection = chur_catalog::store::object(db, &item.object_id)?.collection_id;
@@ -238,7 +245,7 @@ fn verified_hash(
         digest
     } else {
         cache.entries.remove(&item.object_id);
-        full_sha256(session, item)?
+        full_sha256(session, item, cancelled)?
     };
     if let Some(stamp) = initial_stamp {
         let final_metadata = file.metadata().map_err(|_| {
@@ -495,6 +502,7 @@ pub unsafe extern "C" fn chur_sharing_object_read(
 pub(crate) fn full_sha256(
     session: &chur_catalog::vault::Session,
     item: &Candidate,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<[u8; 32]> {
     #[cfg(test)]
     PUBLICATION_IO.with(|counter| {
@@ -502,7 +510,7 @@ pub(crate) fn full_sha256(
         counter.set((scans + 1, bytes));
     });
     let mut verifier = authenticated_container(session, item)?;
-    verifier.verify_complete()?;
+    verifier.verify_complete_with(cancelled)?;
     let path = session
         .root_dir()
         .container(&session.object_store_id(), &item.store_id);
@@ -520,6 +528,7 @@ pub(crate) fn full_sha256(
     let mut buffer = [0u8; 262_144];
     let mut total = 0u64;
     loop {
+        ensure!(!cancelled(), Cancelled, "the publication was cancelled");
         let n = file
             .read(&mut buffer)
             .map_err(|_| Error::new(ChurStatus::IoFailure, "container could not be read"))?;
@@ -669,17 +678,26 @@ mod tests {
         }
     }
     #[test]
+    fn a_lock_stops_the_verification_of_an_original() {
+        let f = fixture(1);
+        let mut cache = VerificationCache::default();
+        let outcome = hash_with_cache(&mut cache, &f.session, &f.items[0], &|| true);
+        assert_eq!(outcome.unwrap_err().status(), ChurStatus::Cancelled);
+        assert!(hash_with_cache(&mut cache, &f.session, &f.items[0], &|| false).is_ok());
+    }
+
+    #[test]
     fn an_unchanged_original_is_fully_verified_and_read_only_once_per_session() {
         let f = fixture(1);
         let mut cache = VerificationCache::default();
         PUBLICATION_IO.with(|counter| counter.set((0, 0)));
-        let first = hash_with_cache(&mut cache, &f.session, &f.items[0]).unwrap();
+        let first = hash_with_cache(&mut cache, &f.session, &f.items[0], &|| false).unwrap();
         assert_eq!(
             PUBLICATION_IO.with(std::cell::Cell::get),
             (1, f.items[0].container_length)
         );
         assert_eq!(
-            hash_with_cache(&mut cache, &f.session, &f.items[0]).unwrap(),
+            hash_with_cache(&mut cache, &f.session, &f.items[0], &|| false).unwrap(),
             first
         );
         assert_eq!(
@@ -693,12 +711,12 @@ mod tests {
         let mut f = fixture(1);
         let item = f.items[0];
         let mut cache = VerificationCache::default();
-        hash_with_cache(&mut cache, &f.session, &item).unwrap();
+        hash_with_cache(&mut cache, &f.session, &item, &|| false).unwrap();
         assert!(cache.entries.contains_key(&item.object_id));
         chur_catalog::deletion::begin(f.session.catalog().unwrap(), &item.object_id).unwrap();
         chur_catalog::deletion::erase(f.session.catalog().unwrap(), &item.object_id, 2).unwrap();
         assert!(chur_media::keys::object_key(&f.session, &item.object_id).is_err());
-        assert!(hash_with_cache(&mut cache, &f.session, &item).is_err());
+        assert!(hash_with_cache(&mut cache, &f.session, &item, &|| false).is_err());
         assert!(!cache.entries.contains_key(&item.object_id));
     }
 
@@ -708,7 +726,7 @@ mod tests {
         let f = fixture(1);
         let item = &f.items[0];
         let mut cache = VerificationCache::default();
-        hash_with_cache(&mut cache, &f.session, item).unwrap();
+        hash_with_cache(&mut cache, &f.session, item, &|| false).unwrap();
         let path = f
             .session
             .root_dir()
@@ -732,7 +750,7 @@ mod tests {
             before.modified().unwrap()
         );
         assert!(
-            hash_with_cache(&mut cache, &f.session, item).is_err(),
+            hash_with_cache(&mut cache, &f.session, item, &|| false).is_err(),
             "modified ciphertext must fail full authentication despite restored length and mtime"
         );
     }
@@ -746,12 +764,12 @@ mod tests {
         };
         PUBLICATION_IO.with(|counter| counter.set((0, 0)));
         for item in &f.items {
-            hash_with_cache(&mut cache, &f.session, item).unwrap();
+            hash_with_cache(&mut cache, &f.session, item, &|| false).unwrap();
         }
         let first_scan = PUBLICATION_IO.with(std::cell::Cell::get);
         assert_eq!(first_scan.0, 3);
         for item in &f.items {
-            hash_with_cache(&mut cache, &f.session, item).unwrap();
+            hash_with_cache(&mut cache, &f.session, item, &|| false).unwrap();
         }
         assert_eq!(
             PUBLICATION_IO.with(std::cell::Cell::get),
@@ -759,7 +777,7 @@ mod tests {
             "second sequential scan rereads only the original outside the admission bound"
         );
         cache.clear();
-        hash_with_cache(&mut cache, &f.session, &f.items[0]).unwrap();
+        hash_with_cache(&mut cache, &f.session, &f.items[0], &|| false).unwrap();
         assert_eq!(
             PUBLICATION_IO.with(std::cell::Cell::get).0,
             5,

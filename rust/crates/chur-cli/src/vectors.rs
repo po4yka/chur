@@ -432,7 +432,7 @@ fn recovery_slots(out: &mut Vec<Vector>) -> Result<()> {
         .expect("phrase", json!(phrase.as_str()))
         .expect("word_count", json!(recovery::WORD_COUNT))
         .expect("qr_payload", json!(recovery::to_qr_payload(&recovery_secret).as_str()))
-        .expect("normalized_re_entry", json!(recovery::normalize(&denormalized)))
+        .expect("normalized_re_entry", json!(recovery::normalize(&denormalized).as_str()))
         .note(TEST_ONLY)
         .build(),
     );

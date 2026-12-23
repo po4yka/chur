@@ -217,6 +217,14 @@ pub fn close(handle: Handle) -> Result<Option<Arc<Entry>>> {
     Ok(taken)
 }
 
+pub fn closing(handle: Handle) -> bool {
+    let (index, generation) = split(handle);
+    table()
+        .slots
+        .get(index)
+        .is_none_or(|slot| slot.generation != generation || slot.closing || slot.entry.is_none())
+}
+
 pub fn drain_owned_by(owner: Handle) -> Vec<Arc<Entry>> {
     let _lifecycle = reader_lifecycle();
     let mut frontier = vec![owner];

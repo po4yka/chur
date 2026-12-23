@@ -60,24 +60,26 @@ pub fn to_phrase(secret: &Key) -> Zeroizing<String> {
 
 #[must_use]
 pub fn to_qr_payload(secret: &Key) -> Zeroizing<String> {
-    Zeroizing::new(format!("{QR_PREFIX}{}", to_phrase(secret).as_str()))
+    let phrase = to_phrase(secret);
+    let mut payload = Zeroizing::new(String::with_capacity(QR_PREFIX.len() + phrase.len()));
+    payload.push_str(QR_PREFIX);
+    payload.push_str(&phrase);
+    payload
 }
 
 #[must_use]
-pub fn normalize(input: &str) -> String {
-    let decomposed: String = input.nfkd().collect();
-    decomposed
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+pub fn normalize(input: &str) -> Zeroizing<String> {
+    let mut decomposed = Zeroizing::new(String::with_capacity(input.len()));
+    decomposed.extend(input.nfkd());
+    let lowered = Zeroizing::new(decomposed.to_lowercase());
+    Zeroizing::new(lowered.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 pub fn decode(phrase: &str) -> Result<Key> {
     let normalized = normalize(phrase);
     let normalized = normalized
         .strip_prefix(QR_PREFIX)
-        .unwrap_or(&normalized)
+        .unwrap_or(normalized.as_str())
         .trim();
     let words: Vec<&str> = normalized
         .split(' ')
@@ -210,7 +212,7 @@ mod tests {
         let secret = Key::new([0x5a; KEY_LEN]);
         let canonical = encode(&secret).join(" ");
         let messy = format!("  {}  ", canonical.to_uppercase().replace(' ', "\u{00a0} "));
-        assert_eq!(normalize(&messy), canonical);
+        assert_eq!(normalize(&messy).as_str(), canonical);
         assert_eq!(decode(&messy).unwrap().expose(), secret.expose());
 
         let fullwidth = canonical.replacen('a', "\u{ff41}", 1);

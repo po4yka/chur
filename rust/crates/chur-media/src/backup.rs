@@ -14,16 +14,17 @@ use chur_format::backup::{
 };
 use chur_format::catalog_export::ChunkSource;
 use chur_format::constants::{
-    BACKUP_VERSION_V1, BACKUP_VERSION_V2, CONTAINER_VERSION_V1, ObjectState, SlotType, VaultState,
+    BACKUP_VERSION_V1, BACKUP_VERSION_V2, CONTAINER_VERSION_V1, ObjectState, SlotType, StreamKind,
+    VaultState,
 };
 use chur_format::container::{PublicPreamble as ContainerPreamble, StreamIdentity, StreamReader};
 use chur_format::descriptor::VaultDescriptor;
 use chur_sync_protocol::identity::DeviceIdentityEnvelope;
 use zeroize::Zeroizing;
 
-use crate::keys;
 use crate::progress::{self, Progress};
 use crate::store::ContainerFile;
+use crate::{integrity, keys};
 
 const CONTAINER_HEAD_MAX: usize = 65_536;
 
@@ -103,6 +104,41 @@ pub fn create(
     now_ms: u64,
     progress: &mut impl Progress,
 ) -> Result<BackupSummary> {
+    let first = create_once(session, destination, now_ms, progress);
+    let damaged = first.as_ref().is_err_and(|error| {
+        matches!(
+            error.status(),
+            ChurStatus::ObjectCorrupt | ChurStatus::ObjectIncomplete | ChurStatus::NotFound
+        )
+    });
+    if !damaged || !drop_damaged_derivatives(session, progress)? {
+        return first;
+    }
+    create_once(session, destination, now_ms, progress)
+}
+
+fn drop_damaged_derivatives(session: &mut Session, progress: &impl Progress) -> Result<bool> {
+    let mut objects = std::collections::BTreeSet::new();
+    store::for_each_stream_ordered(session.catalog_ref()?, |object_id, stream| {
+        if stream.stream_kind != StreamKind::Original {
+            objects.insert(*object_id);
+        }
+        Ok(())
+    })?;
+    let mut dropped = 0;
+    for object_id in &objects {
+        dropped +=
+            integrity::drop_damaged_derivatives(session, object_id, &|| progress.cancelled())?;
+    }
+    Ok(dropped > 0)
+}
+
+fn create_once(
+    session: &mut Session,
+    destination: &mut (impl Write + Seek),
+    now_ms: u64,
+    progress: &mut impl Progress,
+) -> Result<BackupSummary> {
     session.checkpoint_catalog()?;
 
     let snapshot = CatalogSnapshot::create(session, progress)?;
@@ -168,21 +204,7 @@ pub fn create(
             ObjectCorrupt,
             "a backup cannot include an object marked corrupt"
         );
-        let object_key = keys::object_key(session, object_id)?;
-        let file = ContainerFile::open(&root_dir, &store_id, &stream.container_path_id)?;
-        let identity = StreamIdentity {
-            object_id: *object_id,
-            stream_id: stream.stream_id,
-            stream_kind: stream.stream_kind,
-            stream_revision: stream.stream_revision,
-        };
-        let mut reader = StreamReader::open(file, &object_key, &identity)?;
-        reader.verify_complete_with(&|| progress.cancelled())?;
-        ensure!(
-            reader.read_final_commit()?.ordered_chunk_commitment() == &stream.final_commitment,
-            ObjectCorrupt,
-            "a container's final commit contradicts its catalog stream"
-        );
+        integrity::verify_stream(session, stream, &|| progress.cancelled())?;
         let entry = inventory_entry(&root_dir, &store_id, object_id, stream)?;
         content_length = content_length.saturating_add(entry.ciphertext_length);
         committer.add_stream(&entry)
@@ -927,7 +949,7 @@ fn restore_inner(
     if let Err(error) =
         vault::install_descriptor(root_dir, &entry_name, &local, &root_secret, password)
     {
-        if error.status() == ChurStatus::Conflict {
+        if matches!(root_dir.registry_entry(&entry_name).try_exists(), Ok(false)) {
             let _ = std::fs::remove_dir_all(root_dir.vault(&store_id));
         }
         return Err(error);

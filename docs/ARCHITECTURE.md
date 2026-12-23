@@ -753,7 +753,9 @@ claim and checks the registry again. Creation and restore remove the marker
 and sync the directory before they publish the descriptor. An interruption
 in that interval can leave an unregistered directory. Preserve it for recovery.
 Validate the descriptor before publication. A subsequent failure to sync the
-registry must not trigger deletion of a published store.
+registry must not trigger deletion of a published store. If restore returns an
+error and the registry entry does not exist, restore deletes its unpublished
+vault directory.
 
 The Rust maintenance module owns retention and deletion recovery. An object
 page can exclude expired items without deleting files or running a checkpoint.

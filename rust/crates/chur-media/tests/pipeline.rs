@@ -592,6 +592,32 @@ fn a_derived_asset_round_trips_and_sets_the_thumbnail_flag() {
     );
     let read = derived::read(&session, &object_id, StreamKind::ThumbnailSmall).expect("read");
     assert_eq!(read.as_slice(), thumbnail.as_slice());
+
+    let replacement = plaintext(3_000);
+    derived::put(
+        &mut session,
+        &object_id,
+        StreamKind::ThumbnailSmall,
+        320,
+        240,
+        &replacement,
+        NOW,
+    )
+    .expect("replacement");
+    let read = derived::read(&session, &object_id, StreamKind::ThumbnailSmall).expect("reread");
+    assert_eq!(read.as_slice(), replacement.as_slice());
+    assert_eq!(
+        store::streams(session.catalog_ref().unwrap(), &object_id)
+            .unwrap()
+            .len(),
+        2
+    );
+    let containers: usize =
+        std::fs::read_dir(session.root_dir().objects(&session.object_store_id()))
+            .unwrap()
+            .map(|shard| std::fs::read_dir(shard.unwrap().path()).unwrap().count())
+            .sum();
+    assert_eq!(containers, 2, "a replaced thumbnail left its container");
 }
 
 #[test]

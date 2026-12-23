@@ -80,8 +80,12 @@ pub fn put(
         bytes,
         now_ms,
     )?;
-    store::put_derived_asset(session.catalog()?, &sealed.asset, &sealed.stream)?;
+    let superseded = store::put_derived_asset(session.catalog()?, &sealed.asset, &sealed.stream)?;
     journal::close(session.catalog()?, &sealed.transaction_id)?;
+    let store_id = session.object_store_id();
+    for container in &superseded {
+        crate::store::unlink_container(session.root_dir(), &store_id, container)?;
+    }
     Ok(sealed.stream.stream_id)
 }
 

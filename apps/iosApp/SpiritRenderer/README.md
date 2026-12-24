@@ -6,13 +6,13 @@ The standard `Chur.xcodeproj` and `project.yml` include this renderer. No altern
 
 ## Build
 
-Use the repository's Apple/Rust/Kotlin prerequisites from DEVELOPMENT.md. The normal app prebuild runs `stage-filament.sh`, which invokes `prepare-filament.sh`, verifies the official Filament 1.77.3 SDK SHA-256 and stages the selected device/Simulator archives in DERIVED_FILE_DIR. There are no credentials, developer-account changes or newly generated signing identities.
+Use the repository's Apple/Rust/Kotlin prerequisites from DEVELOPMENT.md. The normal app prebuild runs `stage-filament.sh`, which invokes `prepare-filament.sh`, verifies the official Filament 1.82.0 SDK SHA-256 and stages the selected device/Simulator archives in DERIVED_FILE_DIR. There are no credentials, developer-account changes or newly generated signing identities.
 
     xcodebuild -project apps/iosApp/Chur.xcodeproj -scheme Chur \
       -configuration Debug -destination 'generic/platform=iOS Simulator' \
       CODE_SIGNING_ALLOWED=NO build
 
-An already-downloaded archive can be supplied with `FILAMENT_ARCHIVE=/path/to/filament-v1.77.3-ios.tgz`; the same checksum is mandatory. `.vendor/` is ignored. Project source and checked-in PBX settings must stay in sync. Do not commit downloaded libraries or build outputs.
+An already-downloaded archive can be supplied with `FILAMENT_ARCHIVE=/path/to/filament-v1.82.0-ios.tgz`; the same checksum is mandatory. `.vendor/` is ignored. Project source and checked-in PBX settings must stay in sync. Do not commit downloaded libraries or build outputs.
 
 ## Runtime and validation
 

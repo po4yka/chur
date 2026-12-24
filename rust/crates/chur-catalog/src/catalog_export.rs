@@ -7,7 +7,7 @@ use chur_format::constants::{
     CATALOG_FORMAT_VERSION_V18, CATALOG_FORMAT_VERSION_V19, ObjectState,
 };
 use rusqlite::Connection;
-use rusqlite::types::{ToSqlOutput, ValueRef};
+use rusqlite::types::ValueRef;
 
 use crate::db::{CatalogDb, map_sqlite};
 use crate::schema;
@@ -250,13 +250,11 @@ pub fn import(
                     );
                     values.push(value);
                 }
-                let bound = values.iter().map(|value| {
-                    ToSqlOutput::Borrowed(match value {
-                        Value::Null => ValueRef::Null,
-                        Value::Integer(integer) => ValueRef::Integer(*integer),
-                        Value::Text(text) => ValueRef::Text(text.as_bytes()),
-                        Value::Blob(bytes) => ValueRef::Blob(bytes),
-                    })
+                let bound = values.iter().map(|value| match value {
+                    Value::Null => ValueRef::Null,
+                    Value::Integer(integer) => ValueRef::Integer(*integer),
+                    Value::Text(text) => ValueRef::Text(text.as_bytes()),
+                    Value::Blob(bytes) => ValueRef::Blob(bytes),
                 });
                 statement
                     .execute(rusqlite::params_from_iter(bound))

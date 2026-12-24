@@ -1,9 +1,9 @@
+ml-kem 0.3.4
 const-oid 0.10.3
 der 0.8.3
 keccak 0.2.2
 kem 0.3.0
 ml-dsa 0.1.2
-ml-kem 0.3.4
 module-lattice 0.2.4
 pkcs8 0.11.0
 sha3 0.12.0

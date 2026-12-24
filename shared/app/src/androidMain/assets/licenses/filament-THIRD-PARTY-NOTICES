@@ -1,5 +1,5 @@
-Filament 1.80.1 runtime dependency license notices
-Sources are from https://github.com/google/filament/tree/v1.80.1
+Filament 1.82.0 runtime dependency license notices
+Sources are from https://github.com/google/filament/tree/v1.82.0
 This conservative inventory includes runtime support dependencies that may be
 compiled out on an individual backend. It is not a statement that every listed
 component is linked into every platform. Filament itself is Apache-2.0; see filament-LICENSE.

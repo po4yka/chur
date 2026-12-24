@@ -61,11 +61,11 @@ A crash at any step must reopen into old valid state, resumable migration, or ex
 
 ### Current catalog and ABI
 
-Fresh catalogs use schema v11 (`0x000b`). Versioned extensions cover [v6 sharing indexes](../format/CATALOG_SCHEMA_V6.md), [v7 album hierarchy](../format/CATALOG_SCHEMA_V7.md), [v8 Trash](../format/CATALOG_SCHEMA_V8.md), [v9 local notes](../format/CATALOG_SCHEMA_V9.md), [v10 content search](../format/CATALOG_SCHEMA_V10.md), and [v11 pending album additions](../format/CATALOG_SCHEMA_V11.md). Unlock and backup restore run authenticated sequential migrations; interrupted migrations must resume safely. An older writer must refuse a newer catalog.
+Fresh catalogs use schema v19 (`0x0013`). The [format index](../README.md#formats) lists the versioned extension for each schema from v2 to v19. Unlock and backup restore run authenticated sequential migrations; interrupted migrations must resume safely. An older writer must refuse a newer catalog.
 
-Native ABI 2.24 is separate from the catalog version. Documents, audio artwork, Recently added, album breadcrumbs, and incoming shares reuse existing object/container fields; they do not allocate a new container version. Selective and external archives use existing CHURBAK1 framing and independent vault identities.
+Native ABI 7.4 is separate from the catalog version. Documents, audio artwork, Recently added, album breadcrumbs, and incoming shares reuse existing object/container fields; they do not allocate a new container version. Selective and external archives use existing CHURBAK1 framing and independent vault identities.
 
-The physical SQLCipher snapshot used by current backup is a known divergence from the canonical-export requirement. Cross-build portability needs an approved resolution and restore evidence; do not treat a same-build round trip as a migration or compatibility guarantee. See [release gates](RELEASE_GATES.md).
+Backup version 2 carries the logical catalog export of [`BACKUP_FORMAT_V2.md`](../format/BACKUP_FORMAT_V2.md), not a SQLCipher page image. Restore also reads version 1. Restore of a version 2 package on each supported platform still needs evidence. Do not treat a same-platform round trip as a compatibility guarantee. See [release gates](RELEASE_GATES.md).
 
 ## 5. Object/container migrations
 

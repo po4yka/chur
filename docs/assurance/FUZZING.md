@@ -146,7 +146,7 @@ Language-level integration tests supplement native fuzz harnesses.
 
 ## 10. CI cadence
 
-The enforcing workflow, its owner, and the rule that applies until it exists are stated once in [`RELEASE_GATES.md`](RELEASE_GATES.md#enforcement). The `fuzz` job of that workflow runs the smoke pass below on every pull request. The three cadences under it are still unenforced: no scheduled run, no release-candidate campaign, and no external fuzzing service is configured.
+The enforcing workflow and its owner are stated once in [`RELEASE_GATES.md`](RELEASE_GATES.md#enforcement). The `fuzz` job of that workflow runs the smoke pass below on every pull request. The three cadences under it are still unenforced: no scheduled run, no release-candidate campaign, and no external fuzzing service is configured.
 
 - short deterministic smoke fuzz on every PR touching target code, enforced;
 - longer scheduled runs on default branch;

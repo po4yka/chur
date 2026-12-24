@@ -1,5 +1,7 @@
 # Internal recipient and signature vectors
 
+> **Status:** Experimental; internal post-quantum profile
+
 Go 1.27.4 generated the binary hybrid HPKE and ML-DSA fixtures with its standard library. The Rust integration test reads the files directly. All repeated-byte seeds below are public test data.
 
 | File | Origin |

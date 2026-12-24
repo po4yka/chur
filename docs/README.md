@@ -83,8 +83,9 @@ Document status describes a whole document. Individual statements inside a docum
 - [`product/CONTENT_SEARCH.md`](product/CONTENT_SEARCH.md) — local text extraction, English/Russian OCR, encrypted index, retries, and limits.
 - [`product/EXTERNAL_FILE_ENCRYPTION.md`](product/EXTERNAL_FILE_ENCRYPTION.md) — external sources to independent CHURBAK1 archives without library import.
 - [`product/INCOMING_SHARES.md`](product/INCOMING_SHARES.md) — Android share intents, iOS encrypted ingress queue, and confirmed vault import.
+- [`product/MARKDOWN_NOTES.md`](product/MARKDOWN_NOTES.md) — shared source editor, offline preview, attachments, organization, and history for public and private notes.
 - [`product/APP_ICON_ACTIONS.md`](product/APP_ICON_ACTIONS.md) — Home Screen Import, Search, Lock and hide, and New private note; authenticated one-time routing.
-
+- [`INTERACTIVE_SPIRIT.md`](INTERACTIVE_SPIRIT.md) — the Chur companion in the public shell: controls, rendering, and lifecycle.
 - [`product/DISCREET_MODE.md`](product/DISCREET_MODE.md) — public shell, launcher, notifications, recents, external surfaces, and product claims.
 - [`product/AUDIO_ARTWORK.md`](product/AUDIO_ARTWORK.md) — embedded audio covers, bounded derivation, encrypted storage, playback, and concealment.
 - [`product/ALBUM_NAVIGATION.md`](product/ALBUM_NAVIGATION.md) — album paths, ancestor and child links, Back, catalog changes, and session lifetime.
@@ -132,7 +133,9 @@ Document status describes a whole document. Individual statements inside a docum
 - [`format/CATALOG_SCHEMA_V18.md`](format/CATALOG_SCHEMA_V18.md) — trusted retention time.
 - [`format/CATALOG_SCHEMA_V19.md`](format/CATALOG_SCHEMA_V19.md) — issuer membership generation marks.
 - [`format/NOTE_PACKAGE_V1.md`](format/NOTE_PACKAGE_V1.md) — portable plaintext note source and attachments.
+- [`format/LIVE_PHOTO_BUNDLE_V1.md`](format/LIVE_PHOTO_BUNDLE_V1.md) — one Original stream that holds all resources of a Live Photo.
 - [`format/BACKUP_FORMAT_V1.md`](format/BACKUP_FORMAT_V1.md)
+- [`format/BACKUP_FORMAT_V2.md`](format/BACKUP_FORMAT_V2.md) — portable catalog export and record commitment; a delta of version 1.
 - [`format/TEST_VECTORS.md`](format/TEST_VECTORS.md)
 
 ## Interop
@@ -140,6 +143,7 @@ Document status describes a whole document. Individual statements inside a docum
 The complete platform documents are [`ANDROID.md`](ANDROID.md) and [`IOS.md`](IOS.md), at tier 6 of the hierarchy above; these focused contracts define the cross-platform boundary they implement, and the platform documents defer to them for the boundary itself.
 
 - [`interop/FFI_CONTRACT.md`](interop/FFI_CONTRACT.md)
+- [`interop/FFI_INTERNAL_PQ.md`](interop/FFI_INTERNAL_PQ.md) — ABI 8.4 supplement for the internal post-quantum build.
 - [`interop/ANDROID_INTEGRATION.md`](interop/ANDROID_INTEGRATION.md)
 - [`interop/IOS_INTEGRATION.md`](interop/IOS_INTEGRATION.md)
 - [`interop/MEDIA_PIPELINE.md`](interop/MEDIA_PIPELINE.md)
@@ -164,6 +168,29 @@ The complete platform documents are [`ANDROID.md`](ANDROID.md) and [`IOS.md`](IO
 - [`assurance/SECURITY_FIXES_2026-10-16.md`](assurance/SECURITY_FIXES_2026-10-16.md) — dated security correction evidence.
 - [`assurance/ANDROID_DATA_AT_REST_AUDIT_2026-10-21.md`](assurance/ANDROID_DATA_AT_REST_AUDIT_2026-10-21.md) — dated audit of Android storage, encryption, keys, and data exposure, with the commit that closes each finding.
 - [`assurance/P2_CORRECTIONS_2026-10-17.md`](assurance/P2_CORRECTIONS_2026-10-17.md) — five feature-review corrections and regression coverage.
+- [`assurance/SECURITY_P2_FIXES_2026-10-22.md`](assurance/SECURITY_P2_FIXES_2026-10-22.md) — three encryption security corrections.
+- [`assurance/ALBUM_ORGANIZATION_VALIDATION_20261017.md`](assurance/ALBUM_ORGANIZATION_VALIDATION_20261017.md) — album organization validation.
+- [`assurance/OCR_AUDIT_2026-10-17.md`](assurance/OCR_AUDIT_2026-10-17.md) — content search and OCR audit with corrections.
+- [`assurance/UI_RUNTIME_ACCEPTANCE_2026-10-17.md`](assurance/UI_RUNTIME_ACCEPTANCE_2026-10-17.md) — Android UI runtime acceptance and ANR investigation.
+- [`assurance/NOTES_AUDIT_2026-10-18.md`](assurance/NOTES_AUDIT_2026-10-18.md) — public and private notes audit from before the Markdown implementation.
+- [`assurance/PET_ONBOARDING_VALIDATION_2026-10-22.md`](assurance/PET_ONBOARDING_VALIDATION_2026-10-22.md) — local validation of the pet shell and guided onboarding.
+- [`assurance/PUBLIC_UTILITIES_VALIDATION_2026-10-22.md`](assurance/PUBLIC_UTILITIES_VALIDATION_2026-10-22.md) — local validation of the public utilities.
+- [`assurance/VIDEO_ACCEPTANCE_2026-10-21.md`](assurance/VIDEO_ACCEPTANCE_2026-10-21.md) — extended video acceptance.
+- [`assurance/VIDEO_HDR_OUTPUT_2026-10-21.md`](assurance/VIDEO_HDR_OUTPUT_2026-10-21.md) — native HDR output acceptance.
+- [`assurance/VIDEO_PERFORMANCE_2026-10-21.md`](assurance/VIDEO_PERFORMANCE_2026-10-21.md) — encrypted video performance observations.
+
+## Research
+
+These dated files are background for later decisions. They are not requirements and do not describe the current implementation.
+
+- [`assurance/APP_STORE_READINESS_RESEARCH_2026-10-20.md`](assurance/APP_STORE_READINESS_RESEARCH_2026-10-20.md) — App Store readiness.
+- [`assurance/NOTES_EDITOR_LIBRARIES_RESEARCH_2026-10-18.md`](assurance/NOTES_EDITOR_LIBRARIES_RESEARCH_2026-10-18.md) — notes editor and Markdown libraries.
+- [`assurance/NOTES_FEATURE_PARITY_RESEARCH_2026-10-18.md`](assurance/NOTES_FEATURE_PARITY_RESEARCH_2026-10-18.md) — notes feature parity.
+- [`research/APP_ICON_ACTIONS_2026-10-18.md`](research/APP_ICON_ACTIONS_2026-10-18.md) — app icon actions.
+- [`research/ASTRACRYPT_REUSE_2026-10-16.md`](research/ASTRACRYPT_REUSE_2026-10-16.md) — reuse of AstraCrypt ideas.
+- [`research/IPHONE_DUO_PLATFORM_2026-10-20.md`](research/IPHONE_DUO_PLATFORM_2026-10-20.md) — iPhone Duo platform behavior.
+- [`research/IPHONE_DUO_ADAPTATION_2026-10-20.md`](research/IPHONE_DUO_ADAPTATION_2026-10-20.md) — iPhone Duo adaptation plan.
+- [`research/LIQUID_GLASS_KMP_2026-10-18.md`](research/LIQUID_GLASS_KMP_2026-10-18.md) — Liquid Glass and Android glass rendering.
 
 ## Direct peer synchronization
 
@@ -171,10 +198,11 @@ The complete platform documents are [`ANDROID.md`](ANDROID.md) and [`IOS.md`](IO
 - [`adr/0067-signed-peer-transcript-with-x25519.md`](adr/0067-signed-peer-transcript-with-x25519.md) — peer protocol version 2: signed device transcript and X25519.
 - [`sync/DEVICE_PAIRING.md`](sync/DEVICE_PAIRING.md) — device enrollment and pairing.
 - [`sync/OBJECT_KEY_GRANTS.md`](sync/OBJECT_KEY_GRANTS.md) — current object-key grant protocol.
-
+- [`sync/PEER_PROTOCOL_V3.md`](sync/PEER_PROTOCOL_V3.md) — peer transport of the internal post-quantum build.
 - [`sync/PEER_TRUST_MODEL.md`](sync/PEER_TRUST_MODEL.md)
 - [`sync/DEVICE_IDENTITY.md`](sync/DEVICE_IDENTITY.md)
 - [`sync/OPERATION_LOG.md`](sync/OPERATION_LOG.md)
+- [`sync/OPERATION_PAYLOAD_V1.md`](sync/OPERATION_PAYLOAD_V1.md) — byte-exact operation payload.
 - [`sync/SYNC_PROTOCOL_V1.md`](sync/SYNC_PROTOCOL_V1.md)
 - [`sync/ROLLBACK_PROTECTION.md`](sync/ROLLBACK_PROTECTION.md)
 - [`sync/CONFLICT_RESOLUTION.md`](sync/CONFLICT_RESOLUTION.md)
@@ -186,13 +214,15 @@ The complete platform documents are [`ANDROID.md`](ANDROID.md) and [`IOS.md`](IO
 ## Decisions
 
 - [`adr/README.md`](adr/README.md) — ADR format and index.
-- ADR-0001 through ADR-0033 record the foundational ownership, chunking, envelope, catalog, decoy, FFI, local-first, container-freeze, label-registry, canonical-tuple, descriptor-authentication, import-journal, constant-allocation, sync-causality, C-ABI, supported-device, backup-framing, record-layout, parser-limit, tie-break, chain-hash, checkpoint, revocation, envelope-AAD, password-KDF, deletion-ordering, query-surface, recovery-encoding, vault-discovery, CI-ownership, provisioning, and server-model decisions. Number 0015 was not used.
+- The [ADR index](adr/README.md#index) lists every decision and its status.
 
 ## Test vectors
 
-The repository-level [`test-vectors/`](../test-vectors/README.md) directory will contain deterministic compatibility fixtures. Vector files, not examples embedded in prose, are the machine-readable interoperability authority.
+The repository-level [`test-vectors/`](../test-vectors/README.md) directory contains deterministic compatibility fixtures. Vector files, not examples in prose, are the machine-readable interoperability authority.
 
-It currently holds only the two scaffold READMEs. The `manifest.json` and the fixture groups diagrammed in [`format/TEST_VECTORS.md`](format/TEST_VECTORS.md) §1 land with the first `chur-cli` vector generator, which is a Phase 0 deliverable. Until then no document may cite a vector file as settled evidence.
+- [`v1/`](../test-vectors/v1/README.md) — the generated v1 vectors. `chur-cli` writes and verifies them.
+- [`compatibility/classical-vault/`](../test-vectors/compatibility/classical-vault/README.md) — a historical vault that current applications must open.
+- [`internal-pq/`](../test-vectors/internal-pq/README.md) — independent recipient and signature vectors for the internal post-quantum profile.
 
 ## Change process
 

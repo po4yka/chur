@@ -4,7 +4,7 @@ index 919c544f..45319a90 100644
 +++ b/test-vectors/v1/README.md
 @@ -2,6 +2,8 @@
  
- > **Status:** Generated. `manifest.json` and the fixtures beside it are produced by `chur-cli` and are the interoperability authority for v1 canonical bytes.
+ > **Status:** Accepted. `chur-cli` generates `manifest.json` and the fixtures beside it. They are the interoperability authority for v1 canonical bytes.
  
 +This internal checkout retains the v1 index schema. The v2 entries describe the post-quantum records. The draft uses the base commit in `spec_commit` and identifies the working-tree generator in `generator.commit`. [Internal profile](../../docs/adr/0073-internal-post-quantum-profile.md)
 +

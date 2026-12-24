@@ -337,7 +337,7 @@ Module boundaries MUST prevent feature modules from importing platform-native ke
 
 | Area | Current implementation |
 | --- | --- |
-| Shared UI | Kotlin 2.4.21, Compose Multiplatform 1.13.0, Material 3 |
+| Shared UI | Kotlin 2.5.0, Compose Multiplatform 1.13.0, Material 3 |
 | Navigation/state | shared route state, controllers, StateFlow, UDF |
 | Composition | explicit host construction; private owners bound to a session generation |
 | Device sync | Direct native TCP and authenticated peer frames |

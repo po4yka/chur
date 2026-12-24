@@ -62,7 +62,7 @@ The iOS target MUST NOT own:
 | Bundle identifier | `dev.po4yka.chur` |
 | Primary platform target | iOS 26 design baseline; deployment target iOS 18.0, frozen by [ADR-0017](adr/0017-freeze-the-supported-device-set.md) |
 | Native language | Swift toolchain from Xcode 27.1 or later; source settings in `project.yml` |
-| Shared language | Kotlin 2.4.21 / K2 |
+| Shared language | Kotlin 2.5.0 / K2 |
 | Shared UI | Compose Multiplatform 1.13.0 |
 | Host UI | UIKit app/scene delegates and native vault navigation/tab chrome, shared Compose content |
 | Navigation/state | shared route state, controllers, StateFlow, UDF |

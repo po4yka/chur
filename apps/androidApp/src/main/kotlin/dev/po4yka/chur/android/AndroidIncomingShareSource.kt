@@ -112,7 +112,7 @@ internal class AndroidIncomingShareSource(
         )
     }
 
-    override fun close() = synchronized(lock) {
+    override fun close(): Unit = synchronized(lock) {
         if (closed) return
         closed = true
         textSources.forEach { runCatching { it.close() } }

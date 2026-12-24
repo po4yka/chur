@@ -64,7 +64,7 @@ Android MUST NOT own:
 | Compile SDK | Android API 37.1 |
 | Target SDK | Android API 37 |
 | Minimum SDK | API 29, frozen by [ADR-0017](adr/0017-freeze-the-supported-device-set.md) |
-| Kotlin | Kotlin 2.4.21 / K2 |
+| Kotlin | Kotlin 2.5.0 / K2 |
 | UI | Compose Multiplatform 1.13.0 with Haze 2 vault chrome, hosted by a thin Android shell |
 | Navigation | shared route state in `shared/app` |
 | State | controllers, StateFlow, Flow, UDF |

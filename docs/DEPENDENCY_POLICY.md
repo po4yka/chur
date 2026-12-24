@@ -74,13 +74,13 @@ Security-critical additions require a dedicated reviewer.
 
 ## Haze 2 Android navigation material
 
-The Android source set of `shared/app` uses the exact **2.1.0** release of
+The Android source set of `shared/app` uses the exact **2.3.0** release of
 `dev.chrisbanes.haze:haze`, `haze-blur`, and `haze-glass`. These render navigation
 material over shared Compose content. iOS uses UIKit and does not link Haze.
 The alternative evaluated was Kyant Backdrop; implementing and maintaining a
 second custom optics engine would add unnecessary rendering and lifecycle code.
 
-- **Owner and license:** [Chris Banes / Haze](https://github.com/chrisbanes/haze/tree/2.1.0),
+- **Owner and license:** [Chris Banes / Haze](https://github.com/chrisbanes/haze/tree/2.3.0),
   Apache-2.0. Preserve the upstream license and applicable notices in distribution.
   Release/source inspection is not an independent security audit.
 - **Scope:** Android graphics and Compose runtime dependencies; no Rust or C ABI
@@ -88,16 +88,16 @@ second custom optics engine would add unnecessary rendering and lifecycle code.
   runtime network request is required by this integration. Resolve transitives
   through the checked-in Gradle lockfiles. Dependency updates remain deliberate.
 - **Resolved Android graph:** the three direct modules also bring
-  `haze-utils:2.1.0` and their Android variants. The combined Markdown/Haze
-  Android runtime locks select Activity 1.13.0,
-  Core 1.19.1, AndroidX and JetBrains Lifecycle 2.11.0, Tracing 2.0.5,
+  `haze-utils:2.3.0` and their Android variants. The combined Markdown/Haze
+  Android runtime locks select Activity 1.13.1,
+  Core 1.19.1, AndroidX Lifecycle 2.11.1, JetBrains Lifecycle 2.11.0, Tracing 2.0.5,
   and NavigationEvent 1.1.0. Core compile/metadata entries remain at 1.18.0;
   the higher runtime resolution preserves Haze's constraint. Collection keeps
   its 1.6.0 Android compile resolution and resolves to 1.7.0 at Android
   runtime and in common dependency metadata. The Compose Multiplatform catalog
-  pin is 1.13.0 and the Kotlin pin remains 2.4.21. Haze adds no iOS
+  pin is 1.13.0 and the Kotlin pin is 2.5.0. Haze adds no iOS
   renderer artifacts or change to stored vault formats. The four reviewed
-  Android 2.1.0 AARs total 1,292,605 downloaded bytes and contain no `jni/` or
+  Android 2.3.0 AARs total 1,543,114 downloaded bytes and contain no `jni/` or
   `prefab/` entries; this is not a measurement of the final APK size increase.
 - **Runtime policy:** API 33+ uses AGSL glass, API 31–32 uses RenderEffect blur,
   and API 29–30 uses opaque surfaces. Increased contrast uses opaque surfaces.
@@ -203,6 +203,13 @@ iOS adds nothing: `AVFoundation` is part of the platform, and the resource-loade
 - **Telemetry:** none. The library writes only `Log` lines about provider lookup, which carry no vault data.
 - **Removal plan:** the seam is `SystemSecurity.kt` in the Android host and one optional field of `VaultUiState`. Removing the library removes that file and hides the row.
 
+### `androidx.biometric` 1.4.0, Android only
+
+- **Change:** 1.1.0 becomes 1.4.0. The device slot continues to use `BiometricPrompt` with a `FragmentActivity`, a `CryptoObject`, and the same authenticators.
+- **Reason:** `androidx.core` 1.18 and 1.19 made `FingerprintManagerCompat` do nothing. `androidx.biometric` 1.1.0 uses that class on API 29, which is the minimum SDK. `androidx.core` 1.20.0 restores the class, and `androidx.biometric` 1.4.0 has its own implementation.
+- **License and telemetry:** Apache 2.0. The library adds no telemetry.
+- **Update and removal:** test the device slot with an enrolled fingerprint on API 29 and on the target API. The seam is `DeviceSlot.android.kt`.
+
 ### `proptest` 1.12, Rust tests only
 
 - **Capability:** property tests in `chur-format/tests/properties.rs`. They check round trips over arbitrary values and the `CANONICAL_ENCODING_V1.md` §8 rule that an accepted input, also one with a changed byte, re-encodes to the same bytes. The unit tests pin boundary values, and the fuzz targets check only that a parser does not panic.
@@ -240,6 +247,14 @@ SQLCipher/OpenSSL/FFmpeg/libheif-like dependencies require:
 - release artifact verification.
 
 Do not download executable dependencies during a release build from mutable URLs.
+
+### OpenSSL 4.0 for SQLCipher
+
+- **Change:** `openssl-src` 300.6.1 (OpenSSL 3.6.3) becomes 400.0.3 (OpenSSL 4.0.4). `libsqlite3-sys` 0.41 brings SQLCipher 4.21.0 on SQLite 3.54.1.
+- **Reason:** OpenSSL 3.6 reached its end of support on 2026-11-01. The 4.0 series gets fixes until 2027-05-14. The crate has no release for the 3.5 long-term series after 3.5.5.
+- **Not selected:** `openssl-src` 400.1.0 contains OpenSSL 4.1.0. It does not contain the 4.1.1 fixes of 2026-12-01.
+- **Compatibility:** the catalog format does not change. The classical vault tests on Android and iOS open a vault that an earlier release made.
+- **Update:** an unrestricted `cargo update` selects 400.1.0. Use `cargo update -p openssl-src --precise <version>` until a crate release contains OpenSSL 4.1.1 or later.
 
 ## Build scripts and plugins
 

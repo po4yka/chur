@@ -1,5 +1,7 @@
 # Catalog schema v13: note-owned encrypted attachments
 
+> **Status:** Accepted implementation contract; security release gates remain separate
+
 Version `0x000d` adds `private_note_attachments` to the Rust-owned SQLCipher catalog. Both filenames and payload bytes stay inside SQLCipher; no plaintext path, disk thumbnail cache, media-original row, network URL loader, or new encryption format is introduced.
 
 Each row has a parent `note_id` foreign key with `ON DELETE CASCADE`, a note-scoped 16-byte `attachment_id`, validated filename, sniffed MIME and `data BLOB`. The compound primary key is `(note_id, attachment_id)`. Files are limited to 8 MiB each, 16 MiB combined, and 32 rows per note. Filenames are basenames of at most 240 UTF-8 bytes without path separators, colon, control characters, or dot components. Native import validates these rules independently of the host, including unique IDs and MIME signatures. PNG, JPEG, GIF, WebP and PDF signatures receive their safe MIME; other files remain `application/octet-stream`. MIME is not proof of a decodable or harmless document, and preview decoding has separate resource bounds.

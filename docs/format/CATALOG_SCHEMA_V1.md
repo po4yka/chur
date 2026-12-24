@@ -2,7 +2,7 @@
 
 > **Status:** Proposed normative logical schema. The v1 catalog has two representations and no third: a physical SQLCipher schema for the live local database, and the canonical serialization of [`CANONICAL_ENCODING_V1.md`](CANONICAL_ENCODING_V1.md) when exported into a portable backup. The engine is decided in [ADR-0038](../adr/0038-adopt-sqlcipher-as-the-v1-catalog-engine.md), which records the build, linkage, WAL, and migration evidence; performance on a device from [ADR-0017](../adr/0017-freeze-the-supported-device-set.md) and backup correctness remain outstanding.
 
-This is the base schema. Physical extensions through [v14](CATALOG_SCHEMA_V14.md) add sharing indexes, album organization, Trash, private notes, local content search, pending album additions, explicit note format, note-owned attachments, organization, and bounded recovery. Current writers use v14; this document retains the base records and query contract.
+This is the base schema. Physical extensions through [v19](CATALOG_SCHEMA_V19.md) add sharing indexes, album organization, Trash, private notes, local content search, pending album additions, explicit note format, note-owned attachments, organization, bounded recovery, peer-only pairing, compatible video, playback positions, trusted time, and issuer marks. Current writers use v19; this document retains the base records and query contract.
 
 The private catalog is Rust-owned. It stores queryable private metadata, object and collection relationships, key envelopes, journals, integrity state, and synchronization projections. Room and DataStore never open or mirror it.
 
@@ -108,7 +108,7 @@ An object row carries two independent enums and this specification is the author
 
 Proven corruption is a lifecycle change, not an integrity value: a check that proves corruption sets `state` to `CORRUPT`. Quarantine is the opposite case and stays an integrity value, because an absent container is a fact about this device rather than a verdict on the object. Two names used by lower-authority documents are values of neither enum: `Incoming` is the `stage` of an `ImportTransaction` row, §11, and a purged object is the absence of the row after garbage collection, §14.1.
 
-Transitions: `ACTIVE` to `TRASHED` to `ACTIVE` is the recoverable local path; `ACTIVE`, `TRASHED`, or `CORRUPT` to `DELETING` to `TOMBSTONED` is irreversible. `ACTIVE` to `CORRUPT` is terminal except for permanent deletion. A received shared object can move between `ACTIVE` and `SHARED_DELETED` only by accepted collection DeleteObject and RestoreObject operations. `SHARED_DELETED` is excluded from deletion garbage collection, and its key and container remain available for restore. `integrity_summary` changes only while `state` is `ACTIVE`.
+Transitions: `ACTIVE` to `TRASHED` to `ACTIVE` is the recoverable local path; `ACTIVE`, `TRASHED`, or `CORRUPT` to `DELETING` to `TOMBSTONED` is irreversible. `ACTIVE` to `CORRUPT` is terminal except for permanent deletion. The user can also discard a corrupt local replica. This erases its local keys and container, writes no tombstone, and publishes no purge. A later peer exchange can supply a verified replacement. A received shared object can move between `ACTIVE` and `SHARED_DELETED` only by accepted collection DeleteObject and RestoreObject operations. `SHARED_DELETED` is excluded from deletion garbage collection, and its key and container remain available for restore. `integrity_summary` changes only while `state` is `ACTIVE`.
 
 The user-facing states of [`../../DESIGN.md`](../../DESIGN.md) §20.1 are derived from the pair and are never stored:
 
@@ -202,7 +202,9 @@ The journal shares the catalog transaction domain, so a chunk-index reservation 
 
 ## 12. Scratch journal
 
-Tracks opaque protected plaintext scratch entries for cleanup. It must not store user-facing filename unless encrypted within the private catalog and required for export semantics.
+The `scratch_entries` table is reserved. No current code writes a row, and startup cleanup deletes the whole scratch directory, per [`../security/PLAINTEXT_LIFECYCLE.md`](../security/PLAINTEXT_LIFECYCLE.md).
+
+A future journal tracks opaque protected plaintext scratch entries for cleanup. It must not store user-facing filename unless encrypted within the private catalog and required for export semantics.
 
 ## 13. Integrity records
 
@@ -220,7 +222,7 @@ Retention: in a vault with no enrolled peer device a tombstone may be discarded 
 
 Shared content keys use [disposable object-key grants](../sync/OBJECT_KEY_GRANTS.md). `object_key_requests` stores one object-bound private prekey per authenticated pending object. Both `object_key_requests` and `pending_object_keys` have the primary key `(collection_id, object_id)`. `pending_object_keys` stores a local envelope until atomic activation removes that same scoped row. `issued_object_key_grants` contains public request and grant bytes only. Signed commit and rewrap records contain key commitments, never object-key envelopes. Deletion also destroys the object's private request and pending envelope. A shared object's local tombstone is retained to prevent a new request after replay.
 
-Local own-device pairing uses `device_pairing_pending` for the public request, locally encrypted fresh private identity, signed approval and authenticated credential payload, plus a finalized flag. `device_pairing_approvals` stores idempotent source responses and their actual transport token. Portable snapshots exclude both tables. Finalization clears the pending private envelope atomically with ordinary identity installation. `device_pairing_revocations` stores only signed public retry artifacts. See [DEVICE_PAIRING.md](../sync/DEVICE_PAIRING.md).
+Local own-device pairing uses `device_pairing_pending` for the public request, locally encrypted fresh private identity, signed approval and authenticated credential payload, plus a finalized flag. `device_pairing_approvals` stores idempotent source responses. Portable snapshots exclude both tables. Finalization clears the pending private envelope atomically with ordinary identity installation. `device_pairing_revocations` stores only signed public retry artifacts. See [DEVICE_PAIRING.md](../sync/DEVICE_PAIRING.md).
 
 ### 14.1 Deletion transaction
 
@@ -276,7 +278,7 @@ The connection sets the cipher parameters explicitly after the key and before it
 
 Within an unlocked encrypted database, ordinary indexes over the entities of §1 serve the timeline, album, favourite, tag, and search scopes. §16.1 fixes the projection every page returns, §16.2 the query and its paging, §16.3 the indexes those scopes require, §16.4 search, and §16.5 what a persisted catalog still leaks.
 
-Search in v1 is a bounded query over the entities of §1 — media objects, metadata revisions, albums, and tags — served by the ordinary indexes of §16.3 and by the in-database FTS5 table of §16.4. v1 defines no separate index file and no key domain of its own, so search adds no artifact and no leakage surface beyond the ones this section already states: it lives inside the catalog and is protected by the catalog key domain of §15. Query text is session-scoped and is never written to the catalog. An OCR, face, or embedding index is a new persisted artifact and requires its own `catalog_format_version` step, key domain, leakage analysis, and ADR. [`../../DESIGN.md`](../../DESIGN.md) §12.2 owns presentation only.
+Search in v1 is a bounded query over the entities of §1 — media objects, metadata revisions, albums, and tags — served by the ordinary indexes of §16.3 and by the in-database FTS5 table of §16.4. v1 defines no separate index file and no key domain of its own, so search adds no artifact and no leakage surface beyond the ones this section already states: it lives inside the catalog and is protected by the catalog key domain of §15. Query text is session-scoped and is never written to the catalog. The OCR text index of [v10](CATALOG_SCHEMA_V10.md) is inside the same catalog and key domain. A face or embedding index is a new persisted artifact and requires its own `catalog_format_version` step, key domain, leakage analysis, and ADR. [`../../DESIGN.md`](../../DESIGN.md) §12.2 owns presentation only.
 
 ### 16.1 Object projection
 
@@ -309,7 +311,7 @@ ObjectQueryV1
     scope     timeline | album(album_id) | favorites | tag(tag_id) | search | quarantine | trash
     terms     optional UTF-8 text intersected with any scope, required for search
     kinds     u16 bitmask of media kinds, 0 for every kind
-    sort      capture_desc (default) | capture_asc | import_desc
+    sort      capture_desc (default) | capture_asc | import_desc | album_manual (since v7)
     cursor    opaque, empty for the first page
     limit     1 to 500, default 200
 ```
@@ -360,10 +362,10 @@ The two indexes that start with `object_id` in `object_tags` and `album_membersh
 
 v1 search is a SQLite FTS5 table inside the same SQLCipher database. It is not `LIKE` scanning and not a separate index file. `LIKE '%term%'` cannot use any index, so it is a full scan of every metadata revision and misses the first-content budget of [`../assurance/PERFORMANCE_BUDGETS.md`](../assurance/PERFORMANCE_BUDGETS.md) at the object limit of §21; FTS5 is a compile-time module of the SQLite that SQLCipher already builds, so it adds no dependency and its pages get the same at-rest encryption as every other page.
 
-- the indexed columns are the original filename, the caption, and the object's tag names; nothing else is tokenized;
+- the indexed columns are the original filename, the caption, the object's tag names, and, since [v10](CATALOG_SCHEMA_V10.md), the recognized content text; nothing else is tokenized;
 - the tokenizer is `unicode61` with `remove_diacritics 2`, and a prefix index of 2 and 3 characters serves as-you-type queries;
 - a row is reindexed in the transaction that activates a metadata revision or changes a tag, so the index never outlives the revision it describes;
-- the `SearchKey` of [`../security/KEY_HIERARCHY.md`](../security/KEY_HIERARCHY.md) §3 is not used in v1. It stays reserved for the separate encrypted index segments that OCR, face, and embedding indexes will need.
+- the `SearchKey` of [`../security/KEY_HIERARCHY.md`](../security/KEY_HIERARCHY.md) §3 is not used in v1. It stays reserved for the separate encrypted index segments that face and embedding indexes can need. The OCR text index of v10 is in the catalog and uses its key domain.
 
 ### 16.5 Leakage
 

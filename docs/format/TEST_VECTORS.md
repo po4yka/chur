@@ -9,6 +9,8 @@ Deterministic vectors are the interoperability authority for canonical bytes and
 ```text
 test-vectors/
 ├── README.md
+├── compatibility/
+├── internal-pq/
 └── v1/
     ├── README.md
     ├── manifest.json
@@ -29,6 +31,8 @@ test-vectors/
     ├── collection-operations/
     └── negative/
 ```
+
+A group directory exists only when one of its vectors has a fixture file. `compatibility/` holds a complete classical test vault, and `internal-pq/` holds the vectors of the internal post-quantum profile. They are not part of the v1 manifest.
 
 Binary fixtures use exact bytes. JSON manifests describe inputs/expected results but are not themselves canonical protocol encodings.
 
@@ -134,7 +138,6 @@ chur-cli compatibility tests
 Android instrumentation/unit tests
 Kotlin common tests for error/API mapping
 Swift/iOS integration tests
-future server protocol tests
 ```
 
 Kotlin/Swift may invoke Rust to parse private formats; platform tests still verify packaging, byte transport, and expected results.

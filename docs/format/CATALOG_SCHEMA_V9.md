@@ -26,7 +26,7 @@ Create, save, pin, unpin, Trash, Restore, and purge commit their row/search chan
 
 A catalog holds at most 10000 notes including Trash. Note title/body reject NUL. Search accepts at most 256 UTF-8 bytes and 32 whitespace-separated terms. User terms become escaped literal prefixes; they cannot inject FTS syntax. Pages hold 1–100 summaries and truncate body previews to 160 Unicode scalar values. Complete bodies are returned only by the get/save/change surfaces.
 
-A keyset cursor is 65 bytes: catalog generation u64, query fingerprint 32 bytes, pinned u8, updated time u64, and note identifier 16 bytes. Integer fields use big endian. The fingerprint uses the registered `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V1` tag over the query bytes and Trash flag. It detects query/generation mismatch; it is not a keyed authorization token. The application binds cursors to its unlocked session and never persists them.
+A keyset cursor is 65 bytes: catalog generation u64, query fingerprint 32 bytes, pinned u8, updated time u64, and note identifier 16 bytes. Integer fields use big endian. The fingerprint uses the registered `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V1` tag over the query bytes and Trash flag. Catalog v14 replaces this tag with `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V2`, which also binds the folder and tag filters. It detects query/generation mismatch; it is not a keyed authorization token. The application binds cursors to its unlocked session and never persists them.
 
 ## Migration and backup
 

@@ -98,7 +98,7 @@ Users verify a device through:
 - comparison on an existing authorized device;
 - recovery-mediated approval.
 
-Peer-displayed names alone are not proof. Which of these is required and which is optional is fixed by [`PEER_TRUST_MODEL.md`](PEER_TRUST_MODEL.md).
+Peer-displayed names alone are not proof. [`PEER_TRUST_MODEL.md`](PEER_TRUST_MODEL.md) requires the user to compare the approval fingerprint on both devices.
 
 ## 6. Private-key protection
 
@@ -180,7 +180,7 @@ The pair (`final_accepted_device_sequence`, `final_accepted_operation_digest`) i
 After acceptance:
 
 - future root/collection envelopes are not issued to device;
-- collection keys rotate per [`REVOCATION.md`](REVOCATION.md) §3;
+- the collection epochs do not change, per [`REVOCATION.md`](REVOCATION.md) §2;
 - subsequent direct sessions reject the revoked device once the revocation is known;
 - old signatures remain verifiable;
 - previously downloaded keys/plaintext remain outside enforceable deletion.

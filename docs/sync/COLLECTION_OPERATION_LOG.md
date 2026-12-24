@@ -81,7 +81,7 @@ Revocation advances the collection epoch and rewraps active object keys. Remaini
 - permission, revocation, epoch reset, restart, and malicious relay behavior;
 - Android, iOS, and CLI consumption of the same vectors.
 
-## 7. Permanent source deletion
+## 8. Permanent source deletion
 
 `DeleteObject` and `RestoreObject` retain the recoverable shared lifecycle. `PurgeObject` permanently removes the original. Only an active source-vault device can author it. The receiver retains its permanent local tombstone across epochs, restarts, and backups made after erasure. It must not issue another object-key request for that identifier.
 

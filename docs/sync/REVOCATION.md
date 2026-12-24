@@ -2,7 +2,7 @@
 
 > **Status:** Accepted normative policy; Phase 3 implements device revocation and Phase 4 owns sharing revocation
 
-The types in §1 do not all ship together. Device revocation (§2), credential rotation, and peer transport-token revocation are required by Gate 5 in [`../assurance/RELEASE_GATES.md`](../assurance/RELEASE_GATES.md) and ship with Phase 3, because a vault that can enrol a second device can lose one. Member revocation, permission downgrade, collection-grant revocation, and multi-recipient rewrap are required by Gate 6 and ship with Phase 4.
+The types in §1 do not all ship together. Device revocation (§2), credential rotation, and refusal of peer sessions with a revoked device are required by Gate 5 in [`../assurance/RELEASE_GATES.md`](../assurance/RELEASE_GATES.md) and ship with Phase 3, because a vault that can enrol a second device can lose one. Member revocation, permission downgrade, collection-grant revocation, and multi-recipient rewrap are required by Gate 6 and ship with Phase 4.
 
 Revocation prevents future authorized access and operation acceptance. It cannot force deletion of keys or plaintext already obtained by an authorized device or recipient.
 
@@ -14,7 +14,7 @@ Revocation prevents future authorized access and operation acceptance. It cannot
 - collection grant revocation;
 - recovery/credential rotation;
 - compromised object/collection/root key response;
-- peer transport token revocation.
+- refusal of peer sessions with a revoked device.
 
 These have different scopes and must not share ambiguous UI language.
 
@@ -26,7 +26,7 @@ A signed membership operation removes the device. Clients then:
 - reject every operation signed by it above the accepted revocation point, unconditionally and regardless of when the peer delivers it;
 - stop issuing root/collection envelopes;
 - keep the collection epochs. A device of the same vault holds the vault root key, and a new collection key is wrapped by that root key. Thus, a new epoch gives no protection from that device;
-- revoke peer auth tokens;
+- refuse each peer session with the revoked device;
 - preserve old signatures for historical verification;
 - warn if forked unseen operations exist.
 

@@ -1,6 +1,6 @@
 # Chur Password Profile
 
-> **Status:** Proposed normative password-to-KEK profile; the Argon2id floor of §4 is frozen and is also the v1 default, and calibration may only raise a parameter. The exact password input maximum is outstanding.
+> **Status:** Proposed normative password-to-KEK profile; the Argon2id floor of §4 is frozen and is also the v1 default, and calibration may only raise a parameter. The maximum encoded password length is 1024 bytes.
 
 ## 1. Purpose
 

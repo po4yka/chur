@@ -134,7 +134,7 @@ A caller requesting playback may accept `RANGE_VERIFIED`; export, backup, or mig
 - re-open a session after `SESSION_EXPIRED` rather than reviving a handle;
 - do not retry `RESOURCE_LIMIT_EXCEEDED` with the same input;
 - retry `KDF_MEMORY_UNAVAILABLE` only on a new user action, and only with the same parameters; reducing them is forbidden by `security/PASSWORD_PROFILE.md` §6;
-- never retry `SYNC_CHAIN_FORK` or `SYNC_HEAD_ROLLBACK`. Both are security states that persist until the fork state of [`sync/ROLLBACK_PROTECTION.md`](sync/ROLLBACK_PROTECTION.md) §4 clears, and a retry loop against an equivocating server is the failure they exist to prevent.
+- never retry `SYNC_CHAIN_FORK` or `SYNC_HEAD_ROLLBACK`. Both are security states that persist until the fork state of [`sync/ROLLBACK_PROTECTION.md`](sync/ROLLBACK_PROTECTION.md) §4 clears, and a retry loop against an equivocating peer is the failure they exist to prevent.
 
 ## Logging severity
 
@@ -149,7 +149,7 @@ A caller requesting playback may accept `RANGE_VERIFIED`; export, backup, or mig
 
 ## Wire and persistence compatibility
 
-Error codes are not persisted inside encrypted content unless a versioned format explicitly includes an integrity state. Sync protocol errors use separate versioned wire codes. Unknown remote codes map to `INTERNAL_FAILURE` or `NETWORK_FAILURE` without weakening validation. `SYNC_CHAIN_FORK` and `SYNC_HEAD_ROLLBACK` are local verdicts and are never adopted from a remote code, so a server can neither induce them nor suppress them.
+Error codes are not persisted inside encrypted content unless a versioned format explicitly includes an integrity state. Sync protocol errors use separate versioned wire codes. Unknown remote codes map to `INTERNAL_FAILURE` or `NETWORK_FAILURE` without weakening validation. `SYNC_CHAIN_FORK` and `SYNC_HEAD_ROLLBACK` are local verdicts and are never adopted from a remote code, so a peer cannot set or suppress them with an error code.
 
 ## Testing
 

@@ -1,6 +1,6 @@
 # Object Key Envelope v1
 
-> **Status:** Proposed normative format; the 142-byte record layout of §1 is frozen by [ADR-0025](../adr/0025-freeze-the-object-key-envelope-aad.md) and [ADR-0019](../adr/0019-freeze-remaining-v1-record-layouts.md). Deterministic vectors are outstanding.
+> **Status:** Proposed normative format; the 142-byte record layout of §1 is frozen by [ADR-0025](../adr/0025-freeze-the-object-key-envelope-aad.md) and [ADR-0019](../adr/0019-freeze-remaining-v1-record-layouts.md). Deterministic vectors are in [`test-vectors/v1`](../../test-vectors/v1/README.md); the test cases that they do not cover remain outstanding.
 
 `ObjectKeyEnvelopeV1` wraps one random `ObjectKey` under a Security Collection key. It is mutable and stored separately from the immutable media container so collection changes and sharing can rewrap keys without re-encrypting media.
 

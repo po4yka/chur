@@ -1,6 +1,6 @@
 # Key Slot Bodies v1
 
-> **Status:** Proposed normative format; the four `slot_body` layouts of §3 to §6 and their AAD tuples are frozen by [ADR-0036](../adr/0036-freeze-the-v1-key-slot-bodies.md). Deterministic vectors are outstanding.
+> **Status:** Proposed normative format; the four `slot_body` layouts of §3 to §6 and their AAD tuples are frozen by [ADR-0036](../adr/0036-freeze-the-v1-key-slot-bodies.md). Deterministic vectors are in [`test-vectors/v1`](../../test-vectors/v1/README.md); the test cases that they do not cover remain outstanding.
 
 [`VAULT_DESCRIPTOR_V1.md`](VAULT_DESCRIPTOR_V1.md) §7 gives every key slot a fixed 34-byte header and one length-prefixed `slot_body`, and states that the body schema is selected by `slot_type` and owned elsewhere. This document is that owner. [`../security/KEY_SLOTS.md`](../security/KEY_SLOTS.md) stays authoritative for slot behaviour, policy, and lifecycle; this document fixes the bytes.
 

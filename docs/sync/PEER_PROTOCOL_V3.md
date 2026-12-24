@@ -1,5 +1,7 @@
 # Internal peer transport version 3
 
+> **Status:** Experimental; internal post-quantum profile, [ADR-0073](../adr/0073-internal-post-quantum-profile.md)
+
 The isolated post-quantum build offers one foreground invitation. Ordinary release devices use the [version-2 peer protocol](../adr/0067-signed-peer-transcript-with-x25519.md). The invitation text is
 `chur-p2p3/IPv4:port#secret_hex`. The secret is 32 random bytes. Only the
 literal interface address goes to the listener. An unversioned invitation or

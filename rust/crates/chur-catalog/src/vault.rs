@@ -445,8 +445,9 @@ pub fn unlock_with_android_keystore(
             Err(error) => return Err(error),
         };
         let candidate = root_secret.duplicate();
-        if let Ok(session) = finish_unlock(root_dir, &name, &bytes, candidate, now_ms, lock) {
-            return Ok(session);
+        match finish_unlock(root_dir, &name, &bytes, candidate, now_ms, lock) {
+            Err(error) if error.status() == ChurStatus::AuthenticationFailed => {}
+            outcome => return outcome,
         }
     }
     if conflict {
@@ -2649,6 +2650,31 @@ mod tests {
                 .expect("unlock")
                 .vault_id(),
             vault_id
+        );
+    }
+
+    #[test]
+    fn a_damaged_catalog_is_not_reported_as_a_wrong_keystore_key() {
+        let root_dir = scratch();
+        let mut session = make(&root_dir);
+        let catalog = root_dir.catalog(
+            &session.descriptor.object_store.opaque_root_path_id,
+            &session.descriptor.catalog.opaque_catalog_path_id,
+        );
+        let enrollment = session.begin_android_keystore_slot().expect("begin");
+        let (nonce, wrapped) = keystore_wrap(&enrollment.aad, enrollment.root_secret.expose());
+        session
+            .finish_android_keystore_slot(nonce, wrapped)
+            .expect("finish");
+        drop(session);
+        let material = android_keystore_material(&root_dir).expect("material");
+        let root = keystore_unwrap(&material[0]).expect("root");
+        std::fs::remove_file(&catalog).expect("remove the catalog");
+        std::fs::create_dir(&catalog).expect("block the catalog path");
+
+        assert_ne!(
+            rejection(unlock_with_android_keystore(&root_dir, &root, 1)),
+            ChurStatus::AuthenticationFailed
         );
     }
 

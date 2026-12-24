@@ -80,8 +80,11 @@ pub fn put(
         bytes,
         now_ms,
     )?;
-    store::put_derived_asset(session.catalog()?, &sealed.asset, &sealed.stream)?;
+    let superseded = store::put_derived_asset(session.catalog()?, &sealed.asset, &sealed.stream)?;
     journal::close(session.catalog()?, &sealed.transaction_id)?;
+    for stream_id in &superseded {
+        let _ = crate::import::discard_retired_stream(session, stream_id);
+    }
     Ok(sealed.stream.stream_id)
 }
 

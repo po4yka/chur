@@ -48,8 +48,11 @@ fun userCopy(status: ChurStatus): String = when (status) {
         )
     ChurStatus.SYNC_HEAD_ROLLBACK ->
         utilityText(
-            "The other device sent older data than this device already accepted, so Chur does not apply it.",
-            "Другое устройство отправило более старые данные. Чур не применил их.",
+            "The other device sent older data than this device already accepted, so Chur does not apply it. " +
+                "If this repeats, keep one device. Set up the other one again from a backup of the kept device, then pair it.",
+            "Другое устройство отправило более старые данные. Чур не применил их. " +
+                "Если это повторяется, оставьте одно устройство. Настройте другое заново из резервной копии " +
+                "оставленного, затем выполните сопряжение.",
         )
     ChurStatus.UNSUPPORTED_VERSION,
     ChurStatus.UNSUPPORTED_SUITE,
@@ -111,6 +114,14 @@ fun recoveryCopy(status: ChurStatus): String = when (status) {
     ChurStatus.PLATFORM_KEY_INVALIDATED,
     ChurStatus.RECOVERY_REQUIRED,
     -> utilityText("That phrase did not open a vault.", "Эта фраза не открыла хранилище.")
+    else -> userCopy(status)
+}
+
+fun deletionCopy(status: ChurStatus): String = when (status) {
+    ChurStatus.RECOVERY_REQUIRED -> utilityText(
+        "This device cannot delete permanently yet. A vault restored from a backup needs approval from another device first.",
+        "Это устройство пока не может удалять безвозвратно. Хранилище, восстановленное из резервной копии, сначала должно получить подтверждение другого устройства.",
+    )
     else -> userCopy(status)
 }
 

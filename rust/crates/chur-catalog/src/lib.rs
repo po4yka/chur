@@ -14,6 +14,7 @@ pub mod paths;
 pub mod playback;
 pub mod query;
 mod receive_queue;
+mod replay;
 pub(crate) mod row;
 pub mod schema;
 pub mod sharing;

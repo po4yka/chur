@@ -181,6 +181,8 @@ Albums are logical groupings. Membership operations are revisioned and synchroni
 
 Asset kinds include thumbnail, preview, poster frame, waveform, OCR, faces, and embeddings. Each binds to object and source content revision so stale derivatives cannot be presented as current.
 
+A new derivative of the same kind and source revision replaces the earlier one. The transaction that activates the new stream deletes the earlier stream row and writes a `DEAD` import journal row for its container. The runtime then deletes the container and closes the journal row. If the runtime stops before that, reconciliation at the next unlock deletes the container. A derivative can be made again from the original. Thus, a damaged or missing derivative is deleted with its row, and it does not change the state of the object.
+
 ## 11. Import journal
 
 The import journal is a catalog table, not a separate file or directory. It also tracks derived stream writes under the same temporary and committed path ID. A derived stream reuses its existing object key, so its journal row has no `envelope_body`. Reconciliation checks the exact stream and container IDs before it treats a row as activated. An `ImportTransaction` row is the journal record of [`OBJECT_CONTAINER_V1.md`](OBJECT_CONTAINER_V1.md) §14.1, and §14.2 to §14.4 govern its durability ordering, resume, and abandonment.
@@ -266,7 +268,7 @@ The catalog key reaches SQLCipher through the raw-key pragma. It is already a fu
 
 The connection sets the cipher parameters explicitly after the key and before it reads the first page: `cipher_page_size = 4096`, `cipher_hmac_algorithm = HMAC_SHA512`, `cipher_kdf_algorithm = PBKDF2_HMAC_SHA512`, `kdf_iter = 256000`, and `cipher_plaintext_header_size = 0`. These are the SQLCipher 4 defaults, and every catalog written before they were pinned uses them. A SQLCipher update that changes its defaults therefore does not change the page format. A change to these values is a format change and needs a migration.
 
-`synchronous` is `FULL` and `journal_mode` is `WAL`. The pair is required rather than preferred, because §11 makes a journal reservation durable only under a mode that survives power loss, and `NORMAL` in WAL mode returns from a commit once the write reaches the operating system.
+`synchronous` is `FULL` and `journal_mode` is `WAL`. The pair is required rather than preferred, because §11 makes a journal reservation durable only under a mode that survives power loss, and `NORMAL` in WAL mode returns from a commit once the write reaches the operating system. `fullfsync` and `checkpoint_fullfsync` are `ON`, because on Apple systems `fsync` does not make the drive write its cache to permanent storage. The two settings have no effect on other systems.
 
 [ADR-0038](../adr/0038-adopt-sqlcipher-as-the-v1-catalog-engine.md) records the build, size, linkage, WAL, licensing, and migration evidence. Performance and energy on a device from [ADR-0017](../adr/0017-freeze-the-supported-device-set.md), and backup correctness, are still outstanding.
 
@@ -337,17 +339,20 @@ Rows with `state` `DELETING` or `TOMBSTONED` are never returned. Rows with `stat
 
 ### 16.3 Required indexes
 
-The first four bullets hold the five indexes that cover a scope under a sort, so a page is a range scan and never a sort; the remaining five serve lookups that are not query scopes:
+The first four bullets hold the five indexes that cover a scope under a sort, so a page is a range scan and never a sort; the remaining seven serve lookups that are not query scopes:
 
 - `objects(state, capture_time_ms, object_id)` and `objects(state, import_time_ms, object_id)`;
 - `album_memberships(album_id, capture_time_ms, object_id)`;
 - `favorites(capture_time_ms, object_id)`;
 - `object_tags(tag_id, capture_time_ms, object_id)`;
+- `object_tags(object_id, tag_id)` and `album_memberships(object_id, album_id)`;
 - `object_streams(object_id, stream_kind)`;
 - `derived_assets(object_id, kind, source_content_revision)`;
 - `object_key_envelopes(object_id, status)`;
 - `import_transactions(stage)`;
 - `tombstones(authored_ms)`.
+
+The two indexes that start with `object_id` in `object_tags` and `album_memberships` do not change the format version. Each open of a current catalog creates them if they are absent.
 
 `capture_time_ms` is duplicated into the album-membership and favourite rows so those scopes do not join before sorting. The copy is rewritten in the same transaction that activates a metadata revision changing the capture time, per §8.1, so it cannot drift.
 

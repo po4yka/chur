@@ -450,8 +450,9 @@ pub unsafe extern "C" fn chur_vault_change_password(
             InvalidInput,
             "a password change takes the password factor"
         );
-        let password =
-            unsafe { crate::api::borrow_bytes(request.secret, request.secret_length)? }.to_vec();
+        let password = zeroize::Zeroizing::new(
+            unsafe { crate::api::borrow_bytes(request.secret, request.secret_length)? }.to_vec(),
+        );
         with_session_mut(&entry, |session| {
             session.replace_password(&password, Argon2Params::v1_default())
         })
@@ -921,28 +922,8 @@ pub unsafe extern "C" fn chur_album_place_objects(
             InvalidInput,
             "the album output is null"
         );
-        let byte_count = usize::try_from(object_count)
-            .ok()
-            .and_then(|count| count.checked_mul(16))
-            .ok_or_else(|| {
-                Error::new(
-                    ChurStatus::ResourceLimitExceeded,
-                    "the selection length overflows",
-                )
-            })?;
-        let length = u32::try_from(byte_count).map_err(|_| {
-            Error::new(
-                ChurStatus::ResourceLimitExceeded,
-                "the selection length overflows",
-            )
-        })?;
-        let bytes = unsafe { crate::api::borrow_bytes(object_ids, length)? };
-        let objects = bytes
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .map(|chunk| Id::new(*chunk))
-            .collect::<Result<Vec<_>>>()?;
+        // SAFETY: the caller supplies `object_count * 16` readable bytes.
+        let objects = unsafe { selection_ids(object_ids, object_count)? };
         let now = crate::api::now_ms();
         let album = if target.is_none() {
             let bytes = unsafe { crate::api::borrow_bytes(name, name_length)? };
@@ -1006,19 +987,8 @@ pub unsafe extern "C" fn chur_album_remove_objects(
         );
         let entry = registry::get(session, Kind::Session)?;
         let album = Id::from_slice(unsafe { crate::api::borrow_bytes(album_id, 16)? })?;
-        let length = object_count.checked_mul(16).ok_or_else(|| {
-            Error::new(
-                ChurStatus::ResourceLimitExceeded,
-                "the selection length overflows",
-            )
-        })?;
-        let bytes = unsafe { crate::api::borrow_bytes(object_ids, length)? };
-        let objects = bytes
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .map(|chunk| Id::new(*chunk))
-            .collect::<Result<Vec<_>>>()?;
+        // SAFETY: the caller supplies `object_count * 16` readable bytes.
+        let objects = unsafe { selection_ids(object_ids, object_count)? };
         with_album_mutation(
             &entry,
             chur_catalog::own_sync::AlbumMutation::Remove(&album, &objects),

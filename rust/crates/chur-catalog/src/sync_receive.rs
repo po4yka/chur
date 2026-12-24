@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use chur_core::{ChurStatus, Error, Id, Result, ensure};
 use chur_crypto::{Key, Nonce, random};
@@ -16,6 +17,7 @@ use chur_sync_protocol::{KeyDirectory, KeyDomain};
 
 use crate::CatalogDb;
 use crate::db::{from_sqlite_integer, map_sqlite};
+use crate::replay::Replay;
 use crate::sync_log::DurableOperationLog;
 use crate::{sharing, sync_keys, sync_log, sync_membership, sync_rotation};
 
@@ -141,30 +143,29 @@ pub fn provision_local_identity(
     Ok((enrollment, operation))
 }
 
-pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<MaterializedState> {
-    let devices = crate::sync_log::device_ids(db)?;
-    let operation_count = db
-        .connection()
-        .query_row("SELECT count(*) FROM sync_operations", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map_err(|error| map_sqlite(error, "accepted operations could not be counted"))?;
-    let operation_count =
-        from_sqlite_integer(operation_count, "the accepted operation count is malformed")?;
-    let mut next_sequence = devices
-        .iter()
-        .copied()
-        .map(|device_id| (device_id, 1))
-        .collect::<BTreeMap<_, _>>();
-    let mut restored = 0;
-    let mut state = MaterializedState::new();
-    let membership = sync_membership::load(db)?;
-    let mut pruned_since = BTreeMap::<Id, u64>::new();
+#[derive(Default)]
+pub(crate) struct StateReplay {
+    state: Arc<MaterializedState>,
+    pruned_since: BTreeMap<Id, u64>,
+}
 
-    while restored < operation_count {
+pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<MaterializedState> {
+    materialized_state(db, keys).map(Arc::unwrap_or_clone)
+}
+
+pub(crate) fn materialized_state(
+    db: &CatalogDb,
+    keys: &KeyDirectory,
+) -> Result<Arc<MaterializedState>> {
+    let devices = crate::sync_log::device_ids(db)?;
+    let membership = sync_membership::load(db)?;
+    let cached = db.state_replay.take();
+    let mut replay: Replay<StateReplay> = Replay::resume(db, cached, membership.as_ref())?;
+
+    while !replay.finished() {
         let mut progressed = false;
         for device_id in &devices {
-            let sequence = next_sequence[device_id];
+            let sequence = replay.next(device_id)?;
             let Some((operation, stored_digest)) =
                 crate::sync_log::operation_at(db, device_id, sequence)?
             else {
@@ -186,7 +187,7 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                     }
                     _ => head.device_sequence(),
                 };
-                next_sequence.get(head.device_id()).copied().unwrap_or(1) - 1 < required
+                replay.restored(head.device_id()) < required
             }) {
                 continue;
             }
@@ -194,16 +195,21 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                 chur_sync_protocol::operation_log::OperationLog::observes_pruned_revocation(
                     &operation, m,
                 )
-            }) || pruned_since
+            }) || replay
+                .value
+                .pruned_since
                 .get(device_id)
                 .is_some_and(|first| *first < sequence)
                 || operation.observed_heads().iter().any(|head| {
-                    pruned_since
+                    replay
+                        .value
+                        .pruned_since
                         .get(head.device_id())
                         .is_some_and(|first| *first <= head.device_sequence())
                 });
             let payload = OperationPayload::open_for_operation(&operation, keys)
                 .map_err(corrupt_materialized_state)?;
+            let state = Arc::make_mut(&mut replay.value.state);
             if let PayloadBody::RevokeDevice(record) = payload.body() {
                 state.record_revocation(&operation, record);
             }
@@ -232,23 +238,13 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
                 }
             }
             if pruned {
-                pruned_since.entry(*device_id).or_insert(sequence);
+                replay
+                    .value
+                    .pruned_since
+                    .entry(*device_id)
+                    .or_insert(sequence);
             }
-            next_sequence.insert(
-                *device_id,
-                sequence.checked_add(1).ok_or_else(|| {
-                    Error::new(
-                        ChurStatus::CatalogCorrupt,
-                        "an accepted operation sequence overflowed",
-                    )
-                })?,
-            );
-            restored = restored.checked_add(1).ok_or_else(|| {
-                Error::new(
-                    ChurStatus::CatalogCorrupt,
-                    "the accepted operation count overflowed",
-                )
-            })?;
+            replay.advance(*device_id, sequence, stored_digest);
             progressed = true;
         }
         ensure!(
@@ -257,6 +253,8 @@ pub fn load_materialized_state(db: &CatalogDb, keys: &KeyDirectory) -> Result<Ma
             "accepted content history has a missing or cyclic cause"
         );
     }
+    let state = Arc::clone(&replay.value.state);
+    db.state_replay.replace(Some(replay));
     Ok(state)
 }
 

@@ -734,7 +734,11 @@ pub fn activate_metadata_revision(db: &mut CatalogDb, revision: &MetadataRevisio
     })
 }
 
-pub fn put_derived_asset(db: &mut CatalogDb, asset: &DerivedAsset, stream: &Stream) -> Result<()> {
+pub fn put_derived_asset(
+    db: &mut CatalogDb,
+    asset: &DerivedAsset,
+    stream: &Stream,
+) -> Result<Vec<Id>> {
     asset.check()?;
     stream.check()?;
     ensure!(
@@ -744,6 +748,94 @@ pub fn put_derived_asset(db: &mut CatalogDb, asset: &DerivedAsset, stream: &Stre
     );
     db.transaction(|transaction| {
         put_derived_asset_in(transaction, asset, stream)?;
+        let superseded = superseded_streams(transaction, &asset.object_id)?;
+        for stream_id in &superseded {
+            retire_stream(transaction, stream_id)?;
+        }
+        bump_generation(transaction)?;
+        Ok(superseded)
+    })
+}
+
+fn superseded_streams(transaction: &Transaction<'_>, object_id: &Id) -> Result<Vec<Id>> {
+    let mut statement = transaction
+        .prepare(
+            "SELECT stream_id FROM object_streams
+              WHERE object_id = ?1 AND stream_kind <> ?2
+                AND stream_id NOT IN (SELECT stream_id FROM derived_assets WHERE object_id = ?1)",
+        )
+        .map_err(|error| map_sqlite(error, "the superseded streams could not be prepared"))?;
+    let rows = statement
+        .query_map(
+            params![
+                object_id.as_bytes().as_slice(),
+                i64::from(StreamKind::Original.value())
+            ],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .map_err(|error| map_sqlite(error, "the superseded streams could not be read"))?;
+    let mut streams = Vec::new();
+    for row in rows {
+        let stream =
+            row.map_err(|error| map_sqlite(error, "a superseded stream could not be read"))?;
+        streams.push(Id::from_slice(&stream)?);
+    }
+    Ok(streams)
+}
+
+fn retire_stream(transaction: &Transaction<'_>, stream_id: &Id) -> Result<()> {
+    transaction
+        .execute(
+            "INSERT INTO import_transactions (
+                 transaction_id, temp_path_id, object_id, stream_id, stream_kind,
+                 stream_revision, envelope_generation, envelope_body, nonce_prefix,
+                 chunk_size, manifest_length, reserved_index, expected_length,
+                 source_seekable, stage, opened_ms
+             ) SELECT stream_id, container_path_id, object_id, stream_id, stream_kind,
+                      stream_revision, 1, NULL, zeroblob(16),
+                      chunk_size, 0, NULL, NULL, 0, ?2, 0
+                 FROM object_streams WHERE stream_id = ?1",
+            params![
+                stream_id.as_bytes().as_slice(),
+                i64::from(crate::journal::Stage::Dead.value())
+            ],
+        )
+        .map_err(|error| map_sqlite(error, "the retired stream could not be journaled"))?;
+    transaction
+        .execute(
+            "DELETE FROM object_streams WHERE stream_id = ?1",
+            [stream_id.as_bytes().as_slice()],
+        )
+        .map(|_| ())
+        .map_err(|error| map_sqlite(error, "the derived stream could not be removed"))
+}
+
+pub fn remove_derived_stream(db: &mut CatalogDb, stream: &Stream) -> Result<()> {
+    ensure!(
+        stream.stream_kind != StreamKind::Original,
+        InvalidInput,
+        "an original stream is not a derived stream"
+    );
+    db.transaction(|transaction| {
+        transaction
+            .execute(
+                "DELETE FROM derived_assets WHERE stream_id = ?1",
+                [stream.stream_id.as_bytes().as_slice()],
+            )
+            .map_err(|error| map_sqlite(error, "the derived asset could not be removed"))?;
+        retire_stream(transaction, &stream.stream_id)?;
+        transaction
+            .execute(
+                "UPDATE objects
+                    SET thumbnail_ready = EXISTS(
+                        SELECT 1 FROM derived_assets WHERE object_id = ?1 AND kind = ?2)
+                  WHERE object_id = ?1",
+                params![
+                    stream.object_id.as_bytes().as_slice(),
+                    i64::from(StreamKind::ThumbnailSmall.value())
+                ],
+            )
+            .map_err(|error| map_sqlite(error, "the thumbnail flag could not be rewritten"))?;
         bump_generation(transaction)
     })
 }

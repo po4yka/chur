@@ -296,6 +296,13 @@ fn the_whole_product_flow_runs_through_the_boundary() {
         OK
     );
     assert_eq!(page(session, 2, album_id, b"").objects.len(), 1);
+    let strangers: Vec<u8> = (1..=5_000u128).flat_map(u128::to_be_bytes).collect();
+    assert_eq!(
+        status(unsafe {
+            chur_album_remove_objects(session, album_id.as_ptr(), strangers.as_ptr(), 5_000)
+        }),
+        ChurStatus::Conflict
+    );
 
     let mut albums = vec![0u8; 4_096];
     assert_eq!(
@@ -404,6 +411,24 @@ fn the_whole_product_flow_runs_through_the_boundary() {
         OK,
     );
     assert_eq!(page(session, 2, album_id, b"").objects.len(), 0);
+    let unknown: Vec<u8> = (1..=4_097u128).flat_map(u128::to_be_bytes).collect();
+    assert_eq!(
+        status(unsafe {
+            chur_album_place_objects(
+                session,
+                nested.as_ptr(),
+                core::ptr::null(),
+                0,
+                zero.as_ptr(),
+                zero.as_ptr(),
+                unknown.as_ptr(),
+                4_097,
+                0,
+                nested.as_mut_ptr(),
+            )
+        }),
+        ChurStatus::NotFound,
+    );
     assert_eq!(
         unsafe {
             chur_album_place_objects(

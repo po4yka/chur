@@ -27,6 +27,21 @@ while IFS= read -r -d '' file; do
     mkdir -p "$(dirname "$path")"
     cp -p "$file" "$path"
 done < <(find "$overlay/files" -type f -print0)
+pin_workspace() {
+    cd "$1"
+    cargo update --quiet --workspace
+    while read -r package version; do
+        if ! grep -A1 -Fx "name = \"$package\"" Cargo.lock | grep -Fqx "version = \"$version\""; then
+            cargo update --quiet --package "$package" --precise "$version"
+        fi
+    done < "$destination/$overlay/cargo-pins.txt"
+}
+(pin_workspace rust) & library=$!
+(pin_workspace rust/fuzz) & fuzz=$!
+status=0
+wait "$library" || status=$?
+wait "$fuzz" || status=$?
+[[ $status == 0 ]] || exit "$status"
 
 case "$1" in
     prepare) printf 'Internal PQ sources: %s\n' "$destination" ;;

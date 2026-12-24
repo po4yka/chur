@@ -106,6 +106,8 @@ The decisions below are accepted as they stood in the code. A later change to on
 
 ### Integrity scan outcomes
 
+- A scan of an intact original also checks the derivatives of the object. It deletes a damaged or missing derivative, because the original can make it again. The object stays ACTIVE. A derivative that the scan cannot read for another reason, such as an unknown version, stays in place and does not stop the scan.
+- A backup that finds a damaged stream deletes the damaged derivatives and starts again one time, but only if it wrote no package bytes. A damaged original still stops the backup, because a package must not omit an object without a report.
 - A read failure or a cancel is not a verdict and resets the state to not scanning. The storage layer failed or the caller stopped. ([`rust/crates/chur-media/src/integrity.rs:152`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/integrity.rs#L152))
 - Only OBJECT_CORRUPT proves corruption. It is the only status that a v1 reader produces for a failed check on bytes that it read. ([`rust/crates/chur-media/src/integrity.rs:166`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/integrity.rs#L166))
 - A cancelled scan checks the flag inside one object and leaves the row UNVERIFIED. A scan of a multi-gigabyte object runs for minutes, and VERIFYING would claim that a scan still runs. ([`rust/crates/chur-media/src/integrity.rs:48`](https://github.com/po4yka/chur/blob/728b73d68026b8952443d9a224883c7959de6549/rust/crates/chur-media/src/integrity.rs#L48))

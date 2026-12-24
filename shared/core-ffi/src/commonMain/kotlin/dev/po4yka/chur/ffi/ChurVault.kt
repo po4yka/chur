@@ -522,7 +522,12 @@ object ChurVault {
                 ChurNative.vaultKeystoreBegin(session.raw, buffer, written),
                 "keystore begin",
             )
-            decodeKeystoreEnrollment(buffer.copyOut(written[0]), written[0])
+            val record = buffer.copyOut(written[0])
+            try {
+                decodeKeystoreEnrollment(record, written[0])
+            } finally {
+                record.fill(0)
+            }
         }
 
     fun commitKeystoreSlot(

@@ -23,7 +23,7 @@ This table is the sole registry of Chur error names and values. `ARCHITECTURE.md
 | 100 | `AUTHENTICATION_FAILED` | Credential or wrapped-root validation failed | Yes | retry credential or recovery |
 | 101 | `PLATFORM_KEY_UNAVAILABLE` | Keystore/Keychain factor is absent, unenrolled, or locked out | Yes | authenticate again or use password/recovery |
 | 102 | `PLATFORM_KEY_INVALIDATED` | Keystore/Keychain factor can no longer unwrap | No | use password/recovery and re-enroll |
-| 103 | `RECOVERY_REQUIRED` | no usable daily-unlock slot remains | No | begin recovery flow |
+| 103 | `RECOVERY_REQUIRED` | no usable daily-unlock slot remains, or a restored vault cannot sign a permanent deletion until another device approves it | No | begin recovery flow, or approve this device from another device |
 | 104 | `VAULT_LOCKED` | operation requires an unlocked session | Yes | unlock |
 | 105 | `SESSION_EXPIRED` | handle belongs to a locked/older generation | Yes | reopen after unlock |
 | 106 | `PROTECTED_DATA_UNAVAILABLE` | device-level protected storage is not accessible | Yes | unlock the device and retry |

@@ -939,18 +939,23 @@ pub fn migrate_v18_to_v19(db: &mut CatalogDb) -> Result<()> {
     })
 }
 
+const OBJECT_INDEXES: &str = "\
+CREATE INDEX IF NOT EXISTS object_tags_by_object ON object_tags (object_id, tag_id);
+CREATE INDEX IF NOT EXISTS album_memberships_by_object ON album_memberships (object_id, album_id);
+";
+
 pub fn open_at_current_version(db: &mut CatalogDb, now_ms: u64) -> Result<u16> {
-    let present = recorded_version(db.connection())?;
-    let Some(present) = present else {
-        install(db, now_ms)?;
-        return Ok(CATALOG_FORMAT_VERSION_V19);
-    };
-    if present != CATALOG_FORMAT_VERSION_V19 {
-        bail!(
+    match recorded_version(db.connection())? {
+        None => install(db, now_ms)?,
+        Some(present) => ensure!(
+            present == CATALOG_FORMAT_VERSION_V19,
             MigrationRequired,
             "the catalog requires an authenticated schema migration"
-        );
+        ),
     }
+    db.connection()
+        .execute_batch(OBJECT_INDEXES)
+        .map_err(|error| map_sqlite(error, "the object indexes could not be created"))?;
     Ok(CATALOG_FORMAT_VERSION_V19)
 }
 
@@ -1943,6 +1948,34 @@ mod tests {
         open_at_current_version(&mut db, 1).expect("install");
         open_at_current_version(&mut db, 2).expect("reopen");
         assert_eq!(generation(&db).expect("generation"), 1);
+    }
+
+    #[test]
+    fn reopening_an_installed_catalog_indexes_tags_and_albums_by_object() {
+        let mut db = open();
+        open_at_current_version(&mut db, 1).expect("install");
+        db.connection()
+            .execute_batch(
+                "DROP INDEX object_tags_by_object; DROP INDEX album_memberships_by_object;",
+            )
+            .expect("an older v19 catalog");
+        open_at_current_version(&mut db, 2).expect("reopen");
+        for (table, index) in [
+            ("object_tags", "object_tags_by_object"),
+            ("album_memberships", "album_memberships_by_object"),
+        ] {
+            let plan: String = db
+                .connection()
+                .query_row(
+                    &format!(
+                        "EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE object_id = zeroblob(16)"
+                    ),
+                    [],
+                    |row| row.get(3),
+                )
+                .expect("plan");
+            assert!(plan.contains(index), "{plan}");
+        }
     }
 
     #[test]

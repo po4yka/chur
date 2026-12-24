@@ -261,6 +261,125 @@ fn backup_rejects_damaged_source_containers_before_writing_a_package() {
     }
 }
 
+fn thumbnail(session: &mut Session, object_id: &Id, seed: u64) -> std::path::PathBuf {
+    chur_media::derived::put(
+        session,
+        object_id,
+        StreamKind::ThumbnailSmall,
+        320,
+        240,
+        &plaintext(2_048, seed),
+        NOW,
+    )
+    .expect("thumbnail");
+    let stream = chur_catalog::store::streams(session.catalog_ref().unwrap(), object_id)
+        .expect("streams")
+        .into_iter()
+        .find(|stream| stream.stream_kind == StreamKind::ThumbnailSmall)
+        .expect("thumbnail stream");
+    session
+        .root_dir()
+        .container(&session.object_store_id(), &stream.container_path_id)
+}
+
+#[test]
+fn a_damaged_or_missing_thumbnail_does_not_block_a_backup() {
+    for missing in [false, true] {
+        let (_root, mut session) = new_vault();
+        let (object_id, original) = import_one(&mut session, 8_192, "a.jpg", 0x9933);
+        let path = thumbnail(&mut session, &object_id, 0x9934);
+        if missing {
+            std::fs::remove_file(&path).expect("remove");
+        } else {
+            let mut bytes = std::fs::read(&path).expect("container");
+            let last = bytes.len() - 1;
+            bytes[last] ^= 1;
+            std::fs::write(&path, bytes).expect("damage");
+        }
+
+        let mut package = Cursor::new(Vec::new());
+        backup::create(&mut session, &mut package, NOW, &mut Uninterrupted).expect("backup");
+        assert!(!path.exists());
+        assert!(
+            !chur_catalog::store::object(session.catalog_ref().unwrap(), &object_id)
+                .unwrap()
+                .thumbnail_ready
+        );
+
+        let destination = scratch_root();
+        backup::restore(&destination, &mut package, PASSWORD, &mut Uninterrupted).expect("restore");
+        let restored =
+            vault::unlock_with_password(&destination, PASSWORD, NOW + 1).expect("unlock");
+        assert_eq!(exported(&restored, &object_id), original);
+    }
+}
+
+struct DropsThumbnail {
+    package: Cursor<Vec<u8>>,
+    thumbnail: std::path::PathBuf,
+}
+
+impl std::io::Write for DropsThumbnail {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _ = std::fs::remove_file(&self.thumbnail);
+        self.package.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.package.flush()
+    }
+}
+
+impl std::io::Seek for DropsThumbnail {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.package.seek(position)
+    }
+}
+
+#[test]
+fn a_thumbnail_lost_after_the_package_started_fails_the_backup() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_one(&mut session, 8_192, "a.jpg", 0x9937);
+    let thumbnail = thumbnail(&mut session, &object_id, 0x9938);
+    let mut destination = DropsThumbnail {
+        package: Cursor::new(Vec::new()),
+        thumbnail,
+    };
+    assert!(backup::create(&mut session, &mut destination, NOW, &mut Uninterrupted).is_err());
+}
+
+#[test]
+fn an_integrity_scan_leaves_a_thumbnail_of_an_unknown_version() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_one(&mut session, 8_192, "a.jpg", 0x9939);
+    let path = thumbnail(&mut session, &object_id, 0x993a);
+    let mut bytes = std::fs::read(&path).expect("container");
+    let version = chur_format::constants::MAGIC_OBJECT.len();
+    bytes[version..version + 2].fill(0xff);
+    std::fs::write(&path, bytes).expect("rewrite");
+
+    let outcome = chur_media::integrity::scan_object(&mut session, &object_id, NOW).expect("scan");
+    assert_eq!(outcome.state, chur_format::constants::ObjectState::Active);
+    assert!(path.exists());
+}
+
+#[test]
+fn an_integrity_scan_drops_a_damaged_thumbnail_and_keeps_the_object() {
+    let (_root, mut session) = new_vault();
+    let (object_id, _) = import_one(&mut session, 8_192, "a.jpg", 0x9935);
+    let path = thumbnail(&mut session, &object_id, 0x9936);
+    let mut bytes = std::fs::read(&path).expect("container");
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&path, bytes).expect("damage");
+
+    chur_media::integrity::scan_object(&mut session, &object_id, NOW).expect("scan");
+    assert!(!path.exists());
+    let object = chur_catalog::store::object(session.catalog_ref().unwrap(), &object_id).unwrap();
+    assert!(!object.thumbnail_ready);
+    assert_eq!(object.state, chur_format::constants::ObjectState::Active);
+}
+
 #[test]
 fn backup_rejects_an_object_already_marked_corrupt() {
     let (_root, mut session) = new_vault();
@@ -798,6 +917,31 @@ fn a_restore_into_a_full_registry_is_refused() {
             &mut Uninterrupted,
         )),
         ChurStatus::Conflict
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_that_cannot_write_the_registry_leaves_no_vault_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_root, mut session) = new_vault();
+    let mut package = Cursor::new(Vec::new());
+    backup::create(&mut session, &mut package, NOW, &mut Uninterrupted).expect("create");
+
+    let destination = scratch_root();
+    let registry = destination.registry();
+    std::fs::create_dir_all(&registry).expect("registry");
+    std::fs::set_permissions(&registry, std::fs::Permissions::from_mode(0o500)).expect("lock");
+    let outcome = backup::restore(&destination, &mut package, PASSWORD, &mut Uninterrupted);
+    std::fs::set_permissions(&registry, std::fs::Permissions::from_mode(0o700)).expect("unlock");
+
+    assert_eq!(rejection(outcome), ChurStatus::IoFailure);
+    assert_eq!(
+        std::fs::read_dir(destination.vaults())
+            .expect("the restore reached the vault directory")
+            .count(),
+        0
     );
 }
 

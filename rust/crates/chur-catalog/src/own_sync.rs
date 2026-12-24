@@ -811,7 +811,7 @@ pub fn project_received_album_memberships(
     object: &Id,
 ) -> Result<()> {
     let keys = sync_keys::key_directory(db, root, vault_id)?;
-    let state = sync_receive::load_materialized_state(db, &keys)?;
+    let state = sync_receive::materialized_state(db, &keys)?;
     let albums = {
         let mut query = db
             .connection()
@@ -986,7 +986,7 @@ fn pending_for_collection_in(
         "collection is not locally owned"
     );
     let keys = sync_keys::key_directory(db, root, vault_id)?;
-    let state = sync_receive::load_materialized_state(db, &keys)?;
+    let state = sync_receive::materialized_state(db, &keys)?;
     db.transaction(|tx| project_live_album_memberships(tx, &state))?;
     let collection = store::collection(db, &collection_id)?;
     let key =

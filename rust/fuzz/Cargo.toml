@@ -116,6 +116,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "parse_peer_record"
+path = "fuzz_targets/parse_peer_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "parse_collection_grant"
 path = "fuzz_targets/parse_collection_grant.rs"
 test = false

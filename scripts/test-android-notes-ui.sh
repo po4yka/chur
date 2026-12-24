@@ -151,15 +151,24 @@ if [[ "$sdk" == 37 ]]; then
     exit 0
 fi
 classes='dev.po4yka.chur.android.PrivateNotesPresentationTest,dev.po4yka.chur.android.PrivateNotesAndroidTest,dev.po4yka.chur.android.DiscreetExitPresentationTest'
-for name in ChurLockTileTest QuickSettingsLockRequestTest IncomingShareAndroidTest IncomingShareUiTest OriginalDeletionTest; do
+for name in QuickSettingsLockRequestTest IncomingShareAndroidTest IncomingShareUiTest OriginalDeletionTest; do
     classes+=",dev.po4yka.chur.android.$name"
 done
 timeout 600 "$adb" -s "$serial" shell am instrument -w -r -e class "$classes" \
     "$application.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tr -d '\r' | tee "$results/instrumentation.txt"
-grep -Eq '^OK \(54 tests\)$' "$results/instrumentation.txt"
+grep -Eq '^OK \(52 tests\)$' "$results/instrumentation.txt"
 grep -Eq '^INSTRUMENTATION_CODE: -1$' "$results/instrumentation.txt"
 if grep -Eq 'INSTRUMENTATION_(FAILED|ABORTED)|INSTRUMENTATION_STATUS_CODE: -[0-9]+|FAILURES!!!|shortMsg=' "$results/instrumentation.txt"; then
     echo "Instrumentation failed, skipped a selected test, or aborted" >&2
+    exit 1
+fi
+timeout 600 "$adb" -s "$serial" shell am instrument -w -r \
+    -e class dev.po4yka.chur.android.ChurLockTileTest \
+    "$application.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tr -d '\r' | tee "$results/instrumentation-lock-tile.txt"
+grep -Eq '^OK \(2 tests\)$' "$results/instrumentation-lock-tile.txt"
+grep -Eq '^INSTRUMENTATION_CODE: -1$' "$results/instrumentation-lock-tile.txt"
+if grep -Eq 'INSTRUMENTATION_(FAILED|ABORTED)|INSTRUMENTATION_STATUS_CODE: -[0-9]+|FAILURES!!!|shortMsg=' "$results/instrumentation-lock-tile.txt"; then
+    echo "Lock tile instrumentation failed, skipped a selected test, or aborted" >&2
     exit 1
 fi
 timeout 600 "$adb" -s "$serial" shell am instrument -w -r \
@@ -194,4 +203,4 @@ collect_artifacts
 [[ -n "$(find "$results/screenshots" -name private-note-managed-image-public-fixture.png -print -quit)" ]] || {
     echo "The actual native attachment image screenshot is missing" >&2; exit 1;
 }
-echo "All 22 notes/lock, 3 HEVC Main10, 2 extended video and 1 performance tests passed; screenshots and device logs: $results"
+echo "All 54 notes/lock/share, 3 HEVC Main10, 2 extended video and 1 performance tests passed; screenshots and device logs: $results"

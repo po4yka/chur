@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION=1.77.3
-SHA256=40bc8e5a51040cc4b0bf8aaff7bf339ce16e13485644f60dbe1cb023b284fde7
+VERSION=1.82.0
+SHA256=77ab0de0273976594bd43fecfd66b97fb93186e26748705eec89cce48f3df3c0
 URL="https://github.com/google/filament/releases/download/v${VERSION}/filament-v${VERSION}-ios.tgz"
 DEST="$ROOT/.vendor/filament"
 if [[ -f "$DEST/.chur-version" && "$(cat "$DEST/.chur-version")" == "$VERSION $SHA256" && -f "$DEST/include/gltfio/materials/uberarchive.h" && -d "$DEST/lib/libfilament.xcframework" ]]; then

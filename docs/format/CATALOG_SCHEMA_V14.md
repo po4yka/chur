@@ -1,5 +1,7 @@
 # Catalog schema v14: note organization and recovery
 
+> **Status:** Accepted implementation contract; security release gates remain separate
+
 Version `0x000e` adds four SQLCipher tables: `private_note_organization`, `private_note_history`, `private_note_history_blobs`, and `private_note_history_files`. Folder names, tags, historical Markdown/plain text, filenames, and original file bytes stay inside the encrypted catalog. No plaintext history file or thumbnail cache is created.
 
 Organization is note-local: one optional folder and at most sixteen exact, case-sensitive tags. Labels are trimmed, nonempty, at most 64 UTF-8 bytes, and contain no control characters. Empty folder means unfiled. Tags are sorted and deduplicated, stored as a bounded canonical JSON string array. No folder hierarchy, global folder identity, or cross-vault association exists. Queries apply exact folder/tag predicates before keyset pagination; cursors bind both filters and the catalog generation.

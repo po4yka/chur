@@ -4,7 +4,7 @@
 
 **Status:** Proposed — pre-release implementation; security release gates remain open. Chur is not yet suitable for storing irreplaceable data, has not received an independent security audit, and does not currently make production security guarantees.
 
-Chur stores photos, videos, audio, documents, arbitrary files, and local private notes. Its public Notes, Calculator, and Camera shells work separately from the authenticated vault. Public content is not encrypted by Chur.
+Chur stores photos, videos, audio, documents, arbitrary files, and local private notes. Its public Notes, Calculator, Camera, and Chur companion shells work separately from the authenticated vault. Public content is not encrypted by Chur.
 
 The [implementation status](docs/IMPLEMENTATION_STATUS.md) lists current capabilities, limits, and remaining verification. [Development](DEVELOPMENT.md) gives build commands; [the documentation index](docs/README.md) links the product and protocol contracts.
 
@@ -55,7 +55,8 @@ Chur
 ├── Public shell
 │   ├── Notes
 │   ├── Calculator
-│   └── Camera and local public album
+│   ├── Camera and local public album
+│   └── Chur companion
 │
 ├── Session gate
 │   ├── password
@@ -84,7 +85,7 @@ Chur
 
 ### Public shell
 
-The public shell is a functional application surface. Notes supports [Markdown source editing and offline GFM preview](docs/product/MARKDOWN_NOTES.md), formatting, checklists, tables, local code highlighting, find/replace, undo/redo, `.md` import/export, managed images and files, portable note packages, search, and pinning. Calculator performs decimal calculations. Camera saves confirmed captures to a local public album. Public Settings selects the shell and provides the visible vault entry. A Journal shell is not implemented.
+The public shell is a functional application surface. Notes supports [Markdown source editing and offline GFM preview](docs/product/MARKDOWN_NOTES.md), formatting, checklists, tables, local code highlighting, find/replace, undo/redo, `.md` import/export, managed images and files, portable note packages, search, and pinning. Calculator performs decimal calculations. Camera saves completed photos and videos to a local public album. The [Chur companion](docs/INTERACTIVE_SPIRIT.md) is the fourth shell. First-launch onboarding or authenticated Settings selects the shell. A Journal shell is not implemented.
 
 Public Notes uses a separate JSON metadata store and opaque attachment files; shell preferences use platform preferences. Public photos use a separate public directory. These stores enter ordinary platform backup and do not contain private-vault data. See [Discreet Mode](docs/product/DISCREET_MODE.md).
 
@@ -103,7 +104,7 @@ Implemented capabilities include:
 - plaintext save/share and [album-tree export to a folder](docs/product/ALBUM_EXPORT.md);
 - portable backup, [selective encrypted archives](docs/product/SELECTIVE_ENCRYPTED_EXPORT.md), and [external file encryption without library import](docs/product/EXTERNAL_FILE_ENCRYPTION.md);
 - immediate, timed, background, and panic lock, plus an Android Quick Settings lock tile;
-- integrity scans, recovery, independent decoy identity, encrypted synchronization, and collection sharing.
+- integrity scans, recovery, independent decoy identity, and direct encrypted synchronization between enrolled devices.
 
 Implementation is separate from production approval. See [release gates](docs/assurance/RELEASE_GATES.md) for audit, device, signing, and interoperability requirements.
 
@@ -220,7 +221,7 @@ The checked-in version catalog, wrapper, and Cargo manifests are the version sou
 | Navigation and state | shared route state, `ChurController`, StateFlow, coroutines |
 | Composition | explicit host construction and session-scoped owners |
 | Public persistence | JSON Notes, platform preferences, local public camera files |
-| Private persistence | Rust-owned SQLCipher catalog, schema v14 |
+| Private persistence | Rust-owned SQLCipher catalog, schema v19 |
 | Images and media | bounded session cache, platform decoders, Media3 and AVFoundation |
 | Local recognition | bundled Tesseract4Android 4.9.0 English/Russian models; Apple Vision |
 | Device sync | Direct ephemeral TCP, native authenticated encryption |
@@ -262,6 +263,9 @@ rust/
 scripts/              native builds, device control, release and policy checks
 docs/                 contracts, architecture, assurance, ADRs
 test-vectors/         generated canonical fixtures
+tests/                media fixtures and companion parity checks
+experiments/          changes for the internal post-quantum build
+art/                  app icon sources
 ```
 
 There is no `build-logic/` or separate `core-media/` module. [Architecture §9](docs/ARCHITECTURE.md#9-repository-structure) explains the ownership boundaries.
@@ -315,7 +319,7 @@ There is no `build-logic/` or separate `core-media/` module. [Architecture §9](
 Public shell
     JSON Notes
     platform preferences
-    public camera JPEG files
+    public camera photos and videos
 
 Private vault
     Rust-owned encrypted catalog
@@ -324,7 +328,7 @@ Private vault
 
 The public stores are independent of the private catalog. Public Notes is not the private-notes feature, and the public camera album is not encrypted storage.
 
-The private catalog is a **Rust-owned SQLCipher database**, currently schema v14. Rust owns the connection, key, schema, queries, migrations, and close/zeroization lifecycle. Object keys remain individually wrapped even when stored inside SQLCipher; database encryption is defense in depth, not a replacement for envelope encryption.
+The private catalog is a **Rust-owned SQLCipher database**, currently schema v19. Rust owns the connection, key, schema, queries, migrations, and close/zeroization lifecycle. Object keys remain individually wrapped even when stored inside SQLCipher; database encryption is defense in depth, not a replacement for envelope encryption.
 
 The private catalog can contain queryable plaintext only while the database is open inside the unlocked Rust runtime. Its file, WAL, and related storage must remain encrypted at rest.
 
@@ -497,7 +501,7 @@ A recovery secret is high-entropy random data, not a second low-entropy password
 
 1. **Device-bound vault** — only a platform slot; maximum local binding, highest data-loss risk.
 2. **Recoverable vault** — platform slot plus password and/or recovery slot; recommended consumer default.
-3. **Synced vault** — additional device identities, encrypted synchronization, and optional collection grants to verified recipient devices.
+3. **Synced vault** — additional enrolled device identities and direct encrypted synchronization between them.
 
 ---
 
@@ -1012,7 +1016,7 @@ The iOS application remains thin and owns:
 
 - UIKit application and scene lifecycle;
 - Keychain and LocalAuthentication;
-- PhotosPicker and file import;
+- system photo picker and file import;
 - AVFoundation playback integration;
 - privacy overlays for app-switcher snapshots;
 - file-protection attributes;
@@ -1218,7 +1222,7 @@ Licenses of reference projects must be reviewed before reusing code. Architectur
 
 ## Security and contribution status
 
-Chur is currently in its design stage. Architectural review, protocol critique, test-vector design, fuzzing strategy, and platform-security analysis are especially valuable.
+Chur has a pre-release implementation and has not had an independent security audit. Architectural review, protocol critique, test-vector design, fuzzing strategy, and platform-security analysis are especially valuable.
 
 Report a suspected vulnerability through [`SECURITY.md`](SECURITY.md), never in a public issue, discussion, pull request, or post. GitHub Private Vulnerability Reporting is not yet enabled for this repository; `SECURITY.md` gives the interim private-contact procedure and the report contents.
 

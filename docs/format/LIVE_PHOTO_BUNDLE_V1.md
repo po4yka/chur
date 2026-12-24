@@ -1,5 +1,7 @@
 # Live Photo bundle v1
 
+> **Status:** Accepted implementation contract; device and release gates remain separate
+
 This content format stores all resources of one Live Photo in one immutable
 Original stream. It does not change the encrypted container, catalog, or sync
 protocol. Its MIME type is `application/vnd.chur.live-photo`; its extension is

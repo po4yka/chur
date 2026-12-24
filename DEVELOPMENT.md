@@ -40,6 +40,9 @@ rust/fuzz/              separate Cargo workspace
 scripts/                native builds, device control, release/policy checks
 docs/
 test-vectors/
+tests/                  media fixtures and companion parity checks
+experiments/            changes for the internal post-quantum build
+art/                    app icon sources
 ```
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for module ownership. There is no convention-plugin build or separate module for each private screen.
@@ -84,7 +87,7 @@ Both internal apps use `dev.po4yka.chur.pqinternal`, native ABI 8.4 and a new va
 
 The `:shared:app` and `:shared:feature-import` iOS tests use Apple Vision, ImageIO, and the system type registry. They need a fully booted simulator. A standalone simulator process can return no text or fail to resolve a registered media type without an API error. CI creates, boots, and removes its own compatible iPhone simulator. For a local run, boot a simulator that you own and set `CHUR_IOS_TEST_DEVICE` to its UDID. The build does not change the state of existing devices. Without this variable, Gradle uses its normal Xcode-selected device, which must already be booted.
 
-The workflow named in [`docs/assurance/RELEASE_GATES.md`](docs/assurance/RELEASE_GATES.md#enforcement) is the CI source of truth, and it runs every check below on each pull request. Locally, after the last edit, run only the checks for the paths you changed:
+The workflow named in [`docs/assurance/RELEASE_GATES.md`](docs/assurance/RELEASE_GATES.md#enforcement) is the CI source of truth, and it runs every check below on each pull request that changes code. A documentation-only pull request runs a smaller set. Locally, after the last edit, run only the checks for the paths you changed:
 
 | Changed paths | Local check |
 |---|---|
@@ -112,6 +115,9 @@ The full list, which CI runs on every pull request; release signing and job-spec
 scripts/build-native-targets.sh all
 python3 scripts/check-vendored-skills.py
 python3 scripts/check-backup-rules.py
+python3 scripts/check-comments.py
+python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 tests/spirit/check-native-parity.py
 
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings

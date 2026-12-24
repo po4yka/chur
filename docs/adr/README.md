@@ -56,7 +56,7 @@ An ADR uses the document-status vocabulary defined once in [`../README.md`](../R
 | [0001](0001-rust-owns-private-vault.md) | Rust owns the private vault | Accepted |
 | [0002](0002-independent-aead-chunks.md) | Independent AEAD chunks for media | Accepted |
 | [0003](0003-separate-object-key-envelope.md) | Separate object-key envelope from immutable container | Accepted |
-| [0004](0004-rust-owned-private-catalog.md) | Rust-owned private catalog; SQLCipher preferred pending validation | Proposed |
+| [0004](0004-rust-owned-private-catalog.md) | Rust-owned private catalog; SQLCipher preferred pending validation | Accepted |
 | [0005](0005-real-and-decoy-vault-isolation.md) | Real and decoy vault cryptographic isolation | Accepted |
 | [0006](0006-control-and-data-plane-ffi.md) | Split FFI control and data planes | Accepted |
 | [0007](0007-local-first-before-sync.md) | Stabilize local vault before sync/sharing | Accepted |
@@ -84,7 +84,7 @@ An ADR uses the document-status vocabulary defined once in [`../README.md`](../R
 | [0030](0030-freeze-the-vault-registry-and-discovery.md) | Freeze the vault registry layout and discovery order | Accepted |
 | [0031](0031-continuous-integration-owns-gate-enforcement.md) | Continuous integration owns release-gate enforcement | Accepted |
 | [0032](0032-vault-creation-requires-a-password-slot.md) | Vault creation requires a verified password slot | Accepted |
-| [0033](0033-chur-operates-no-sync-service.md) | Chur operates no sync service; deployments are user-controlled | Accepted |
+| [0033](0033-chur-operates-no-sync-service.md) | Chur operates no sync service; deployments are user-controlled | Superseded by [ADR-0065](0065-peer-only-sync-without-accounts.md) |
 | [0034](0034-freeze-the-hkdf-context-element-lists.md) | Freeze the HKDF context element list of every v1 label | Accepted |
 | [0035](0035-freeze-the-object-aad-tuple-widths.md) | Freeze the element widths of the three object AAD tuples | Accepted |
 | [0036](0036-freeze-the-v1-key-slot-bodies.md) | Freeze the four v1 key-slot bodies and their AAD tuples | Accepted |
@@ -115,10 +115,13 @@ An ADR uses the document-status vocabulary defined once in [`../README.md`](../R
 | [0062](0062-independent-selective-archives.md) | Create independent selective archives | Proposed |
 | [0063](0063-local-encrypted-content-search.md) | Keep local OCR text in the encrypted catalog | Proposed |
 | [0064](0064-receive-system-shares.md) | Receive system shares through explicit vault import | Proposed |
+| [0065](0065-peer-only-sync-without-accounts.md) | Synchronize only between direct foreground peers, without accounts or services | Accepted |
 | [0066](0066-pad-object-containers-to-size-buckets.md) | Pad object containers to size buckets in container version 2 | Accepted |
+| [0067](0067-signed-peer-transcript-with-x25519.md) | Sign the peer transcript with the enrolled device keys and add an X25519 exchange | Accepted |
 | [0068](0068-carry-a-portable-catalog-export-in-backup-v2.md) | Carry a portable catalog export and a record commitment in backup version 2 | Accepted |
 | [0069](0069-re-encrypt-objects-after-revocation.md) | Delete superseded envelopes and re-encrypt objects after a revocation | Accepted |
 | [0070](0070-public-utilities-and-configured-entry.md) | Public utilities and configured entry | Accepted |
+| [0071](0071-pet-shell-and-guided-onboarding.md) | Pet shell and guided onboarding | Accepted |
 | [0072](0072-judge-retention-by-a-trusted-time-mark.md) | Judge trash and note retention by a trusted-time mark | Accepted |
 | [0073](0073-internal-post-quantum-profile.md) | Use a mandatory post-quantum profile for the internal prototype | Experimental |
 | [0074](0074-code-carries-no-comments.md) | Code carries no comments | Accepted |
@@ -131,7 +134,7 @@ An ADR uses the document-status vocabulary defined once in [`../README.md`](../R
 | [0081](0081-ios-app-decisions.md) | iOS app decisions moved from code comments | Accepted |
 | [0082](0082-build-ci-and-tooling-decisions.md) | Build, CI, and tooling decisions moved from code comments | Accepted |
 
-Rows are ordered by ADR number. Number 0015 was not used; no ADR carries it and none will.
+Rows are ordered by ADR number. Numbers 0015 and 0050 were not used; no ADR carries them and none will.
 
 ## Future ADR backlog
 
@@ -141,6 +144,3 @@ This list registers the decisions that still require an ADR. [`../ARCHITECTURE.m
 - Android Keystore and iOS Keychain exact policies, including the Apple slot representation that [`../security/KEY_SLOTS.md`](../security/KEY_SLOTS.md) §5 leaves open between a protected `DeviceUnlockSecret` and wrapped root bytes held directly as the Keychain secret;
 - device identity portability, including whether the optional Secure Enclave or Android hardware identity keys of [`../sync/DEVICE_IDENTITY.md`](../sync/DEVICE_IDENTITY.md) §6 become a second suite;
 - post-quantum recipient profile per [`../CRYPTOGRAPHY.md`](../CRYPTOGRAPHY.md) §56 and [`../sync/COLLECTION_GRANTS.md`](../sync/COLLECTION_GRANTS.md) §11.
-
-- [ADR-0065: Peer-only sync without accounts](0065-peer-only-sync-without-accounts.md) — excludes every service backend and limits synchronization to explicit direct foreground connections.
-- [ADR-0067: Signed peer transcript with X25519](0067-signed-peer-transcript-with-x25519.md) — authenticates each peer device with its enrolled key and adds an ephemeral X25519 exchange to the direct peer handshake.

@@ -9,7 +9,7 @@ Chur is a local-first private media archive with a functional public shell and a
 
 The system architecture remains authoritative for cryptographic formats, key hierarchy, object containers, integrity, private catalog ownership, migrations, real/decoy separation, and synchronization semantics. Swift, Objective-C, UIKit, SwiftUI, and Kotlin/Native MUST NOT independently reimplement those rules.
 
-Chur is currently in architecture and protocol design. Nothing in this document is a completed audit or a production security guarantee.
+Chur has a pre-release implementation; see [implementation status](IMPLEMENTATION_STATUS.md). Nothing in this document is a completed audit or a production security guarantee.
 
 ---
 
@@ -32,11 +32,11 @@ The iOS target owns:
 - lifecycle, scene, protected-data, and capture-state signals;
 - Keychain storage and `SecAccessControl` policy;
 - LocalAuthentication authorization UX;
-- PhotosPicker, Files, security-scoped URL, and file-representation integration;
+- `PHPickerViewController`, Files, security-scoped URL, and file-representation integration;
 - AVFoundation byte-range playback;
 - scene snapshot, notification, clipboard, and alternate-icon privacy policy;
 - app-private filesystem placement, Data Protection, and backup exclusions;
-- background URLSession and BGTask policy;
+- foreground-only network policy;
 - Kotlin framework and Rust library packaging;
 - iOS-specific tests, performance measurement, privacy manifests, and release checks.
 
@@ -61,16 +61,16 @@ The iOS target MUST NOT own:
 | --- | --- |
 | Bundle identifier | `dev.po4yka.chur` |
 | Primary platform target | iOS 26 design baseline; deployment target iOS 18.0, frozen by [ADR-0017](adr/0017-freeze-the-supported-device-set.md) |
-| Native language | Swift toolchain from Xcode 27; source settings in `project.yml` |
-| Shared language | Kotlin 2.4.20 / K2 |
-| Shared UI | Compose Multiplatform 1.12.1 |
+| Native language | Swift toolchain from Xcode 27.1 or later; source settings in `project.yml` |
+| Shared language | Kotlin 2.4.21 / K2 |
+| Shared UI | Compose Multiplatform 1.13.0 |
 | Host UI | UIKit app/scene delegates and native vault navigation/tab chrome, shared Compose content |
 | Navigation/state | shared route state, controllers, StateFlow, UDF |
 | Public persistence | JSON Notes, platform shell preferences, public camera files |
 | Images | authenticated derivatives, platform decoders, bounded session cache |
 | Media | PhotosUI, AVFoundation, system image/media frameworks |
 | Key protection | Keychain, LocalAuthentication, Data Protection |
-| Background work | Background URLSession and BGTaskScheduler for policy-approved ciphertext work |
+| Background work | none; no background mode is declared |
 | Native core | one Rust static library linked with the Kotlin framework and Swift C calls |
 | Apple interop | Kotlin Objective-C framework export and C interop |
 
@@ -81,8 +81,7 @@ Version numbers are implementation targets rather than protocol identifiers. Upg
 Development and CI SHOULD support:
 
 - `arm64` physical devices;
-- `arm64` simulator;
-- `x86_64` simulator only if still required by the selected toolchain and CI fleet.
+- `arm64` simulator.
 
 The release archive MUST contain exactly the approved device slices and must not embed duplicate or mismatched Rust runtimes.
 
@@ -409,28 +408,26 @@ Decoy mode is a coercion-resistant UX feature, not a claim that a second vault i
 
 ## 12. Filesystem placement
 
-Suggested placement:
+Current placement:
 
 ```text
-Library/Application Support/Chur/
-├── public/                         public shared data as designed
-├── device/                         device-only references and local identity state
-├── registry/                       vault descriptors, at most two entries
-└── vaults/
-    ├── <opaque-vault-id>/
-    │   ├── catalog.db + WAL        encrypted catalog
-    │   ├── objects/                committed immutable containers
-    │   ├── incoming/               in-flight import and download ciphertext
-    │   ├── quarantine/             ciphertext that failed validation
-    │   └── sync-staging/           bounded unacknowledged opaque records
-    └── <opaque-vault-id>/
+Documents/
+├── chur/                           private root; Class A; excluded from backup
+│   ├── registry/                   vault descriptors, at most two entries
+│   └── vaults/
+│       ├── <opaque-vault-id>/
+│       │   ├── <catalog-id>.db + WAL   encrypted catalog
+│       │   ├── objects/                committed immutable containers
+│       │   ├── incoming/               in-flight import and download ciphertext
+│       │   ├── quarantine/             ciphertext that failed validation
+│       │   └── sync-staging/           bounded opaque records
+│       └── <opaque-vault-id>/
+├── notes.json                      public Notes
+├── public/                         public camera files and utility data
+├── utility-settings/               public utility settings
+└── guide-settings/                 tutorial status
 
-Library/Caches/Chur/
-├── encrypted-transfer-cache/       disposable copies only
-└── plaintext-scratch/              explicit policy only
-
-tmp/
-└── short-lived system-operation files where unavoidable
+tmp/                                protected import and export scratch
 ```
 
 The shape inside `<opaque-vault-id>/` is owned by [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4; this section maps it onto iOS roots and MUST NOT diverge from it. `registry/` is the discovery directory of that section: its entry naming and its cap of two entries are normative in [`format/VAULT_DESCRIPTOR_V1.md`](format/VAULT_DESCRIPTOR_V1.md) §11. In-flight import ciphertext MUST stay in `incoming/` under the vault directory: `Library/Caches` is reclaimable by the system under storage pressure, and the final commit is an atomic rename into `objects/` on the same volume.
@@ -467,6 +464,8 @@ Strict profile behavior:
 
 ### 13.2 Ciphertext-transfer profile
 
+The current build has no background transfer ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). The rules of this section apply only if a later decision adds it.
+
 Already encrypted immutable objects MAY use a protection class compatible with background transfer after first device unlock when the user enables ciphertext sync.
 
 Even in this profile:
@@ -501,18 +500,15 @@ Exclusion is per path and MUST be applied at directory creation, before the firs
 
 | Path | Reason |
 | --- | --- |
-| `Library/Application Support/Chur/registry/` | vault descriptors leave the device only through the backup package |
-| `Library/Application Support/Chur/vaults/` | vault ciphertext leaves the device only through the backup package |
-| `Library/Application Support/Chur/device/` | device-bound references cannot work after restore |
-| `Library/Caches/Chur/` | disposable ciphertext copies and scratch |
+| `Documents/chur/` | vault descriptors and ciphertext leave the device only through the backup package |
 
-`tmp/` is not backed up by the system. `Library/Application Support/Chur/public/` is the only Chur directory that enters a backup.
+`tmp/` is not backed up by the system. The public files in `Documents/` stay in ordinary platform backup.
 
 The flag MUST be re-asserted on every launch for each path above, because a directory recreated by a restore or by a migration does not inherit it.
 
 ### 14.2 Portable encrypted state
 
-Vault ciphertext MUST be excluded from iCloud Backup, encrypted local backup, and device transfer without exception. The portable path is the explicit user-initiated package in [`format/BACKUP_FORMAT_V1.md`](format/BACKUP_FORMAT_V1.md).
+Vault ciphertext MUST be excluded from iCloud Backup, encrypted local backup, and device transfer without exception. The portable path is the explicit user-initiated package in [`format/BACKUP_FORMAT_V2.md`](format/BACKUP_FORMAT_V2.md).
 
 A backup transport that chooses what to copy cannot carry an object store: a partially copied vault is indistinguishable on restore from a truncated one. A Keychain item marked `ThisDeviceOnly` does not migrate either, so restored ciphertext without a portable slot would not be recoverable even if it were copied whole.
 
@@ -535,9 +531,9 @@ Backup inclusion and exclusion must be tested against actual archive and device-
 ## 15. Photos import
 
 ```text
-PhotosPicker
+PHPickerViewController
       ↓
-Transferable / file representation
+file representation
       ↓
 iOS read handle
       ↓
@@ -552,9 +548,9 @@ Rust catalog commit
 
 The iOS layer acquires access. Rust owns object identity, encryption, chunking, integrity, commit ordering, and private metadata persistence.
 
-### 15.1 PhotosPicker
+### 15.1 System photo picker
 
-PhotosPicker is the default photo/video import surface.
+`PHPickerViewController` is the default photo/video import surface.
 
 Requirements:
 
@@ -987,6 +983,8 @@ Notification service extensions are not introduced in v1.
 
 ## 25. Background execution
 
+The current build has no background transfer ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). §25.1, §25.3, and §25.4 apply only if a later decision adds background work.
+
 ### 25.1 Allowed while locked
 
 - upload already encrypted immutable objects;
@@ -1054,7 +1052,7 @@ Invitations and connections are scoped to the current unlocked identity. File pr
 
 ## 28. Logging, analytics, and crash reporting
 
-Kermit and native logging are wrapped by a privacy-safe facade.
+The build includes no logging or telemetry SDK. A future logger MUST use a privacy-safe facade.
 
 Forbidden values include:
 
@@ -1211,7 +1209,6 @@ The architecture must remain safe under races between:
 - lock and AVFoundation range response;
 - lock and import commit;
 - protected-data loss and catalog I/O;
-- background URLSession callback and vault deletion;
 - picker cancellation and file-representation creation;
 - app termination and scratch cleanup.
 
@@ -1298,7 +1295,7 @@ Optimization must not bypass authentication, integrity verification, buffer boun
 - authentication cancellation and context invalidation;
 - password/recovery re-enrollment after Keychain failure;
 - protected-data unavailable behavior;
-- PhotosPicker/file-representation import;
+- system photo picker and file-representation import;
 - security-scoped URL access cleanup;
 - AVPlayer random seek and lock interruption;
 - scene-cover behavior;
@@ -1317,7 +1314,6 @@ Some properties require real devices:
 - `biometryCurrentSet` invalidation;
 - Data Protection after physical device lock;
 - protected-data availability transitions;
-- background URLSession restoration;
 - iCloud-backed Photos imports;
 - memory pressure;
 - device performance for Argon2id and media.
@@ -1435,7 +1431,7 @@ The forbidden-claim list and the shared store answers are owned by [`product/DIS
 
 ### Phase C — photo vault
 
-- PhotosPicker import;
+- system photo picker import;
 - file-representation bridge;
 - encrypted thumbnails;
 - private authenticated image loader;
@@ -1458,9 +1454,9 @@ The forbidden-claim list and the shared store answers are owned by [`product/DIS
 - scene/notification privacy;
 - alternate icons after review and testing.
 
-### Phase F — ciphertext sync
+### Phase F — direct peer sync
 
-- background URLSession transfers;
+- direct foreground peer connection;
 - resumable encrypted objects;
 - opaque signed operation logs;
 - restore and device enrollment;
@@ -1484,7 +1480,7 @@ Before production implementation is frozen, record decisions for:
 10. iCloud/device-backup inclusion and exclusion rules;
 11. SQLCipher build and linkage on Apple targets;
 12. AVAsset resource-loader queue and buffer ownership;
-13. background URLSession and BGTask policy;
+13. background transfer policy, if a later decision adds it;
 14. multi-scene support or explicit prohibition;
 15. alternate icon and public-shell presentation policy;
 16. screenshot/capture response policy;
@@ -1535,7 +1531,7 @@ Before an iOS release candidate:
 - [Keychain Services](https://developer.apple.com/documentation/security/keychain-services)
 - [LocalAuthentication](https://developer.apple.com/documentation/localauthentication)
 - [Data Protection](https://support.apple.com/guide/security/data-protection-overview-secf6276da8a/web)
-- [PhotosPicker](https://developer.apple.com/documentation/photosui/photospicker)
+- [PHPickerViewController](https://developer.apple.com/documentation/photosui/phpickerviewcontroller)
 - [AVAssetResourceLoaderDelegate](https://developer.apple.com/documentation/avfoundation/avassetresourceloaderdelegate)
 - [BackgroundTasks](https://developer.apple.com/documentation/backgroundtasks)
 - [Background URLSession](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:))

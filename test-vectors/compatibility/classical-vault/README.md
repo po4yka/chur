@@ -1,5 +1,7 @@
 # Historical vault with a classical device identity
 
+> **Status:** Accepted historical fixture
+
 Extract `vault.zip` into an empty application vault root. It contains one disposable password-protected vault, one imported object and one enrolled device. All credentials and data in this fixture are public test material.
 
 | Field | Expected value |

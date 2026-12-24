@@ -1,5 +1,7 @@
 # Markdown notes
 
+> **Status:** Accepted implementation contract; device and release gates remain separate
+
 Public Notes and the selected vault's private notes use the same source editor and offline preview. Their stores, access rules, backup behavior, and draft lifecycle remain independent.
 
 ## Format and editing
@@ -22,9 +24,9 @@ Markdown export writes **exact UTF-8 body bytes**, without inserting a title, BO
 
 Public cache state advances only after persistence succeeds. Failed writes retain the editor draft for retry. Back offers save/discard; Save and leave waits for persisted content acknowledgement. Public pinning is available in the editor and reflected in list order.
 
-Private Save remains explicit. Lock, panic, identity change, disposal or process loss clears unsaved session state. Rendering, undo, find/replace and outline use neither saved-instance state nor public persistence. Copy/Cut remain disabled. Undo is route-owned and bounded; retained saved versions have the separate durable lifecycle below. Managed strings and platform layout/input copies do not provide secure erasure.
+Private Save remains explicit. An ordinary lock saves the open note or keeps one encrypted draft in the vault. Panic lock removes that draft. See [Private notes](PRIVATE_NOTES.md#editor-and-saving). Rendering, undo, find/replace and outline use neither saved-instance state nor public persistence. Copy/Cut remain disabled. Undo is route-owned and bounded; retained saved versions have the separate durable lifecycle below. Managed strings and platform layout/input copies do not provide secure erasure.
 
-Storage contracts: public JSON v4 (v1/v2/v3 migrate with empty organization/history; v1/v2 have no attachments) and [private catalog v14](../format/CATALOG_SCHEMA_V14.md). Private notes require breaking native ABI 5.0. Catalog upgrades use authenticated migration; old clients reject the newer catalog/ABI.
+Storage contracts: public JSON v4 (v1/v2/v3 migrate with empty organization/history; v1/v2 have no attachments) and [private catalog v14](../format/CATALOG_SCHEMA_V14.md). Private-note attachments first required native ABI 5.0; current builds require ABI 7.4. Catalog upgrades use authenticated migration; old clients reject the newer catalog/ABI.
 
 ## Images and files
 

@@ -70,12 +70,11 @@ Opaque handles represent:
 
 ```text
 RuntimeHandle
-VaultSessionHandle
-ObjectReaderHandle
+CreationHandle
+SessionHandle
+ReaderHandle
+OperationHandle
 JpegXlDecoderHandle
-ImportHandle
-ExportHandle
-IntegrityScanHandle
 ```
 
 Requirements:
@@ -469,7 +468,7 @@ chur_status_t chur_sync_heads(chur_handle_t session, uint8_t *destination,
                               size_t capacity, size_t *bytes_written);
 ```
 
-Record kind `1` is an encrypted signed operation. Kind `2` is a signed checkpoint. Kind `3` is a page of 1 to 256 encrypted signed operations, each preceded by its four-byte big-endian length. The 16 MiB response bound applies to the whole page. `chur_sync_stage` is idempotent for identical bytes. It rejects one record above the 16 MiB response bound. The whole per-vault inbox remains bounded to the limits in [`../sync/SYNC_PROTOCOL_V1.md`](../sync/SYNC_PROTOCOL_V1.md) §7.
+Record kind `1` is an encrypted signed operation. Kind `2` is a signed checkpoint. Kind `3` is a page of 1 to 256 encrypted signed operations, each preceded by its four-byte big-endian length. The 16 MiB response bound applies to the whole page. `chur_sync_stage` is idempotent for identical bytes. It rejects one record above the 16 MiB response bound. The whole per-vault inbox remains bounded to the limits in [`../format/CATALOG_SCHEMA_V2.md`](../format/CATALOG_SCHEMA_V2.md) §7.
 
 `chur_sync_heads` reads only authenticated active device membership and accepted operation heads from the unlocked catalog. It writes big-endian `version:u16=1`, `count:u32`, then at most 32 entries of `device_id:bytes[16]` and `accepted_sequence:u64`. A known device without an accepted operation has sequence zero. A locked session returns `VAULT_LOCKED`. The host saves these sequences as pull cursors after unlocked processing; download or staging counts never acknowledge a record.
 
@@ -611,7 +610,7 @@ chur_status_t chur_tag_list(chur_handle_t session, uint8_t *destination,
 
 `CHUR_CAP_SHARED_OBJECTS` covers source publication and recipient activation. The source page lists active originals in object ID order. It returns no signed content operations until `chur_sharing_author` verifies the uploaded object's store ID, length, and SHA-256 digest. The host uploads complete ciphertext and associates it with the source collection before it calls `chur_sharing_author` and sends its CreateObject and CommitObject records.
 
-`chur_sharing_receive` accepts a bounded page of signed collection operations after it verifies the addressed share. Its plan contains only missing objects with accepted commits. The recipient downloads ciphertext into private staging with `chur_sharing_download_append`. `chur_sharing_download_finish` checks the object envelope, AEAD records, final commitment, and exact length before catalog activation. A retry can finish a verified container that was renamed before its catalog row committed. See `chur.h` for the exact pointer and length contract of each export.
+`chur_sharing_receive` accepts a bounded page of signed collection operations after it verifies the addressed share. Its plan contains only missing objects with accepted commits. The recipient downloads ciphertext into private staging with `chur_sharing_download_append`. `chur_sharing_download_finish` checks the object envelope, AEAD records, final commitment, and exact length before catalog activation. A retry can finish a verified container that was renamed before its catalog row committed. `chur_sharing_publication`, `chur_sharing_object_read`, and `chur_sharing_outbound` are the source-side exports of this section. `chur.h` declares each signature.
 
 ### 6.17 Shared download resume, ABI 1.13
 
@@ -640,7 +639,9 @@ When the caller's tag-list buffer is too small, `chur_tag_list` reports the requ
 
 `chur_trash_set` accepts a nonempty packed selection of 16-byte object identifiers and a strict boolean `restore`. The transaction moves all active objects to trash with a 30-day deadline on the trusted time of [catalog v18](../format/CATALOG_SCHEMA_V18.md), or restores all selected trashed objects. Invalid identifiers refuse the whole selection. Trash retains encrypted containers, key envelopes, metadata, tags, album memberships, and favourite flags. Scope 7 of `chur_catalog_query` lists trash newest first by deletion time; ordinary scopes and search hide it.
 
-`chur_trash_restore_all` restores every unexpired entry in one transaction. `chur_object_delete` is the irreversible cryptographic erasure path. `chur_trash_empty` invokes it for every trash entry. Unlock and trash mutations purge expired entries. Catalog pages only filter expired entries using the projected monotonic mark. They perform no deletion, checkpoint or durable clock write. An interrupted purge rolls forward at the next unlock. Final deletion may progress through several objects before an error; successful objects stay deleted and remaining entries stay in trash.
+`chur_trash_restore_all` restores every unexpired entry in one transaction. `chur_object_delete` is the irreversible cryptographic erasure path. `chur_trash_empty` invokes it for every trash entry. Unlock and trash mutations purge expired entries. Catalog pages only filter expired entries using the projected monotonic mark. They perform no deletion, checkpoint or durable clock write. Before an object enters `DELETING`, native code checks that it can sign the required purge operation. If it cannot, a user deletion returns the cause and the object stays in its current state, and an expired Trash entry waits. An interrupted purge rolls forward at the next unlock. A row that fails does not block unlock, sync, or re-encryption; a later sweep tries it again. Final deletion may progress through several objects before an error; successful objects stay deleted and remaining entries stay in trash.
+
+`chur_corrupt_empty` erases the local keys and containers of every `CORRUPT` object. It first invalidates the open readers of each object. It writes no tombstone and publishes no `PurgeObject`, so a later peer exchange can supply a verified replacement. If the call returns an error, the caller can call it again.
 
 ### 6.23 Staged recovery slot, ABI 2.19
 
@@ -940,7 +941,7 @@ Permanent deletion revokes every reader for that object in the same physical vau
 
 `chur_album_create(session, name, name_length, requested_album_id, out_album_id)` similarly accepts an optional random ID. Replaying an existing matching ID/name returns the existing ID without resetting its placement or membership; conflicting metadata is `INVALID_INPUT`. The desktop records folder IDs before creation and reapplies parent placement on resume.
 
-This is an incompatible native ABI change: the caller-persisted identity layout was introduced in ABI 3.0. Current bundled C/JNI/Kotlin/iOS callers use ABI 7.1, which retains this layout and adds private-note format; the host rejects every earlier major. The encrypted container, catalog and key-slot formats do not change. Desktop protocol version 2 requires these transfer identities and identifies the open vault during pairing; no version-1 control compatibility path is retained.
+This is an incompatible native ABI change: the caller-persisted identity layout was introduced in ABI 3.0. Current bundled C/JNI/Kotlin/iOS callers use ABI 7.4, which retains this layout and adds private-note format; the host rejects every earlier major. The encrypted container, catalog and key-slot formats do not change. Desktop protocol version 2 requires these transfer identities and identifies the open vault during pairing; no version-1 control compatibility path is retained.
 
 ### Direct peer IO
 

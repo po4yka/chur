@@ -16,7 +16,7 @@ One request accepts up to 1000 file identifiers, 1000 album roots, and 1000 note
 
 ## What the archive contains
 
-The package uses the existing [CHURBAK1 backup format](../format/BACKUP_FORMAT_V1.md). Rust creates a new temporary vault with an independent root and credentials, then decrypts and encrypts the selected data again. It never filters a copy of the source catalog or exports its root key.
+The package uses the existing [CHURBAK1 backup format](../format/BACKUP_FORMAT_V2.md). Rust creates a new temporary vault with an independent root and credentials, then decrypts and encrypts the selected data again. It never filters a copy of the source catalog or exports its root key.
 
 Original bytes, selected display metadata, caption, favourite state, attached tags, selected album hierarchy and order, and private note text and pin state are retained. Available media previews are encrypted again. Objects, streams, albums, tags, and notes receive fresh identifiers. Note revisions and import history start anew.
 

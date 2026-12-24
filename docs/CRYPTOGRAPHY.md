@@ -11,7 +11,7 @@ The central rule is:
 
 > **Rust owns the private cryptographic lifecycle. Android Keystore and iOS Keychain gate access to short root-key material. Kotlin, Compose, SwiftUI, UIKit, Room, DataStore, media players, and network clients never become independent owners of the vault protocol.**
 
-Chur has a pre-release implementation. Versioned formats, catalog extensions through v10, and native ABI 2.24 exist. The design has not received an independent security audit and MUST NOT be represented as production-proven cryptography. [Implementation status](IMPLEMENTATION_STATUS.md) and [release gates](assurance/RELEASE_GATES.md) distinguish code and local validation from approval.
+Chur has a pre-release implementation. Versioned formats, catalog schema versions through v19, and native ABI 7.4 exist. The design has not received an independent security audit and MUST NOT be represented as production-proven cryptography. [Implementation status](IMPLEMENTATION_STATUS.md) and [release gates](assurance/RELEASE_GATES.md) distinguish code and local validation from approval.
 
 ---
 
@@ -63,7 +63,7 @@ This document does not define:
 - user-interface appearance;
 - full application state and navigation architecture;
 - exact SQL schema;
-- server API endpoints;
+- peer transport message layout;
 - media codec implementation;
 - byte-exact object framing;
 - a claim of protection from a compromised unlocked operating system;
@@ -176,7 +176,7 @@ The initial local-vault profile is intentionally narrow.
 | Device operation signatures | Ed25519 | Implemented for sync and collection sharing |
 | Optional corporate/FIPS-oriented local suite | AES-256-GCM | Deferred |
 | Optional nonce-misuse-resistant suite | AES-256-GCM-SIV | Deferred |
-| Optional hybrid post-quantum recipient | X25519 plus ML-KEM profile | Deferred |
+| Optional hybrid post-quantum recipient | X25519 plus ML-KEM profile | Internal profile only, [ADR-0073](adr/0073-internal-post-quantum-profile.md); deferred for the public release |
 
 The v1 implementation MUST NOT allow a server, backup file, user setting, or untrusted input to select an arbitrary algorithm. The local policy maps a recognized suite identifier to a fixed implementation.
 
@@ -362,7 +362,7 @@ Requirements:
 - copies MUST be minimized and bounded;
 - secret types MUST NOT expose hash implementations that could leak into collections or logs accidentally.
 
-Useful implementation candidates include `zeroize`, `secrecy`, and `subtle`, subject to dependency review.
+The implementation uses `zeroize` and `subtle`.
 
 ---
 
@@ -540,14 +540,12 @@ Chur v1 direction:
 
 The no-normalization rule avoids silently mapping distinct passwords to one value. It means visually similar Unicode sequences may represent different passwords. The UI SHOULD warn against unusual combining sequences and MUST require confirmation when creating or changing a password.
 
-The current proposed encoded-password bounds are:
+The encoded-password bounds are:
 
 ```text
 minimum: 1 byte
 maximum: 1024 bytes
 ```
-
-These constants require final review before the format is frozen.
 
 KMP/Swift UI code will necessarily hold user-entered text briefly. It SHOULD convert to a mutable UTF-8 buffer as soon as practical, clear that buffer best-effort after the FFI call, disable clipboard/autofill behaviors according to product policy, and avoid retaining password values in ViewModel state, saved state, analytics, or crash reports.
 
@@ -1089,7 +1087,7 @@ large audio/video:       1 MiB
 maximum v1 candidate:    8 MiB
 ```
 
-These are not frozen protocol constants.
+The parser range is frozen in [`format/OBJECT_CONTAINER_V1.md`](format/OBJECT_CONTAINER_V1.md) §16. The writer defaults can change inside that range.
 
 Selection must consider:
 
@@ -1647,19 +1645,9 @@ The outer framing and its detection are defined in [`format/BACKUP_FORMAT_V1.md`
 
 ## 51. Ciphertext-only synchronization
 
-The self-hosted reference server stores opaque encrypted data.
+Chur has no sync server, account, or remote store ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). Two devices exchange ciphertext and signed operations in a direct peer session that the user starts. [`sync/SYNC_PROTOCOL_V1.md`](sync/SYNC_PROTOCOL_V1.md) defines the session.
 
-It MAY observe:
-
-- account and device identifiers required by the service;
-- opaque object IDs;
-- ciphertext sizes;
-- upload/download timing;
-- encrypted object and operation versions;
-- wrapped collection keys;
-- signed operation-log metadata that is intentionally public to the protocol.
-
-It MUST NOT require:
+A network observer can see the network addresses, the time, and the traffic volume of a session. The session MUST NOT expose these items to that observer:
 
 - plaintext filenames;
 - MIME/media type;
@@ -1669,19 +1657,7 @@ It MUST NOT require:
 - plaintext content hashes;
 - root, collection, object, or recovery keys.
 
-Immutable object upload model:
-
-```text
-upload encrypted chunks
-    ↓
-server confirms stored ciphertext
-    ↓
-upload authenticated final commit
-    ↓
-publish encrypted catalog operation
-```
-
-The server MUST NOT be treated as the authority for object integrity. Clients verify cryptographic records locally.
+A peer MUST NOT be treated as the authority for object integrity. Clients verify cryptographic records locally before activation.
 
 ---
 
@@ -1700,8 +1676,8 @@ Requirements:
 - clients remember the latest accepted head;
 - replay, duplicate sequence, and chain fork are detected;
 - operations use canonical binary encoding before signing;
-- the server cannot forge operations without a device key;
-- server omission remains possible and requires transparency/out-of-band consistency for stronger guarantees.
+- a peer cannot forge the operations of another device without its signing key;
+- a peer can omit operations. [ADR-0044](adr/0044-freeze-the-v1-sync-operation-record.md) defines which omissions a client detects.
 
 The signed record's fields, including the `observed_heads` causality vector that carries cross-device ordering, are defined by [`sync/OPERATION_LOG.md`](sync/OPERATION_LOG.md) §2 and §4.
 
@@ -1732,7 +1708,7 @@ construct canonical CollectionGrantV1
     ↓
 sign grant with sender/device Ed25519 key
     ↓
-store/relay encrypted grant
+send the encrypted grant in a direct peer session
 ```
 
 The exact fixed record is defined in [`sync/COLLECTION_GRANTS.md`](sync/COLLECTION_GRANTS.md). Its fields are:
@@ -1784,7 +1760,7 @@ Secure Enclave device keys may supplement device attestation or platform identit
 
 Revocation can prevent future access but cannot erase past access.
 
-On member/device removal:
+On removal of a collection member:
 
 1. create a new collection epoch and random key;
 2. stop issuing new envelopes/grants to the removed identity;
@@ -1793,6 +1769,8 @@ On member/device removal:
 5. record the membership change in the signed operation log;
 6. delete the superseded object envelopes and truncate the WAL when the rewrap completes;
 7. re-encrypt every rewrapped or trashed object under a fresh object key, automatically, in a cancellable background operation that starts after unlock, per [`sync/REVOCATION.md`](sync/REVOCATION.md) §3.2 and [ADR-0069](adr/0069-re-encrypt-objects-after-revocation.md).
+
+Revocation of a device of the same vault does not create a collection epoch. That device holds the vault root key, so a new epoch gives no protection from it. See [`sync/REVOCATION.md`](sync/REVOCATION.md) §2.
 
 A former member who already obtained an object key keeps access only to ciphertext of that object that it copied before the re-encryption. Neither the rewrap nor the re-encryption revokes keys, ciphertext, or plaintext already copied.
 
@@ -1855,7 +1833,7 @@ Oblivious RAM, traffic-mixing networks, and cryptographically hidden volumes are
 
 ## 58. Padding policy
 
-Padding is optional because it costs storage, bandwidth, battery, and complexity.
+Object bucket padding is mandatory for new containers. Other padding is optional because it costs storage, bandwidth, battery, and complexity.
 
 Object bucket padding is enabled for every new object container. `container_version` `0x0002` pads the chunk stream with zero bytes to the bucket of [`format/OBJECT_CONTAINER_V1.md`](format/OBJECT_CONTAINER_V1.md) §18.1: a power of two of at least 4 KiB up to 1 MiB, a whole number of MiB up to 32 MiB, and 16 buckets per power-of-two interval above that. The cost is less than 1 MiB or less than one sixteenth of the object. The version is bound into every chunk AAD, the padding is inside the chunk AEAD and the ordered commitment, the true length is inside the authenticated final commit, and a reader refuses a padding byte other than zero and a stream that is not exactly the bucket. [ADR-0066](adr/0066-pad-object-containers-to-size-buckets.md) records the decision and its cost. Record padding and network batch padding remain unimplemented.
 
@@ -2174,30 +2152,7 @@ No malformed input may cause unbounded allocation, panic across FFI, secret logg
 
 ## 67. Fuzzing
 
-Planned fuzz targets:
-
-```text
-parse_vault_descriptor
-parse_key_slot
-validate_argon2_profile
-unwrap_password_slot
-parse_collection_key_envelope
-parse_object_key_envelope
-parse_object_preamble
-parse_encrypted_manifest
-parse_chunk_record
-construct_chunk_aad
-decrypt_chunk
-parse_final_commit
-verify_complete_object
-decode_metadata_revision
-parse_backup_manifest
-apply_catalog_migration
-parse_sync_operation
-verify_device_log_chain
-parse_collection_grant
-validate_ffi_input
-```
+The fuzz targets are in `rust/fuzz/fuzz_targets`. [`assurance/FUZZING.md`](assurance/FUZZING.md) §2 owns the list and names the targets that do not exist yet.
 
 Fuzz harnesses MUST impose the same production limits before allocation.
 
@@ -2226,7 +2181,7 @@ Statistical testing is not a substitute for construction-level uniqueness rules,
 
 ## 69. Cryptographic implementation mapping
 
-Preferred Rust crate direction:
+Rust crates in use:
 
 ```text
 chacha20poly1305     XChaCha20-Poly1305
@@ -2235,12 +2190,11 @@ hkdf                 HKDF
 sha2                 SHA-256
 blake3               ordered commitments / keyed local fingerprints
 getrandom            OS entropy
-rand_core            RNG traits where required
 zeroize              secret cleanup
-secrecy               explicit secret wrappers
 subtle                constant-time helpers
-ed25519-dalek         future signatures
-x25519-dalek / hpke   future HPKE implementation, after review
+ed25519-dalek         operation, grant, and peer signatures
+x25519-dalek          peer key agreement
+hpke                  collection grants
 ```
 
 The exact dependency set and versions require supply-chain review and lockfile pinning.
@@ -2433,20 +2387,20 @@ The following MUST be resolved before v1 production bytes are frozen:
 2. exact algorithm/suite numeric registry — resolved in [`format/CANONICAL_ENCODING_V1.md`](format/CANONICAL_ENCODING_V1.md) §15;
 3. final Argon2id mobile creation profile and latency target — resolved in [`security/PASSWORD_PROFILE.md`](security/PASSWORD_PROFILE.md) §4 and [ADR-0026](adr/0026-argon2id-memory-floor-and-candidate-set.md): the floor is also the v1 default and calibration may only raise a parameter;
 4. final Argon2 parser hard bounds — resolved in §18.3, which [`security/KEY_SLOTS.md`](security/KEY_SLOTS.md) §11 checks before any derivation runs;
-5. exact password input maximum;
+5. exact password input maximum — resolved in [`security/PASSWORD_PROFILE.md`](security/PASSWORD_PROFILE.md) §3: 1024 encoded bytes;
 6. exact HKDF extract salt and canonical `info` bytes — resolved in §13: the extract salt is 32 zero bytes, and tuple bytes follow [`format/CANONICAL_ENCODING_V1.md`](format/CANONICAL_ENCODING_V1.md) §7.1;
 7. exact chunk-size defaults and limits — resolved in [`format/OBJECT_CONTAINER_V1.md`](format/OBJECT_CONTAINER_V1.md) §6 and §16;
 8. exact BLAKE3 ordered-commitment framing — resolved in [`format/OBJECT_CONTAINER_V1.md`](format/OBJECT_CONTAINER_V1.md) §10;
 9. whether object IDs appear in the public preamble or only encrypted records — resolved in [`format/OBJECT_CONTAINER_V1.md`](format/OBJECT_CONTAINER_V1.md) §3: encrypted records only;
-10. SQLCipher versus an alternative Rust-owned encrypted catalog implementation;
+10. SQLCipher versus an alternative Rust-owned encrypted catalog implementation — resolved by [ADR-0038](adr/0038-adopt-sqlcipher-as-the-v1-catalog-engine.md): SQLCipher;
 11. catalog field-level encryption policy inside SQLCipher;
 12. standard versus paranoid import verification default — resolved in §45: the default is structural and commitment verification over the re-read container with no chunk decryption, and full re-decryption is an opt-in setting;
 13. backup package encoding and optional age profile — resolved in [`format/BACKUP_FORMAT_V1.md`](format/BACKUP_FORMAT_V1.md) §2;
 14. recovery-secret mnemonic/checksum format — resolved in [`security/RECOVERY.md`](security/RECOVERY.md) §2: 24 BIP-39 English words with the BIP-39 checksum, a `chur-recovery-v1` marker outside the mnemonic, and NFKD plus lowercase plus whitespace-collapse normalization on re-entry ([ADR-0029](adr/0029-freeze-the-recovery-secret-encoding.md));
 15. exact real/decoy password-slot candidate-discovery behavior — resolved in [`security/KEY_SLOTS.md`](security/KEY_SLOTS.md) §8 and [ADR-0026](adr/0026-argon2id-memory-floor-and-candidate-set.md): a constant two-candidate list padded with dummy derivations;
-16. HPKE library and canonical grant encoding;
+16. HPKE library and canonical grant encoding — resolved: the `hpke` crate and [`sync/COLLECTION_GRANTS.md`](sync/COLLECTION_GRANTS.md);
 17. device-log consistency and malicious-server omission strategy — resolved by [ADR-0044](adr/0044-freeze-the-v1-sync-operation-record.md): per-device chains, signed observed heads, and checkpoint floors detect every omitted cause they name, while a wholly unobserved hidden branch remains outside the v1 guarantee;
-18. optional padding profiles;
+18. optional padding profiles — resolved for objects by [ADR-0066](adr/0066-pad-object-containers-to-size-buckets.md); record and network padding remain open;
 19. future AES/FIPS profile requirements;
 20. scope and schedule of independent audits.
 

@@ -1,6 +1,6 @@
 # Chur Object Container v1
 
-> **Status:** Proposed normative format; the public byte layout, v1 constants, commitment constructions, and sealed-record plaintext schemas in this document are frozen. Deterministic vectors remain outstanding. §18 adds `container_version` `0x0002`, which keeps every layout of this document and pads the chunk stream to a size bucket ([ADR-0066](../adr/0066-pad-object-containers-to-size-buckets.md)); every writer produces version `0x0002`, and a reader accepts both.
+> **Status:** Proposed normative format; the public byte layout, v1 constants, commitment constructions, and sealed-record plaintext schemas in this document are frozen. Deterministic vectors are in [`test-vectors/v1`](../../test-vectors/v1/README.md); the test cases that they do not cover remain outstanding. §18 adds `container_version` `0x0002`, which keeps every layout of this document and pads the chunk stream to a size bucket ([ADR-0066](../adr/0066-pad-object-containers-to-size-buckets.md)); every writer produces version `0x0002`, and a reader accepts both.
 
 `ChurObjectV1` stores one immutable encrypted stream, such as an original photo/video/audio file or an encrypted derived asset. The object key envelope is stored separately.
 

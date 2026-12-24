@@ -46,7 +46,7 @@ One collection has at most 256 active recipient devices. A revoked historical en
 
 A permission downgrade that retains `READ` uses `UPSERT` at the current epoch. It changes operation authorization but cannot remove a collection key already delivered. Removing read access uses `REVOKE`, a new epoch, eager object-key rewrap, and grants to remaining devices.
 
-Revoking a device of the source vault can also advance the collection epoch through an authenticated `CreateCollectionEpoch` operation without changing collection membership generation. The client commits that accepted epoch to collection-sharing state in the same transaction that starts eager rewrap. This keeps later grants bound to the current key after source-device loss.
+Revocation of a device of the source vault does not advance the collection epoch. A receiver still accepts an authenticated `CreateCollectionEpoch` operation that does not change the collection membership generation. The client commits that accepted epoch to collection-sharing state in the same transaction that starts eager rewrap. This keeps later grants bound to the current key.
 
 A recipient that does not hold the source vault's operation log — every external recipient — never observes that operation. The next authenticated membership record names the issuer's current epoch, and the recipient follows the advance from that record; an epoch below the locally accepted one stays a rollback.
 

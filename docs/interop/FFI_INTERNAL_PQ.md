@@ -1,5 +1,7 @@
 # Internal ABI 8.4 supplement
 
+> **Status:** Experimental; internal post-quantum profile, [ADR-0073](../adr/0073-internal-post-quantum-profile.md)
+
 The isolated internal app checks major ABI 8 and minor version 4 or later before it opens a vault. The library sets build-flavor bit 3, `CHUR_FLAVOR_INTERNAL_PQ`. The ordinary app expects major ABI 7. The [base FFI contract](FFI_CONTRACT.md) defines handle ownership, buffer conventions, status codes and integer encoding. The following records apply to the internal profile.
 
 ## Identity and pairing

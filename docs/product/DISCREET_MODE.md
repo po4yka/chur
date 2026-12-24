@@ -84,7 +84,7 @@ Public-shell storage is eligible for ordinary platform backup and private-vault 
 
 Settings that only an open vault can write (the device-slot policy, the whole-app lock and the auto-lock time) are not public-shell content. Their presence would show that a vault was set up, so Android keeps them in `noBackupFilesDir` and not in `public/`. A device that restores a backup starts with their defaults. Android cloud backup also requires end-to-end encryption by the transport (`disableIfNoEncryptionCapabilities`), so the public shell is not sent to a server that can read it.
 
-Public statements describe public storage only. Private Settings explains backup exclusion and encrypted archives. Explicit full/selective archives use [`../format/BACKUP_FORMAT_V1.md`](../format/BACKUP_FORMAT_V1.md).
+Public statements describe public storage only. Private Settings explains backup exclusion and encrypted archives. Explicit full/selective archives use [`../format/BACKUP_FORMAT_V2.md`](../format/BACKUP_FORMAT_V2.md).
 
 ## Session gate
 
@@ -150,11 +150,11 @@ Android offers an optional **Lock Chur** tile. The user adds it from private Set
 
 A tap performs the same panic lock described above, including while a picker or other host activity holds off automatic background locking. It covers the private window first, stops desktop control, and closes the process session. It does not open the app, authenticate, unlock the device or vault, or delete stored content. It can therefore run from a locked device without an authentication challenge.
 
-The tile has one fixed action label, icon, and inactive action state. It must not disclose whether a vault exists or is open, its identity, object counts, or public Notes content. A process with no existing host has no open session; the tap does nothing and must not create a runtime or storage. Repeated taps are safe. The tile uses the same process host as the activity and sync worker; it must not create a separate session.
+The tile has one fixed action label, icon, and inactive action state. It must not disclose whether a vault exists or is open, its identity, object counts, or public Notes content. A process with no existing host has no open session; the tap does nothing and must not create a runtime or storage. Repeated taps are safe. The tile uses the same process host as the activity; it must not create a separate session.
 
 ## Launcher and icon presentation
 
-The default launcher presentation uses the Chur name and silver mirror-charm icon; the public shell remains Notes.
+The default launcher presentation uses the Chur name and silver mirror-charm icon; the public shell is Notes unless the user selects another one.
 
 Any alternate icon or launcher presentation must be user-selected, documented, reversible, and supported by platform APIs. The default store listing must accurately describe Chur as an encrypted private archive with optional discreet interfaces.
 
@@ -246,7 +246,7 @@ Both stores receive the same facts. These answers are owned here; `ANDROID.md` ย
 - no analytics or diagnostics leave the device by default;
 - private media, metadata, and vault identity are never used for tracking or advertising, and are not linked to an account in v1;
 - photo access for import is selection-only; library access is requested only when the user asks Chur to delete an imported original, and declining it leaves the import as it was;
-- local network access is requested only when Chur connects to or syncs with a sync server on the user's own network that the user set up, and declining it affects only that server;
+- local network access is requested only when the user connects directly to another device to synchronize the vault, and declining it affects only that connection;
 - on Android, when the user taps the system security row in the vault's Settings, Chur fetches the public Android vulnerability report from `android-api.osv.dev` to compare it with the device's patch level; the request sends no user data and no identifier, and it never runs without that tap ([`../adr/0059-permit-user-started-requests-for-public-platform-security-data.md`](../adr/0059-permit-user-started-requests-for-public-platform-security-data.md));
 - the vault, decoy vault, discreet presentation, alternate icon, and recovery flows are documented to review and reachable by a reviewer;
 - the app uses standard cryptography as listed in `CRYPTOGRAPHY.md` ยง6, and answers export-compliance questions on that basis;

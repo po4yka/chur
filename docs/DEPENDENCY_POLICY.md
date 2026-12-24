@@ -91,11 +91,11 @@ second custom optics engine would add unnecessary rendering and lifecycle code.
   `haze-utils:2.1.0` and their Android variants. The combined Markdown/Haze
   Android runtime locks select Activity 1.13.0,
   Core 1.19.1, AndroidX and JetBrains Lifecycle 2.11.0, Tracing 2.0.5,
-  and NavigationEvent 1.0.0. Core compile/metadata entries remain at 1.18.0;
+  and NavigationEvent 1.1.0. Core compile/metadata entries remain at 1.18.0;
   the higher runtime resolution preserves Haze's constraint. Collection keeps
-  its 1.5.0 Android compile resolution and resolves to 1.7.0 at Android
+  its 1.6.0 Android compile resolution and resolves to 1.7.0 at Android
   runtime and in common dependency metadata. The Compose Multiplatform catalog
-  pin remains 1.12.2 and the Kotlin pin remains 2.4.21. Haze adds no iOS
+  pin is 1.13.0 and the Kotlin pin remains 2.4.21. Haze adds no iOS
   renderer artifacts or change to stored vault formats. The four reviewed
   Android 2.1.0 AARs total 1,292,605 downloaded bytes and contain no `jni/` or
   `prefab/` entries; this is not a measurement of the final APK size increase.
@@ -134,36 +134,21 @@ A skill synchronisation updates both hashes and the commit, and the checker is w
 
 ## Recorded additions
 
-### `hpke` 0.14.0, Rust sharing protocol
+### `hpke`, Rust sharing protocol, adopted at 0.14.0
 
 - **Capability:** RFC 9180 Base-mode sealing and opening of one 32-byte collection key with DHKEM(X25519, HKDF-SHA-256), HKDF-SHA-256, and ChaCha20-Poly1305. Phase 4 and ADR-0053 require this exact interoperable construction.
 - **Alternatives:** the Rust standard library has no HPKE API. The existing X25519, HKDF, and ChaCha20-Poly1305 primitives are not an HPKE implementation; composing RFC 9180 locally would create a new unaudited cryptographic protocol. A TLS library adds unrelated transport, certificate, native, and configuration surfaces.
 - **Owner and maintenance:** `rozbb/rust-hpke` is the active upstream. Version 0.14.0 was the current crates.io release at adoption and declares MSRV 1.85, below this workspace's floor of 1.89.
 - **License and review:** the crate is MIT OR Apache-2.0. No independent audit of this release was found. RFC 9180 known-answer vectors, Chur grant vectors, mobile-target builds, and the separate Gate 6 sharing audit remain mandatory.
 - **Unsafe and native footprint:** the crate is pure Rust and advertises RFC 9180 compliance. The published source has no native library requirement. Its cryptographic backends remain part of the sharing audit scope.
-- **Features:** exact version `=0.14.0`, default features disabled, only `alloc`, `getrandom`, `x25519`, and `chacha` enabled. ML-KEM/X-Wing, SHAKE, NIST curves, AES-GCM, and the broad KAT feature are absent.
+- **Features:** exact version pin in `rust/Cargo.toml`, default features disabled, only `alloc`, `getrandom`, `x25519`, and `chacha` enabled. ML-KEM/X-Wing, SHAKE, NIST curves, AES-GCM, and the broad KAT feature are absent.
 - **Targets and size:** the selected profile reuses `x25519-dalek` 3.0.0 but introduces newer RustCrypto core versions for HPKE. Android and Apple native builds, duplicate-version review, and artifact-size checks remain release gates.
 - **Data and telemetry:** the crate receives in-process public/private key bytes, fixed grant context, and one collection key. It performs no application file, process, network, permission, logging, analytics, or telemetry operation. Its randomness feature reads the operating-system CSPRNG for sender encapsulation.
 - **Update and removal:** updates require RFC and Chur vectors, malformed-input tests, lockfile and advisory review, all mobile targets, and explicit protocol compatibility review. Removal requires another reviewed RFC 9180 implementation; a local construction is not an acceptable fallback.
 
-### Ktor Client 3.5.2, shared sync transport
+### Removed: Ktor Client, `axum`, and `tokio`
 
-- **Capability:** a Kotlin Multiplatform HTTP client that transfers opaque Phase 3 records and ciphertext on Android and iOS.
-- **Alternatives:** the Kotlin standard library has no network client. Separate native clients would duplicate the wire boundary and behavior.
-- **Owner, license, and version:** JetBrains maintains Ktor under Apache 2.0. The exact first-adoption version is 3.5.2.
-- **Features and targets:** common code uses only the client core and raw byte bodies. Android uses the OkHttp engine, and iOS uses the Darwin engine. No content negotiation, serializer, logging, WebSocket, server, or telemetry feature is enabled.
-- **Data and security:** Ktor receives opaque signed records, ciphertext, random identifiers, and a per-device transport token. Platform TLS validates HTTPS. Plain HTTP is rejected except for loopback development endpoints.
-- **Update and removal:** updates require Android host tests, both iOS compilations, server integration tests, dependency-graph review, and advisory checks. Removal requires another shared byte-oriented HTTP transport.
-
-### `axum` 0.8.9 and `tokio` 1.53.1, Rust sync server
-
-- **Capability:** a small HTTP/1 process for the Phase 3 self-hosted reference server. Axum maps bounded opaque request bodies to the existing synchronous server core. Tokio supplies the listener and task runtime.
-- **Alternatives:** the standard library has no HTTP server. A hand-written parser would add an unsafe trust boundary. A larger web framework would add features the service does not use.
-- **Owner and maintenance:** the Tokio project maintains both crates. The exact first-adoption versions are `=0.8.9` and `=1.53.1`.
-- **License:** both crates are MIT licensed.
-- **Features:** Axum default features are disabled; only `http1` and `tokio` are enabled. Tokio default features are disabled; only macros, networking, the multithreaded runtime, and signal support are enabled. The server has no JSON, WebSocket, HTTP/2, client, TLS, tracing, or template feature.
-- **Data and telemetry:** the crates receive opaque protocol bytes and network metadata. They add no analytics or third-party log shipping. TLS and any request log remain at the operator's reverse proxy.
-- **Update and removal:** updates require the HTTP integration tests, advisory checks, lockfile review, and a live upload/download smoke test. Removal requires another bounded HTTP transport.
+[ADR-0065](adr/0065-peer-only-sync-without-accounts.md) removed the HTTP synchronization transport and the reference server. These dependencies are not in the current graph. A new network dependency needs a new review.
 
 ### `x25519-dalek` 3.0.0, Rust sync core
 
@@ -228,7 +213,7 @@ iOS adds nothing: `AVFoundation` is part of the platform, and the resource-loade
 
 ### Dependencies in the isolated post-quantum build
 
-The internal Rust build enables the `mlkem` feature of `hpke` 0.15.1 and adds `ml-dsa` 0.1.2 with zeroization. Its lockfile pins `x-wing` 0.1.1, `ml-kem` 0.3.4 and `module-lattice` 0.2.4. Preserve their MIT or Apache-2.0 license notices. The pure Rust implementations work with the iOS 18 deployment target. A dependency update requires advisory, feature and license review, independent vectors, and builds on the supported mobile targets. The published `x-wing` and `ml-dsa` implementations report that they have not had an independent audit. [Dependency decision](adr/0073-internal-post-quantum-profile.md#dependencies-and-release-decision)
+The internal Rust build enables the `mlkem` feature of the pinned `hpke` version and adds `ml-dsa` 0.1.2 with zeroization. Its lockfile pins `x-wing` 0.1.1, `ml-kem` 0.3.4 and `module-lattice` 0.2.4. Preserve their MIT or Apache-2.0 license notices. The pure Rust implementations work with the iOS 18 deployment target. A dependency update requires advisory, feature and license review, independent vectors, and builds on the supported mobile targets. The published `x-wing` and `ml-dsa` implementations report that they have not had an independent audit. [Dependency decision](adr/0073-internal-post-quantum-profile.md#dependencies-and-release-decision)
 
 ## Cargo features
 
@@ -236,7 +221,7 @@ Disable default features unless they are understood. Features that add platform 
 
 ### `zeroize` for `argon2` 0.6 and `chacha20poly1305` 0.11
 
-- **Change:** both crates keep default features disabled and enable `alloc` and `zeroize`. The feature adds a dependency edge to `zeroize` 1.9.1, which the lockfile already contains. It adds no package, version, algorithm, build script, or native code.
+- **Change:** both crates keep default features disabled and enable `alloc` and `zeroize`. The feature adds a dependency edge to `zeroize`, which the lockfile already contains. It adds no package, version, algorithm, build script, or native code.
 - **Reason:** without the feature, `argon2` does not wipe its initial hash and `Block` does not implement `Zeroize`, and `chacha20poly1305` does not wipe the key that a cipher instance holds. With parallelism 1, the final Argon2 block determines the password KEK.
 - **Use:** `chur-crypto` gives Argon2 a block buffer that it owns as `Zeroizing<Vec<Block>>`, because `Argon2::hash_password_into` releases its own buffer without a wipe. The derived key does not change; a unit test compares it with the output of the primitive's own buffer.
 - **Update:** a later version of either crate must keep this feature, and a review must confirm that the feature still wipes the same state.
@@ -285,11 +270,9 @@ The repository uses BSD 3-Clause, but dependencies may use other compatible lice
 
 ## Vulnerability management
 
-CI should eventually run:
+CI runs `cargo deny check` for advisories, licenses, bans, and sources on every pull request. A scheduled workflow repeats the check each week. CI should also run:
 
 ```text
-cargo audit or equivalent advisory checks
-cargo deny for licenses/bans/sources
 Gradle dependency vulnerability scanning
 SBOM generation
 secret scanning
@@ -340,7 +323,7 @@ A dependency that captures logs, crashes, analytics, sessions, screens, or netwo
 
 ### Boot clock for the password-attempt delay
 
-`chur-ffi` adds a direct edge to `libc` 0.2, default features off, on Unix targets only. It reads `CLOCK_BOOTTIME` on Android and `CLOCK_MONOTONIC` on Apple platforms through `clock_gettime`, and `kern.bootsessionuuid` through `sysctlbyname` on Apple platforms, which the standard library does not expose, for the delay of [`security/PASSWORD_PROFILE.md`](security/PASSWORD_PROFILE.md) §11. `std::time::Instant` cannot be stored across a process restart and does not count time asleep on every target. `libc` 0.2.189 is already in the production lockfile through `getrandom` and `cpufeatures`, so no package version is added. The edge adds two `unsafe` calls in `chur-ffi`, each with its SAFETY comment. No build script, network access, permission, or telemetry is added. Remove the edge if the standard library exposes a boot clock.
+`chur-ffi` adds a direct edge to `libc` 0.2, default features off, on Unix targets only. It reads `CLOCK_BOOTTIME` on Android and `CLOCK_MONOTONIC` on Apple platforms through `clock_gettime`, and `kern.bootsessionuuid` through `sysctlbyname` on Apple platforms, which the standard library does not expose, for the delay of [`security/PASSWORD_PROFILE.md`](security/PASSWORD_PROFILE.md) §11. `std::time::Instant` cannot be stored across a process restart and does not count time asleep on every target. `libc` is already in the production lockfile through `getrandom` and `cpufeatures`, so no package version is added. The edge adds two `unsafe` calls in `chur-ffi`, each with its SAFETY comment. No build script, network access, permission, or telemetry is added. Remove the edge if the standard library exposes a boot clock.
 
 ### Note attachment serialization
 

@@ -92,4 +92,4 @@ Use synthetic test data. Do not access, modify, or retain another person's vault
 
 ## Cryptography status
 
-The design in [`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) remains subject to the [release gates](docs/assurance/RELEASE_GATES.md). Implemented formats, vectors, fuzzing, and local integration tests are not an independent audit. The [implementation inventory](docs/IMPLEMENTATION_STATUS.md) names current features and known acceptance gaps, including catalog portability in backup. No documentation refresh closes those gaps.
+The design in [`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) remains subject to the [release gates](docs/assurance/RELEASE_GATES.md). Implemented formats, vectors, fuzzing, and local integration tests are not an independent audit. The [implementation inventory](docs/IMPLEMENTATION_STATUS.md) names current features and known acceptance gaps, including cross-platform backup restore on supported devices. No documentation refresh closes those gaps.

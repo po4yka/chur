@@ -110,7 +110,7 @@ Canaries must appear only in authenticated private storage or intended transient
 - Photo Picker local/cloud/large inputs;
 - Media3 seeks/EOF/corruption;
 - `FLAG_SECURE`/recents/external display;
-- WorkManager while locked;
+- no transfer or background work while locked;
 - storage-full and low-memory behavior.
 
 ## 9. iOS matrix
@@ -119,10 +119,10 @@ Canaries must appear only in authenticated private storage or intended transient
 - Keychain access-control and invalidation;
 - protected-data transitions;
 - iCloud backup/device restore/reinstall;
-- PhotosPicker/Files/iCloud-backed inputs;
+- system photo picker/Files/iCloud-backed inputs;
 - AVPlayer resource-loader seeks/cancellation;
 - app-switcher/capture/external scene;
-- background URL session/task while locked;
+- no transfer or background work while locked;
 - low-memory and multi-scene behavior.
 
 ## 10. Compatibility
@@ -165,7 +165,7 @@ These are concrete test locations, not a claim that every release has run them. 
 | Content search | native catalog/content-index tests; Android `ContentOcrAndroidTest`, `ContentIndexUiTest`; iOS Vision and document tests in `shared/app`/`feature-import` |
 | Incoming shares | `IncomingShareHostTest`, `ImportGenerationHostTest`; Android `IncomingShareAndroidTest`, `IncomingShareUiTest` and a provider in another APK/UID; Swift `IncomingShareInboxTests`, `IncomingShareItemsTests`, `IncomingShareSelectionTests` |
 
-Failure cases must include malformed/truncated input, stale session results, lock/cancel, unavailable providers, index/preview bounds, and partial output. iOS incoming tests cover authenticated envelopes, metadata byte bounds, public-key-only confidentiality, streaming/scratch custody, captions, and expiry. Real OS Share delivery and distribution App Group entitlements require separate acceptance. CI compiles Android instrumentation and runs shared Kotlin/native tests; it does not run Android instrumentation, Swift package tests, or the Xcode host build.
+Failure cases must include malformed/truncated input, stale session results, lock/cancel, unavailable providers, index/preview bounds, and partial output. iOS incoming tests cover authenticated envelopes, metadata byte bounds, public-key-only confidentiality, streaming/scratch custody, captions, and expiry. Real OS Share delivery and distribution App Group entitlements require separate acceptance. CI runs shared Kotlin and native tests, a selected set of Android instrumentation tests on emulators with API 35 and API 37, the Swift package tests that the hosted filesystem supports, and the Xcode host build. It does not run the full Android instrumentation suite.
 
 ## 12. Evidence
 
@@ -185,7 +185,7 @@ Every `SEC-*` invariant of [`../security/SECURITY_INVARIANTS.md`](../security/SE
 
 A row states what would produce the evidence, not that it runs today. Whether it runs is governed by [`RELEASE_GATES.md`](RELEASE_GATES.md#enforcement): until a job executes the procedure, the row is unenforced whatever it names.
 
-Thirty-four rows now name a concrete target — a Rust test, a Kotlin test, or the checked-in backup-rules script — rather than a section of this plan, and Phase 2 gave four of them theirs: SEC-031, SEC-034, SEC-035, and SEC-036. SEC-047 names the fuzz target set of [`FUZZING.md`](FUZZING.md) §2 instead of a single row-specific target. Each named target runs in the `cargo test`, `gradle check`, `kotlin/native tests`, `android backup rules`, or `fuzz smoke` job of that workflow, so all thirty-four are enforced. Every remaining row names a procedure that no job executes.
+Thirty-five rows now name a concrete target — a Rust test, a Kotlin test, or the checked-in backup-rules script — rather than a section of this plan, and Phase 2 gave four of them theirs: SEC-031, SEC-034, SEC-035, and SEC-036. SEC-047 names the fuzz target set of [`FUZZING.md`](FUZZING.md) §2 instead of a single row-specific target. Each named target runs in the `cargo test`, `gradle check`, `kotlin/native tests`, `android backup rules`, or `fuzz smoke` job of that workflow, so all thirty-five are enforced. Every remaining row names a procedure that no job executes.
 
 | Invariant | Evidence procedure |
 | --- | --- |
@@ -235,7 +235,7 @@ Thirty-four rows now name a concrete target — a Rust test, a Kotlin test, or t
 | SEC-044 | §2 |
 | SEC-045 | `PeerSyncHostTest` rejects a revoked device on a real direct connection; [Peer trust model](../sync/PEER_TRUST_MODEL.md) states the forward-only limit; audit-only for the claim wording |
 | SEC-046 | audit-only; design review of any deduplication proposal |
-| SEC-047 | [`FUZZING.md`](FUZZING.md) §2 targets, sixteen of which exist |
+| SEC-047 | [`FUZZING.md`](FUZZING.md) §2 targets, seventeen of which exist |
 | SEC-048 | `chur-format` `codec::tests::a_boolean_other_than_zero_or_one_is_non_canonical` |
 | SEC-049 | `chur-format` `container::tests::the_seek_formula_matches_the_walked_record_offsets` |
 | SEC-050 | `chur-ffi` `panic::tests::a_panic_carrying_a_value_does_not_return_it` |

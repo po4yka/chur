@@ -445,6 +445,11 @@ These are also the values `chur_object_reader_verify_complete` writes through `o
 | `0x0E` | `RevokeDevice` |
 | `0x0F` | `CreateCollectionEpoch` |
 | `0x10` | `RewrapObjectKey` |
+| `0x11` | `ChangeCollectionMembership` |
+| `0x12` | `IssueCollectionGrant` |
+| `0x13` | `DeviceReady` |
+| `0x14` | `PurgeObject` |
+| `0x15` | `DeclareCollection` |
 
 `field_id` of `MetadataFieldV1`, from
 [`../sync/OPERATION_PAYLOAD_V1.md`](../sync/OPERATION_PAYLOAD_V1.md) §3:
@@ -490,7 +495,9 @@ A domain tag is a fixed ASCII byte constant written without a length prefix, per
 | `CHUR\x00OBJECT\x00FINAL-COMMIT-AAD\x00V1` | final-commit AAD | [`../CRYPTOGRAPHY.md`](../CRYPTOGRAPHY.md) §38 |
 | `CHUR\x00VAULT\x00DESCRIPTOR-AUTH\x00V1` | vault-descriptor authentication tag | [`VAULT_DESCRIPTOR_V1.md`](VAULT_DESCRIPTOR_V1.md) §8 |
 | `CHUR\x00CATALOG\x00HEADER-COMMITMENT\x00V1` | catalog header commitment | [`VAULT_DESCRIPTOR_V1.md`](VAULT_DESCRIPTOR_V1.md) §5 |
-| `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V1` | local private-note cursor query fingerprint; not a keyed authorization token | [`CATALOG_SCHEMA_V9.md`](CATALOG_SCHEMA_V9.md) |
+| `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V1` | retired private-note cursor query fingerprint; allocated and never reused | [`CATALOG_SCHEMA_V9.md`](CATALOG_SCHEMA_V9.md) |
+| `CHUR\x00PRIVATE-NOTES\x00QUERY\x00V2` | local private-note cursor query fingerprint over the query, Trash flag, folder, and tag; not a keyed authorization token | [`CATALOG_SCHEMA_V14.md`](CATALOG_SCHEMA_V14.md) |
+| `CHUR\x00PRIVATE-NOTE-DRAFT\x00V1` | local encrypted private-note draft AAD | [`../interop/FFI_CONTRACT.md`](../interop/FFI_CONTRACT.md) §6.25 |
 | `CHUR\x00BACKUP\x00INVENTORY-COMMITMENT\x00V1` | ordered backup inventory commitment | [`BACKUP_FORMAT_V1.md`](BACKUP_FORMAT_V1.md) §7.2 |
 | `CHUR\x00BACKUP\x00MANIFEST-AAD\x00V1` | encrypted backup manifest AAD | [`BACKUP_FORMAT_V1.md`](BACKUP_FORMAT_V1.md) §4 |
 | `CHUR\x00BACKUP\x00FINAL-COMMIT-AAD\x00V1` | final backup commit AAD | [`BACKUP_FORMAT_V1.md`](BACKUP_FORMAT_V1.md) §7 |
@@ -504,7 +511,10 @@ A domain tag is a fixed ASCII byte constant written without a length prefix, per
 | `CHUR\x00SYNC\x00ENROLLMENT\x00V1` | device-enrollment signature | [`../sync/DEVICE_IDENTITY.md`](../sync/DEVICE_IDENTITY.md) §4 |
 | `CHUR\x00SYNC\x00REVOCATION\x00V1` | device-revocation signature | [`../sync/DEVICE_IDENTITY.md`](../sync/DEVICE_IDENTITY.md) §9 |
 | `CHUR\x00SYNC\x00MEMBERSHIP-CHAIN\x00V1` | membership-state commitment | [`../sync/DEVICE_IDENTITY.md`](../sync/DEVICE_IDENTITY.md) §4.1 |
-| `CHUR\x00SYNC\x00SERVER-DELETE\x00V1` | opaque server deletion authorization signature | [`../sync/SYNC_PROTOCOL_V1.md`](../sync/SYNC_PROTOCOL_V1.md) §9.1 |
+| `CHUR\x00SYNC\x00SERVER-DELETE\x00V1` | retired with the sync server; allocated and never reused | [ADR-0065](../adr/0065-peer-only-sync-without-accounts.md) |
+| `CHUR\x00SYNC\x00STAGED-RECORD\x00V1` | local name of a staged sync record | [`CATALOG_SCHEMA_V2.md`](CATALOG_SCHEMA_V2.md) §7 |
+| `CHUR\x00P2P\x00TRANSCRIPT\x00V2` | peer session transcript digest | [`../sync/SYNC_PROTOCOL_V1.md`](../sync/SYNC_PROTOCOL_V1.md) §3 |
+| `CHUR\x00P2P\x00AUTH\x00V2` | peer device-authentication signature | [`../sync/SYNC_PROTOCOL_V1.md`](../sync/SYNC_PROTOCOL_V1.md) §3 |
 | `CHUR\x00PAIRING\x00ROOT-PROOF\x00V1` | keyed proof of the restored vault root | [`../sync/DEVICE_PAIRING.md`](../sync/DEVICE_PAIRING.md) |
 | `CHUR\x00PAIRING\x00REQUEST-SIGNATURE\x00V1` | fresh device request signature | [`../sync/DEVICE_PAIRING.md`](../sync/DEVICE_PAIRING.md) |
 | `CHUR\x00PAIRING\x00REQUEST-DIGEST\x00V1` | complete pairing request commitment | [`../sync/DEVICE_PAIRING.md`](../sync/DEVICE_PAIRING.md) |
@@ -518,9 +528,12 @@ A domain tag is a fixed ASCII byte constant written without a length prefix, per
 | `CHUR\x00SHARING\x00COLLECTION-GRANT\x00V1` | collection-grant Ed25519 signature | [`../sync/COLLECTION_GRANTS.md`](../sync/COLLECTION_GRANTS.md) §4 |
 | `CHUR\x00SHARING\x00COLLECTION-MEMBERSHIP\x00V1` | collection-membership Ed25519 signature | [`../sync/COLLECTION_MEMBERSHIP.md`](../sync/COLLECTION_MEMBERSHIP.md) §1 |
 | `CHUR\x00SHARING\x00MEMBERSHIP-CHAIN\x00V1` | collection-membership chain commitment | [`../sync/COLLECTION_MEMBERSHIP.md`](../sync/COLLECTION_MEMBERSHIP.md) §1 |
+| `CHUR\x00SHARING\x00COLLECTION-OPERATION-AAD\x00V1` | collection-operation payload AAD | [`../sync/COLLECTION_OPERATION_LOG.md`](../sync/COLLECTION_OPERATION_LOG.md) |
+| `CHUR\x00SHARING\x00COLLECTION-OPERATION\x00V1` | collection-operation Ed25519 signature | [`../sync/COLLECTION_OPERATION_LOG.md`](../sync/COLLECTION_OPERATION_LOG.md) |
+| `CHUR\x00SHARING\x00COLLECTION-OPERATION-CHAIN\x00V1` | collection-operation chain hash | [`../sync/COLLECTION_OPERATION_LOG.md`](../sync/COLLECTION_OPERATION_LOG.md) |
 | `CHUR\x00IDENTITY\x00ENVELOPE\x00V1` | portable device-identity envelope AAD | [`../sync/DEVICE_IDENTITY.md`](../sync/DEVICE_IDENTITY.md) §6.1 |
 
-No allocated tag is a byte prefix of another, as §7 requires; every tag above is checked pairwise by `chur-crypto`. Tags within one area differ at the first purpose byte or at a separator followed by a suffix; tags in different areas differ before the purpose.
+No allocated tag is a byte prefix of another, as §7 requires; `chur-crypto` checks each tag of its `tag::ALL` list pairwise. A tag that another crate defines is not in that check. Tags within one area differ at the first purpose byte or at a separator followed by a suffix; tags in different areas differ before the purpose.
 
 The fingerprint tag reaches no persisted or wire bytes; it is the input to a string a person reads, so the ADR requirement of §15.6 does not apply to it. A tag for an authenticated record whose AAD is not yet frozen is otherwise allocated by a row here in the same change that freezes that record.
 

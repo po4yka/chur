@@ -1,6 +1,6 @@
 # Catalog schema v12: explicit private note format
 
-> **Status:** Accepted migration contract. Current writers use [v13](CATALOG_SCHEMA_V13.md), which adds note-owned encrypted attachments and ABI 5.0; device and release gates remain separate.
+> **Status:** Accepted migration contract. [v13](CATALOG_SCHEMA_V13.md) follows this version and adds note-owned encrypted attachments and ABI 5.0; device and release gates remain separate.
 
 Version `0x000c` adds `private_notes.format INTEGER NOT NULL DEFAULT 0 CHECK(format IN (0,1))` to the Rust-owned SQLCipher catalog. `0` means literal UTF-8 plain text; `1` means UTF-8 Markdown source. Format is never inferred from punctuation, filename, or content. All existing v11 rows retain their exact source and receive `0`.
 
@@ -16,4 +16,4 @@ Fresh catalogs install v12. A v11 vault first installs an authenticated `MIGRATI
 
 Full backup includes the encrypted catalog, preserving the discriminator. Restore migrates historical v9–v11 note rows to plain text before publishing the new descriptor. Selective encrypted archives and import copy the saved discriminator and exact source to fresh note identities and revisions. No media container, sync, sharing, or backup envelope format changes. Earlier clients reject unsupported v12 catalogs; no downgrade is attempted.
 
-The private-note control record and save request require [ABI 4.0](../interop/FFI_CONTRACT.md#625-local-private-notes-abi-40). Unknown discriminators are rejected. The native library and Kotlin host are shipped together.
+The private-note control record and save request require [ABI 4.0](../interop/FFI_CONTRACT.md#625-local-private-notes-abi-50). Unknown discriminators are rejected. The native library and Kotlin host are shipped together.

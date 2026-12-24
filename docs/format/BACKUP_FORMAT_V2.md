@@ -147,7 +147,7 @@ A version 1 package carries one `CatalogExport` record that holds a copy of the 
 
 The stream's `catalog_format_version` names the schema of its rows, and import builds the fresh catalog at exactly that version. Version 15 is the first catalog version that writes a stream. A reader refuses a lower value as `VAULT_CORRUPT`, because no writer can produce it, and a value above the newest schema it knows as `UNSUPPORTED_VERSION`.
 
-When a later catalog version exists, a reader keeps the ability to build each schema from version 15 forward. It imports an older stream into the schema of the stream's version, then runs the [`CATALOG_SCHEMA_V1.md`](CATALOG_SCHEMA_V1.md) §18 migration steps in order to the current version, as it does for a live catalog, and records the migrated version in the restored descriptor.
+The current catalog version is 19. A reader keeps the ability to build each schema from version 15 forward. It imports an older stream into the schema of the stream's version, then runs the [`CATALOG_SCHEMA_V1.md`](CATALOG_SCHEMA_V1.md) §18 migration steps in order to the current version, as it does for a live catalog, and records the migrated version in the restored descriptor.
 
 ## 10. Limits
 

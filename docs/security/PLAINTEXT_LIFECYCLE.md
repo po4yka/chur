@@ -158,12 +158,7 @@ The user is explicitly leaving the vault boundary. Chur should state that recipi
 
 ## 7. Background behavior
 
-Background work without an unlocked session is ciphertext-only. It may:
-
-- upload/download encrypted containers;
-- reconcile opaque transfer state;
-- verify transport checksums that reveal no plaintext;
-- schedule future work.
+Chur transfers no data in the background or while the vault is locked. Cleanup that needs no key can run without an unlocked session.
 
 It must not:
 

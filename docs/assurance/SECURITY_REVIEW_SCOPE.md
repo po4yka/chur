@@ -15,7 +15,7 @@ This document defines the artifacts and boundaries expected for Chur security re
 - validate sync identities, operation logs, rollback, and device revocation;
 - validate collection grants and sharing revocation;
 - validate documents/PDF/OCR parser inputs, private-note/index storage, archive staging, and incoming system-share custody;
-- resolve the canonical-export versus SQLCipher-snapshot backup divergence and prove the supported cross-build restore contract.
+- validate the version 2 catalog export and record commitment of the backup format, and prove the supported cross-platform restore contract.
 
 ## 2. Local-vault code scope
 
@@ -27,7 +27,9 @@ chur-format
 chur-catalog
 chur-media
 chur-core/session runtime
+chur-sync-protocol
 chur-ffi
+chur-jni
 chur-cli vector/repair paths
 ```
 
@@ -92,7 +94,7 @@ Rust core, catalog, containers, FFI, platform integration, and release build.
 
 ### Phase C — backup/sync
 
-Backup completeness, device identity, operation log, malicious server, conflict, rollback.
+Backup completeness, device identity, operation log, malicious peer, conflict, rollback.
 
 ### Phase D — sharing
 
@@ -110,7 +112,7 @@ Unless engagement states otherwise:
 - social engineering and password strength beyond documented assumptions;
 - cryptographically undetectable hidden volumes;
 - forcing recipients to delete already obtained plaintext;
-- server availability and traffic-analysis resistance.
+- peer availability and traffic-analysis resistance.
 
 Out-of-scope does not mean undocumented; residual risk remains in threat model.
 

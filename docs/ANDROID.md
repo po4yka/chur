@@ -9,7 +9,7 @@ Chur is a local-first private media archive with a functional public shell and a
 
 The system architecture remains authoritative for cryptographic formats, key hierarchy, object containers, integrity, private catalog ownership, migrations, real/decoy separation, and synchronization semantics. Android code MUST NOT reimplement those rules.
 
-Chur is currently in architecture and protocol design. Nothing in this document is a completed audit or a production security guarantee.
+Chur has a pre-release implementation; see [implementation status](IMPLEMENTATION_STATUS.md). Nothing in this document is a completed audit or a production security guarantee.
 
 ---
 
@@ -37,7 +37,7 @@ The Android target owns:
 - Media3 playback integration;
 - task, screenshot, notification, and clipboard privacy policy;
 - app-private filesystem placement and backup exclusions;
-- WorkManager and foreground-execution policy;
+- foreground-execution policy;
 - Rust native library packaging for Android ABIs;
 - Android-specific tests, performance measurement, and release checks.
 
@@ -61,17 +61,17 @@ Android MUST NOT own:
 | Area | Current implementation |
 | --- | --- |
 | Application ID | `dev.po4yka.chur` |
-| Compile SDK | Android API 37 |
+| Compile SDK | Android API 37.1 |
 | Target SDK | Android API 37 |
 | Minimum SDK | API 29, frozen by [ADR-0017](adr/0017-freeze-the-supported-device-set.md) |
-| Kotlin | Kotlin 2.4.20 / K2 |
-| UI | Compose Multiplatform 1.12.1 with Haze 2 vault chrome, hosted by a thin Android shell |
+| Kotlin | Kotlin 2.4.21 / K2 |
+| UI | Compose Multiplatform 1.13.0 with Haze 2 vault chrome, hosted by a thin Android shell |
 | Navigation | shared route state in `shared/app` |
 | State | controllers, StateFlow, Flow, UDF |
 | Public persistence | JSON Notes, platform shell preferences, public camera files |
 | Images | authenticated derivatives, platform decoders, bounded session cache |
 | Media | AndroidX Media3 |
-| Background work | WorkManager for policy-approved jobs |
+| Background work | none; WorkManager is not used |
 | Native core | Rust library through an isolated JNI/C-ABI adapter |
 | Build | root Gradle scripts, version catalog, pinned NDK/toolchains |
 
@@ -163,7 +163,7 @@ Android does not use the direct data-plane path that [`interop/FFI_CONTRACT.md`]
 
 ### 6.1 Application
 
-The `Application` class SHOULD perform only non-secret initialization:
+Chur has no custom `Application` class. The process-scoped `ChurHost` does this work when the first component needs it. A custom class, if one is added, SHOULD perform only non-secret initialization:
 
 1. configure privacy-safe logging;
 2. initialize the long-lived public and platform dependency graphs;
@@ -176,7 +176,7 @@ The `Application` class MUST NOT unlock a vault, open the private catalog, deriv
 
 ### 6.2 Main activity
 
-`MainActivity` is a thin `ComponentActivity` that:
+`MainActivity` is a thin `FragmentActivity` that:
 
 - configures edge-to-edge rendering;
 - installs Compose content;
@@ -434,25 +434,25 @@ Suggested platform placement:
 ```text
 filesDir/
 ├── public/                         public Notes JSON and camera files
-├── registry/                       vault descriptors, at most two entries
-└── vaults/
-    ├── <opaque-vault-id>/
-    │   ├── catalog.db + WAL        encrypted catalog
-    │   ├── objects/                committed immutable containers
-    │   ├── incoming/               in-flight import and download ciphertext
-    │   ├── quarantine/             ciphertext that failed validation
-    │   └── sync-staging/           bounded unacknowledged opaque records
-    └── <opaque-vault-id>/
+└── chur/
+    ├── registry/                   vault descriptors, at most two entries
+    └── vaults/
+        ├── <opaque-vault-id>/
+        │   ├── <catalog-id>.db + WAL   encrypted catalog
+        │   ├── objects/                committed immutable containers
+        │   ├── incoming/               in-flight import and download ciphertext
+        │   ├── quarantine/             ciphertext that failed validation
+        │   └── sync-staging/           bounded opaque records
+        └── <opaque-vault-id>/
 
 noBackupFilesDir/
-└── device/
-    ├── opaque platform references
-    ├── local nonportable identity state
-    └── recovery-independent device metadata
+├── settings/                       security settings that only an open vault writes
+├── guide/                          tutorial status
+└── public-utility-settings         public utility settings
 
 cacheDir/
-├── encrypted-transfer-cache/       disposable copies only
-└── plaintext-scratch/              allowed only by explicit policy
+├── encrypted-transfers/            disposable ciphertext copies
+└── export-scratch/                 allowed only by explicit policy
 ```
 
 The shape inside `<opaque-vault-id>/` is owned by [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4; this section maps it onto Android roots and MUST NOT diverge from it. `registry/` is the discovery directory of that section: its entry naming and its cap of two entries are normative in [`format/VAULT_DESCRIPTOR_V1.md`](format/VAULT_DESCRIPTOR_V1.md) §11. In-flight import ciphertext MUST stay in `incoming/` under the vault directory: `cacheDir` is reclaimable by the platform in the middle of a transaction, and the final commit is an atomic rename into `objects/`, which requires the same volume.
@@ -500,7 +500,7 @@ The following MUST be excluded:
 
 ### 13.2 Portable encrypted state
 
-Vault ciphertext MUST be excluded from Android Auto Backup and device-to-device transfer without exception. The portable path is the explicit user-initiated package in [`format/BACKUP_FORMAT_V1.md`](format/BACKUP_FORMAT_V1.md).
+Vault ciphertext MUST be excluded from Android Auto Backup and device-to-device transfer without exception. The portable path is the explicit user-initiated package in [`format/BACKUP_FORMAT_V2.md`](format/BACKUP_FORMAT_V2.md).
 
 Auto Backup is the wrong transport for a media vault: the per-app quota is a fraction of one vault, the platform chooses what to drop, and a partially copied object store is indistinguishable on restore from a truncated one. Restoring ciphertext without a usable key slot is not recovery either, so the two failure modes compound.
 
@@ -547,7 +547,7 @@ Cloud backup runs only when the transport encrypts it end to end. The security s
 
 Consequences:
 
-- `filesDir/vaults/`, including `incoming/` and `quarantine/`, never enters an archive, and neither does `filesDir/registry/`;
+- `filesDir/chur/`, which holds `registry/` and `vaults/`, never enters an archive;
 - `noBackupFilesDir/` and `cacheDir/` are excluded by the platform as well, so the device slot and the scratch directory are excluded twice;
 - release MUST fail when either file names a path under `vaults/` or `registry/`, or declares `<include domain="root">` or `<include domain="external">`;
 - `scripts/check-backup-rules.py` checks `<cloud-backup>` and `<device-transfer>` each on its own, because a section that is absent or has no `<include>` backs up every file; it also fails on any `device_*` include, on a path that normalizes to the whole domain or uses `..`, on any unknown or namespaced element, and when the manifest does not name both rule files. With `--merged-manifest`, which CI runs after the debug build, it checks the merged manifest too, so a library or variant manifest cannot replace either attribute;
@@ -615,7 +615,7 @@ Rules:
 - propagate cancellation;
 - report only sanitized provider/I/O errors.
 
-A non-seekable source can still be imported sequentially. It MUST NOT be copied into a plaintext temporary file solely to make it seekable.
+A non-seekable source can still be imported sequentially. It MUST NOT be copied into a plaintext temporary file solely to make it seekable. A bounded worker copies the provider bytes into a pipe, and Rust reads that pipe.
 
 The application also receives `ACTION_SEND` and `ACTION_SEND_MULTIPLE` through its single task activity. [Share to Chur](product/INCOMING_SHARES.md) defines the user flow. Incoming URI grants and bounded text remain in process memory until explicit destination confirmation in an unlocked vault. A new intent cannot replace a pending batch. No source-deletion request is offered for an incoming share. Native import, derived writes, and album placement use the confirmed session generation.
 
@@ -657,7 +657,7 @@ This session authorizes the currently open identity only. It does not unlock a v
 
 ### 14.7 Public camera
 
-The public Camera screen uses CameraX 1.6.2. Its lifecycle controller provides an embedded preview, JPEG capture, and H.264/AAC video. Camera permission is requested for the viewfinder; microphone permission is requested for the first video with sound. Permission alerts use an idempotent host-activity lease. A stale lease cannot end a newer session's prompt.
+The public Camera screen uses CameraX 1.7.0. Its lifecycle controller provides an embedded preview, JPEG capture, and H.264/AAC video. Camera permission is requested for the viewfinder; microphone permission is requested for the first video with sound. Permission alerts use an idempotent host-activity lease. A stale lease cannot end a newer session's prompt.
 
 `PublicMediaAlbum` validates and atomically publishes completed files under `filesDir/public/camera/`. Existing UUID JPEGs remain readable. There is no count or total-byte quota; capture reserves free disk space. Pending captures are retained after failed finalization and validated on recovery. Preview images are sampled. The gallery supports file selection, playback, and confirmed deletion. Explicit export either creates MediaStore rows or grants selected FileProvider URIs; no system-gallery entry is created during ordinary capture. The provider exposes public camera files only. Backgrounding stops recording and unbinds the camera.
 
@@ -1022,6 +1022,8 @@ Notification channel names and descriptions should remain truthful without expos
 
 ## 23. Background execution
 
+The current build has no background worker and no transfer while the vault is locked ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). §23.1 and §23.3 apply only if a later decision adds background work.
+
 ### 23.1 Allowed while locked
 
 - upload already encrypted immutable objects;
@@ -1043,7 +1045,7 @@ Notification channel names and descriptions should remain truthful without expos
 
 ### 23.3 WorkManager
 
-WorkManager receives opaque transfer identifiers and ciphertext locations. It MUST NOT receive private names, keys, decrypted manifests, or private search data in `Data`.
+If WorkManager is added, it receives opaque transfer identifiers and ciphertext locations. It MUST NOT receive private names, keys, decrypted manifests, or private search data in `Data`.
 
 Long user-initiated operations that require a foreground service need a separate policy covering notification neutrality, cancellation, time limits, and locked-state behavior.
 
@@ -1079,19 +1081,9 @@ The media read permissions are declared for source deletion alone (§14.5): the 
 
 Rust owns bounded direct TCP IO and encrypted peer frames. The shared coordinator exchanges native-verified signed operations, checkpoint evidence, addressed object-key grants, and ciphertext. There is no HTTP sync API or deployed service. See [ADR-0065](adr/0065-peer-only-sync-without-accounts.md).
 
-Android-specific responsibilities may include:
+Android supplies only the local-network permission request and the foreground lifecycle signals. Android code MUST NOT deserialize private metadata or choose cryptographic algorithms.
 
-- connectivity constraints;
-- battery/storage constraints;
-- resumable background transfer;
-- TLS and network-security configuration;
-- proxy/VPN compatibility;
-- user-controlled cellular usage;
-- certificate and endpoint policy.
-
-It MUST NOT deserialize private metadata or choose cryptographic algorithms.
-
-A server-provided Argon2 parameter, length, suite, or allocation request is untrusted and validated by Rust before use.
+Rust treats each length, suite, and allocation request from a peer as untrusted and validates it before use.
 
 ### 25.1 System security patch line
 
@@ -1117,7 +1109,7 @@ A device whose installed level the library cannot read shows no row. iOS has no 
 
 ## 26. Logging, analytics, and crash reporting
 
-Kermit is wrapped by a privacy-safe facade.
+The build includes no logging or telemetry SDK. A future logger MUST use a privacy-safe facade.
 
 Forbidden values include:
 
@@ -1248,7 +1240,6 @@ The architecture MUST remain safe under races between:
 - lock and import commit;
 - process backgrounding and biometric completion;
 - source-provider cancellation and native I/O;
-- WorkManager retry and vault deletion;
 - activity recreation and prompt completion.
 
 ---
@@ -1434,9 +1425,9 @@ Production claims require independent review of the Rust core, key-slot integrat
 - task/notification privacy;
 - optional launcher presentation after policy and OEM testing.
 
-### Phase F — ciphertext sync
+### Phase F — direct peer sync
 
-- WorkManager transfer jobs;
+- direct foreground peer connection;
 - resumable encrypted objects;
 - opaque signed operation logs;
 - restore and device enrollment;
@@ -1506,16 +1497,16 @@ The Data safety form MUST match the shared store answers in [`product/DISCREET_M
 
 | Data safety question | v1 answer |
 | --- | --- |
-| Is data collected or shared? | No data leaves the device |
+| Is data collected or shared? | No data goes to the developer or a third party. Data leaves the device only in an export or a direct device connection that the user starts |
 | Photos and videos | Stored on device only and encrypted; not collected |
 | App activity and diagnostics | Not collected by default |
-| Is data encrypted in transit? | No data in transit in v1; ciphertext only when sync ships |
+| Is data encrypted in transit? | Yes. A direct device connection sends encrypted peer frames. The user-started security check of §25.1 uses HTTPS and sends no user data |
 | Can the user request deletion? | Yes, in-app; deletion is local |
 | Independent security review | Declared only after one exists |
 
 ### 37.3 Permissions justification
 
-Every declared permission MUST have a documented product need in §24 and MUST be requested at point of use. The media read permissions are declared for source deletion (§14.5) and requested only when the user asks to delete an imported original; import uses the Photo Picker and requests none. `ACCESS_LOCAL_NETWORK` is declared for sync with a server on the user's local network (§24) and requested only when the user connects to or syncs with such a server; `ACCESS_NETWORK_STATE`, a normal permission, tells that step whether the server is reached through a VPN. No accessibility service, device-admin, overlay, `QUERY_ALL_PACKAGES`, or usage-stats permission is declared.
+Every declared permission MUST have a documented product need in §24 and MUST be requested at point of use. The media read permissions are declared for source deletion (§14.5) and requested only when the user asks to delete an imported original; import uses the Photo Picker and requests none. `ACCESS_LOCAL_NETWORK` is declared for a direct connection to another device (§24). Chur requests it only when the user starts that connection. No accessibility service, device-admin, overlay, `QUERY_ALL_PACKAGES`, or usage-stats permission is declared.
 
 ### 37.4 Encryption export compliance
 

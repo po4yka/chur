@@ -1,5 +1,7 @@
 # Portable note package v1
 
+> **Status:** Accepted implementation contract; device and release gates remain separate
+
 A `.churnote` file is plaintext UTF-8 JSON, suitable for explicit import/export between public and private note stores. It is not an encrypted archive. Private exports require the normal plaintext warning; use a selective encrypted archive for protected transfer.
 
 The exact required shape is:

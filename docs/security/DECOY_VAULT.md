@@ -146,7 +146,7 @@ The existence of this feature is public by design. [`../product/DISCREET_MODE.md
 
 What remains is indistinguishability, not concealment: the defence holds only where the coercer cannot tell an opened decoy from a vault that has no sibling. Therefore:
 
-- a decoy session must not prove or disprove the existence of a sibling identity from inside the application. No count, setting, notification, backup state, error, timing class, or management surface reachable from a decoy session may differ according to whether a real vault exists. The three exceptions are the provisioning refusal of §5, which the registry cap of two makes structural; the sync setup refusal of §5, which reads as an ordinary failed setup but still differs in its timing and the other signals that §5 records; and the device-slot rule of §5, where the unlock screen offers a device unlock that a session without the device slot cannot enroll, and the refusal comes at once with no biometric prompt. All three are stated there rather than hidden here;
+- a decoy session must not prove or disprove the existence of a sibling identity from inside the application. No count, setting, notification, backup state, error, timing class, or management surface reachable from a decoy session may differ according to whether a real vault exists. The two exceptions are the provisioning refusal of §5, which the registry cap of two makes structural; and the device-slot rule of §5, where the unlock screen offers a device unlock that a session without the device slot cannot enroll, and the refusal comes at once with no biometric prompt. Both are stated there rather than hidden here;
 - the same must hold in a real session with no decoy provisioned, so that "no decoy exists" and "the decoy was not opened" are one observation rather than two;
 - §3 provisioning must state this limitation before the user creates a decoy.
 
@@ -167,4 +167,3 @@ This bounds the claim: Decoy Vault raises the cost of a demand to open the vault
 - lock invalidates readers from both identities;
 - migration can process one vault without opening the sibling;
 - a decoy session and a real session with no decoy provisioned are indistinguishable from inside the application across counts, settings, notifications, backup state, and error copy;
-- a sync setup in an identity that does not own the saved sync state gives a wrong address or secret its own message first, then shows exactly the copy of an ordinary failed setup and sends no request; its timing and the other signals that §5 records still differ, as §5 accepts.

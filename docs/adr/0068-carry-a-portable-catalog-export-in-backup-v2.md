@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-21
 - **Decision owners:** @po4yka
-- **Related:** [`../format/BACKUP_FORMAT_V2.md`](../format/BACKUP_FORMAT_V2.md), [`../format/BACKUP_FORMAT_V1.md`](../format/BACKUP_FORMAT_V1.md), [`../format/CATALOG_SCHEMA_V1.md`](../format/CATALOG_SCHEMA_V1.md) §15 and §18, [`../format/CANONICAL_ENCODING_V1.md`](../format/CANONICAL_ENCODING_V1.md) §2 and §15, [`0018`](0018-freeze-the-backup-package-framing-and-manifest-key.md), [`0038`](0038-adopt-sqlcipher-as-the-v1-catalog-engine.md), [`0039`](0039-freeze-the-catalog-header-commitment.md), [`0043`](0043-the-backup-manifest-carries-a-commitment-not-an-inventory.md), [`0066`](0066-pad-object-containers-to-size-buckets.md)
+- **Related:** [`../format/BACKUP_FORMAT_V2.md`](../format/BACKUP_FORMAT_V2.md), [`../format/BACKUP_FORMAT_V1.md`](../format/BACKUP_FORMAT_V1.md), [`../format/CATALOG_SCHEMA_V1.md`](../format/CATALOG_SCHEMA_V1.md) §15 and §18, [`../format/CANONICAL_ENCODING_V1.md`](../format/CANONICAL_ENCODING_V1.md) §2 and §15, [`0018`](0018-freeze-backup-package-framing.md), [`0038`](0038-adopt-sqlcipher-as-the-v1-catalog-engine.md), [`0039`](0039-freeze-the-catalog-header-commitment.md), [`0043`](0043-the-backup-manifest-carries-a-commitment-not-an-inventory.md), [`0066`](0066-pad-object-containers-to-size-buckets.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Chur v1 Vectors
 
-> **Status:** Generated. `manifest.json` and the fixtures beside it are produced by `chur-cli` and are the interoperability authority for v1 canonical bytes.
+> **Status:** Accepted. `chur-cli` generates `manifest.json` and the fixtures beside it. They are the interoperability authority for v1 canonical bytes.
 
 **TEST-ONLY — NEVER USE FOR REAL VAULTS.** Every key, salt, nonce, password, and recovery secret in this directory is a fixed constant chosen so the output is reproducible. None of them protects anything.
 
@@ -25,8 +25,8 @@ Group directories follow the §9 format-word table. A vector whose `outcome` is 
 
 | Group | Vectors | What they fix |
 | --- | ---: | --- |
-| `canonical-encoding` | 8 | primitive boundaries, the worked tuple example, and five rejections |
-| `key-derivation` | 29 | one per registered HKDF label: the encoded `info` tuple and the derived key |
+| `canonical-encoding` | 8 | primitive boundaries, the worked tuple example, and four rejections |
+| `key-derivation` | 31 | one per registered HKDF label: the encoded `info` tuple and the derived key |
 | `password-slot` | 4 | the frozen Argon2id floor, the no-normalization rule, and two rejections |
 | `recovery-slot` | 4 | the slot body, the 24-word round trip with a denormalized re-entry, two rejections |
 | `keystore-slot` | 1 | the Android body framing and the AAD the platform cipher receives |
@@ -36,7 +36,10 @@ Group directories follow the §9 format-word table. A vector whose `outcome` is 
 | `object-key-envelope` | 2 | the 142-byte record and an unsupported suite |
 | `object` | 15 | the three §13 shapes, a partial final chunk, and six rejections; for the bucket-padded version `0x0002` of §18, a padded chunk, a padding-only record, and three padding rejections |
 | `backup` | 26 | version 1: the public preamble, the record header, both inventory entries, the ordered commitment and its empty case, the sealed manifest and final commit, and nine rejections, one superseded; version 2: the preamble, the catalog export stream and a sealed export record, the record commitment, the final commit, and five rejections |
-| `operation` | 12 | signed operation, enrollment chain, checkpoint and epoch commitments, revocation, and six protocol rejections |
+| `operation` | 19 | signed operations, enrollment chain, checkpoints and epoch commitments, object-key request and grant, key-free commit and rewrap, permanent purge, revocations, and protocol rejections |
+| `collection-grant` | 3 | one signed HPKE grant and two rejections |
+| `collection-membership` | 1 | the membership upsert record |
+| `collection-operation` | 1 | the signed and encrypted collection operation |
 
 A whole backup package is not among them and cannot be: every sealed record of [`../../docs/format/BACKUP_FORMAT_V2.md`](../../docs/format/BACKUP_FORMAT_V2.md) has a random nonce, so two runs over one vault produce two packages that differ in bytes and mean the same thing. What is deterministic is every structure the format defines itself, and that is what the twenty-six fix. The round trips live in `chur-media` `tests/backup_flow.rs`.
 

@@ -6,7 +6,7 @@ Chur is developed in security-gated phases. Dates are intentionally omitted unti
 
 ## Current status
 
-**Phase 4 and local feature implementation.** Canonical collection grants, recipient verification, permissions, membership changes, collection operations, epochs, rewrap, forward-only revocation, durable client state, mobile bindings, reference-server relay, and multi-recipient/device-loss tests are implemented. Gate 6 is not approved: the separate sharing-protocol audit and physical-device interoperability proof are outstanding. Earlier phase device, review, deployment, and approval gaps remain open. The [current implementation inventory](docs/IMPLEMENTATION_STATUS.md) also covers the local features below; it is not a gate approval. The backup implementation uses a physical SQLCipher snapshot where the proposed contract requires canonical export. That portability divergence remains a blocker for a production portable-backup claim.
+**Local features and direct peer synchronization.** Synchronization is a direct foreground connection between enrolled devices of one vault, per [ADR-0065](docs/adr/0065-peer-only-sync-without-accounts.md). The canonical grant, membership, epoch, rewrap, and revocation primitives of Phase 4 remain in the native core, but the app has no collection-sharing flow. Gate 5 and Gate 6 are not approved: the independent protocol reviews and the physical-device interoperability proof are outstanding. Earlier device, review, deployment, and approval gaps remain open. The [current implementation inventory](docs/IMPLEMENTATION_STATUS.md) covers the local features; it is not a gate approval.
 
 ## Phase 0 — specification and repository foundation
 
@@ -20,8 +20,8 @@ Chur is developed in security-gated phases. Dates are intentionally omitted unti
 | pin toolchains and dependencies | done: `rust-toolchain.toml`, `gradle/libs.versions.toml`, a wrapper distribution SHA-256, `Cargo.lock`, and the four mobile Rust targets built and symbol-checked on every pull request |
 | establish canonical encoding and byte-exact v1 formats | done |
 | implement `chur-cli` foundations | done: vector generation and verification, container inspection, the two benchmarks, the ABI handshake |
-| publish deterministic positive and negative vectors | done; the current manifest has 106 vectors. Historical phase records keep their original counts |
-| add fuzzing, corruption, migration, and FFI harnesses | done: the current sixteen fuzz targets, a bitwise corruption sweep, a version-domain migration harness, a header-consistency harness, and a C ABI harness |
+| publish deterministic positive and negative vectors | done; the current manifest has 123 vectors. Historical phase records keep their original counts |
+| add fuzzing, corruption, migration, and FFI harnesses | done: the current seventeen fuzz targets, a bitwise corruption sweep, a version-domain migration harness, a header-consistency harness, and a C ABI harness |
 | land the continuous-integration workflow that enforces the release gates | done, [ADR-0031](docs/adr/0031-continuous-integration-owns-gate-enforcement.md) |
 | prototype Android Keystore and iOS Keychain slots | done |
 | benchmark candidate chunk sizes and Argon2id profiles | done on a workstation; a measurement on the [ADR-0017](docs/adr/0017-freeze-the-supported-device-set.md) device set is outstanding, and no candidate above the frozen floor is approved until then |
@@ -31,9 +31,9 @@ Chur is developed in security-gated phases. Dates are intentionally omitted unti
 | Criterion | State |
 | --- | --- |
 | no unresolved circular key dependencies | met. The one circle the implementation found is recorded and broken: the manifest key and AAD bind fields sealed inside the manifest, so a reader supplies the stream identity from the catalog, per [`docs/format/OBJECT_CONTAINER_V1.md`](docs/format/OBJECT_CONTAINER_V1.md) §4 |
-| parser limits specified and tested | met. `chur-core::limits` gathers every bound beside the section that owns it and checks their consistency at compile time; the current sixteen fuzz targets and the corruption harness exercise them |
+| parser limits specified and tested | met. `chur-core::limits` gathers every bound beside the section that owns it and checks their consistency at compile time; the current seventeen fuzz targets and the corruption harness exercise them |
 | Android, iOS, and CLI consume identical vectors | met at the index level. One generated source embeds `test-vectors/v1`, and the same suite runs in `jvmTest`, `testAndroidHostTest`, and `iosSimulatorArm64Test`. Decoding a private record on a platform is not in scope: [`docs/format/CANONICAL_ENCODING_V1.md`](docs/format/CANONICAL_ENCODING_V1.md) §13 reserves that for Rust, so the platform side checks the index and the FFI handshake |
-| security invariants mapped to tests | met. Thirty-four rows of [`docs/assurance/SECURITY_TEST_PLAN.md`](docs/assurance/SECURITY_TEST_PLAN.md) §13 name a running test target, and the jobs the plan names execute them; every other row names a procedure no job executes, and the audit-only rows are named as such |
+| security invariants mapped to tests | met. Thirty-five rows of [`docs/assurance/SECURITY_TEST_PLAN.md`](docs/assurance/SECURITY_TEST_PLAN.md) §13 name a running test target, and the jobs the plan names execute them; every other row names a procedure no job executes, and the audit-only rows are named as such |
 | release gates and review scope approved | **outstanding.** Both are decisions, not artifacts. [`docs/assurance/EVIDENCE_PHASE_0.md`](docs/assurance/EVIDENCE_PHASE_0.md) §8 states what each one accepts and §5 states its cost |
 | the minimum job set of ADR-0031 runs on every pull request | met. The four minimum jobs run, and the vector, C ABI, fuzz, Gradle, and Kotlin/Native jobs joined them as their subjects landed |
 
@@ -105,7 +105,7 @@ These were excluded from the Phase 1 scope. Later phases implement sync, collect
 | multi-gigabyte objects remain bounded in memory | met. `chur-media` `tests/bounded_memory.rs` measures the property rather than asserting it: a metered `ReadAt` records the largest single request, and a container 64 times longer does not change it. The backup path holds one inventory entry and one buffer whatever the vault's size |
 | random seek and lock invalidation meet budgets | **partly met.** Both are measured and both are far inside the §2 candidates on this host, and §1 there requires a release-like build on a device from [ADR-0017](docs/adr/0017-freeze-the-supported-device-set.md), which this is not. The benchmark runs through the binary both platforms build, so the device measurement needs a device and no new code |
 | real/decoy isolation tests pass | met. Nine tests over the §11 matrix: independent roots, catalogs, namespaces, and slots; a sibling credential failing exactly as a wrong one does, and a root holding one identity failing the same way; no path naming which identity it belongs to; locking, recovery, migration, and device-slot removal each touching one identity only |
-| backup restore succeeds across Android, iOS, and CLI | **partly met.** Native and CLI round trips and mobile restore routes exist. Both hosts are checked in. Supported physical-device cross-platform restore and catalog portability across SQLCipher builds remain unproved; the physical snapshot diverges from the canonical-export requirement |
+| backup restore succeeds across Android, iOS, and CLI | **partly met.** Native and CLI round trips and mobile restore routes exist. Both hosts are checked in. Restore between supported physical devices remains unproved. [ADR-0068](docs/adr/0068-carry-a-portable-catalog-export-in-backup-v2.md) replaced the physical catalog snapshot with a portable catalog export in backup version 2 |
 
 ## Phase 3 — direct peer synchronization
 
@@ -132,7 +132,7 @@ These features are implemented; none closes an independent audit or device gate:
 | Album breadcrumbs and parent/child navigation | [Album navigation](docs/product/ALBUM_NAVIGATION.md) |
 | Embedded audio cover extraction and playback | [Audio artwork](docs/product/AUDIO_ARTWORK.md) |
 | Android Quick Settings Lock Chur tile | [Discreet Mode](docs/product/DISCREET_MODE.md#android-quick-settings-lock) |
-| Notes, Calculator, and Camera public shells | [Public shells](docs/product/DISCREET_MODE.md#public-shell) |
+| Notes, Calculator, Camera, and Chur public shells | [Public shells](docs/product/DISCREET_MODE.md#public-shell) |
 | Import-time Recently added view | [Recently added](docs/product/RECENTLY_ADDED.md) |
 | External files to CHURBAK1 without library import | [External encryption](docs/product/EXTERNAL_FILE_ENCRYPTION.md) |
 | Local English/Russian OCR and encrypted content index | [Content search](docs/product/CONTENT_SEARCH.md) |
@@ -140,14 +140,14 @@ These features are implemented; none closes an independent audit or device gate:
 
 ## Later exploration
 
-- canonical portable catalog export and verified restore across different platform/SQLCipher builds;
+- verified restore of backup version 2 across the supported platforms;
 - private-note synchronization, with explicit conflict and deletion semantics;
 - Office content extraction, generated captions, and optional automatic or background indexing;
 - encrypted semantic indexes, embeddings, and private multimodal search beyond literal prefix queries;
-- optional hybrid post-quantum recipients;
+- release of the hybrid post-quantum profile, now an [internal experiment](docs/adr/0073-internal-post-quantum-profile.md);
 - shared family or team vaults;
 - advanced padding and batching;
-- further functional public shells beyond Notes, Calculator, and Camera;
+- further functional public shells beyond Notes, Calculator, Camera, and Chur;
 - separately specified widgets or other system surfaces with no private persistence;
 - standalone archive decryption to a folder, distinct from the implemented restore/import paths.
 

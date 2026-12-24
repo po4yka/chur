@@ -163,7 +163,7 @@ allocate operation sequence
 create encrypted signed operation
 store pending operation and new local device head
 commit atomically
-upload asynchronously
+send in a direct peer session
 ```
 
 If signing fails, logical change must not commit as sync-visible state unless an explicit local-only policy exists.
@@ -204,7 +204,7 @@ The 180-day cap stops one permanently offline device from blocking object cipher
 - every nested collection in a logical payload has its own bound;
 - decompression is forbidden in v1 operation payloads.
 
-A parser checks every declared length, count, and multiplication before allocation or signature work. The response limits are transport bounds; the pending-set bound of §4.3 and locked-staging bounds of [`SYNC_PROTOCOL_V1.md`](SYNC_PROTOCOL_V1.md) §7 remain smaller when they apply.
+A parser checks every declared length, count, and multiplication before allocation or signature work. The response limits are transport bounds; the pending-set bound of §4.3 and staging bounds of [`CATALOG_SCHEMA_V2.md`](../format/CATALOG_SCHEMA_V2.md) §7 remain smaller when they apply.
 
 ## 13. Tests
 

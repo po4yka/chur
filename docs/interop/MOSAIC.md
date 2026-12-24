@@ -6,7 +6,7 @@
 
 The universal effect comes from the user-owned local Pixelate source snapshot:
 
-- Source: `/Users/npochaev/GitHub/Pixelate/pixelate/src/commonMain/kotlin/com/pixelate/Pixelate.kt`
+- Source: `pixelate/src/commonMain/kotlin/com/pixelate/Pixelate.kt`
 - SHA-256: `1d00f12c65ae89f18e4017d3172cccbd3f7132856c9b1353593b09972d6cf75c`
 - Target: `shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/effects/Mosaic.kt`
 - The local source has no Git metadata. A source commit ID is not available.
@@ -18,8 +18,7 @@ and canvas restoration. The source hash identifies the original file before thes
 ## Universal effect
 
 The Chur API uses `Mosaic` and `Modifier.mosaic`. The previous `Pixelate` and
-`Modifier.pixelate` names remain as deprecated forwarding functions for source compatibility.
-Only the names changed; parameters, defaults, and rendering behavior are unchanged.
+`Modifier.pixelate` names are removed. Parameters, defaults, and rendering behavior did not change.
 
 `Modifier.mosaic` and `Mosaic` use the same defaults: block ratio `0.22f`, minimum cell `4.dp`,
 maximum cell `14.dp`, and edge feather enabled. The effect renders content to a coarse bitmap,

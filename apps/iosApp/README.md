@@ -59,12 +59,9 @@ keyboard, viewer playback and privacy cover. Simulator geometry checks do not
 replace physical-device camera and privacy acceptance.
 
 `AppDelegate` checks the native ABI before any runtime opens, creates one
-controller, excludes the vault and sync-state directories from backup, and
-registers the background refresh task. `SceneDelegate` presents
-`ChurViewController`, covers the app-switcher snapshot before resigning active,
-locks on backgrounding, and schedules refresh. A background launch can open the
-runtime without opening a vault session; signed ciphertext is staged until
-unlock.
+controller, and excludes the private storage root from backup. `SceneDelegate`
+presents `ChurViewController`, covers the app-switcher snapshot before resigning
+active, and locks on backgrounding. The app registers no background task.
 
 The host presents PhotosUI and Files pickers. For backup restore and selective
 archive import, the host opens the selected Files document in place. It holds

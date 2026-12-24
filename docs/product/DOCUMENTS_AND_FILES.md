@@ -6,7 +6,7 @@
 
 Use **Library → Import → Documents and files** and choose files with the native document picker. All file types are accepted as opaque encrypted originals. This explicit action skips media probing and derivative generation, even if the selected bytes are an image, video, or audio file. Use the media import action when playback, thumbnails, waveforms, or embedded audio covers are wanted.
 
-Rust streams and encrypts the original bytes through the existing object-container and journal path. Names and MIME hints stay in encrypted metadata and are treated as untrusted input. Files use the existing library, album, favorite, tag, Trash, backup, sync, and collection-sharing paths; there is no separate public document database. Provider access and source handles last only for the operation. A provider can fail, revoke access, or report an unknown length. Chur does not require a complete plaintext staging copy solely for file import.
+Rust streams and encrypts the original bytes through the existing object-container and journal path. Names and MIME hints stay in encrypted metadata and are treated as untrusted input. Files use the existing library, album, favorite, tag, Trash, backup, and sync paths; there is no separate public document database. Provider access and source handles last only for the operation. A provider can fail, revoke access, or report an unknown length. Chur does not require a complete plaintext staging copy solely for file import.
 
 ## Viewing and search
 

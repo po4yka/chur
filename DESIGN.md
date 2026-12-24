@@ -814,7 +814,7 @@ Public navigation follows the selected utility. It must not resemble the private
 Examples:
 
 - Notes: folders/list/editor;
-- Camera: explicit capture, review, local public album, and confirmed deletion;
+- Camera: photo and video capture, local public album, export, and confirmed deletion;
 - Calculator: single-purpose keypad with history;
 - Files: locations/list/detail.
 
@@ -993,7 +993,7 @@ Audio viewer includes:
 
 [Document viewing](docs/product/DOCUMENTS_AND_FILES.md) shows metadata and bounded text/PDF previews. Unsupported, protected, malformed, and oversized previews keep export available. Do not execute markup, expose external links, or silently send a document to another viewer.
 
-[Private notes](docs/product/PRIVATE_NOTES.md) have a separate list, search, editor, pin order, and Trash. Save is explicit. Errors retain the draft for retry; lock/disposal clears it without a final save. Apply private input, clipboard, and accessibility guards. Do not reuse public Notes persistence or imply that notes synchronize.
+[Private notes](docs/product/PRIVATE_NOTES.md) have a separate list, search, editor, pin order, and Trash. Save is explicit. Errors retain the draft for retry. An ordinary lock conceals the editor immediately and then saves the text or keeps an encrypted draft. Panic lock discards unsaved text. Apply private input, clipboard, and accessibility guards. Do not reuse public Notes persistence or imply that notes synchronize.
 
 ### 13.4 Chrome auto-hide
 
@@ -1108,13 +1108,11 @@ confirmation, the device check before a recovery phrase (on Android, from
 API 30 or under "Biometrics only"), or the local network alert. Such a prompt
 keeps the lock off only while the user answers it with Chur in front, and
 leaving during it locks at once (`docs/ANDROID.md` §19.3,
-`docs/IOS.md` §21.2). The iOS local network alert is the exception: the app
-cannot see it, so its prompt lasts for the whole connection run to a local
-sync server that can bring it, which is the setup, Sync now, or the pull after
-an unlock (`docs/IOS.md` §27). That run can last from seconds to minutes, and
-usually no alert shows at all, because iOS asks only once. For that time, a
-return from Control Center, Notification Center, or the app switcher finds the
-vault open. Leaving Chur still locks at once, and the chosen limit is the
+`docs/IOS.md` §21.2). The iOS local network alert is the exception.
+The app cannot see it, so its prompt lasts for the complete peer connection
+that the user starts (`docs/IOS.md` §27). iOS usually asks only once, so usually
+no alert shows. During that time, a return from Control Center, Notification
+Center, or the app switcher finds the vault open. Leaving Chur still locks at once, and the chosen limit is the
 backstop. A picker, the share sheet, or a system screen that can take the
 whole screen cannot be told apart from leaving, so it keeps the lock off until
 it returns. The Android device check on API 29, which can open the full-screen
@@ -1227,7 +1225,7 @@ Export a copy
 Share encrypted access
 ```
 
-Collection sharing is implemented, with independent audit and physical-device gates still open. Its UI must state recipient verification, permissions, and forward-only revocation.
+Collection sharing has no user interface or transport in the current build ([ADR-0065](docs/adr/0065-peer-only-sync-without-accounts.md)). A future interface must state recipient verification, permissions, and forward-only revocation.
 
 [Selective encrypted archives](docs/product/SELECTIVE_ENCRYPTED_EXPORT.md) are a separate action with an independent password, **Save to Files** or **Share**, and separate-vault restore or logical import. Do not present them as revocable collection access. [External file encryption](docs/product/EXTERNAL_FILE_ENCRYPTION.md) is also available from Public Settings and does not add files to the library.
 
@@ -1310,7 +1308,7 @@ Public and private notes share the [Markdown source editor and offline preview](
 
 ### 19.2 Camera
 
-Camera uses explicit Take photo, review, Save photo or Discard photo, and a local public album. Display the public-data disclosure before first capture. Permission refusal, unavailable hardware, cancellation, full storage, and failed save retain a visible Settings/vault entry. Saved photos are not encrypted by Chur and are not system Photos entries. Apply the bounds and backup policy in [Discreet Mode](docs/product/DISCREET_MODE.md#camera-and-public-album).
+Camera captures photos and video and saves each completed file automatically to the local public album. The gallery supports viewing, selection, export, and confirmed deletion. Display the public-data disclosure before first capture. Permission refusal, unavailable hardware, cancellation, full storage, and failed save retain a visible Settings/vault entry. Saved photos and videos are not encrypted by Chur and are not system Photos entries. Apply the bounds and backup policy in [Discreet Mode](docs/product/DISCREET_MODE.md#camera-and-public-album).
 
 Journal remains an unimplemented exploration, not a selectable shell.
 
@@ -1404,7 +1402,7 @@ A local vault remains usable. Offline is not an error unless a requested remote 
 
 ### Locked background work
 
-Configured sync can stage bounded ciphertext while locked. It must not open the catalog, derive vault keys, run OCR, or suggest that private content is decrypted. Public status must be neutral. The iOS incoming Share queue is a separate encrypted transport and must not expose filenames or destinations before unlock. Reconciliation, garbage collection, and integrity scans require an unlocked session.
+Synchronization does not run while the vault is locked. Locked work must not open the catalog, derive vault keys, or run OCR. Public status must be neutral. The iOS incoming Share queue is a separate encrypted transport and must not expose filenames or destinations before unlock. Reconciliation, garbage collection, and integrity scans require an unlocked session.
 
 ---
 
@@ -1836,20 +1834,20 @@ No item in this list blocks Phase 1. An item that did block it has been decided,
 2. Dynamic color policy.
 3. Shared-element media transitions versus simpler privacy-first navigation.
 4. Screenshot/capture warning behavior on iOS.
-5. Alternate launcher/icon policy on both platforms.
-6. Local-AI search presentation beyond the v1 query surface.
-7. Live Photo, RAW pair, spatial media, and compound-object badges.
-8. Public and decoy sample-content onboarding.
-9. Tablet three-pane breakpoints.
-10. Exact semantic colors after contrast testing on real displays.
-11. Haptic policy.
-12. Design-token code generation and linting.
+5. Local-AI search presentation beyond the v1 query surface.
+6. Live Photo, RAW pair, spatial media, and compound-object badges.
+7. Public and decoy sample-content onboarding.
+8. Tablet three-pane breakpoints.
+9. Exact semantic colors after contrast testing on real displays.
+10. Haptic policy.
+11. Design-token code generation and linting.
 
 ### Closed
 
 | Was | Now |
 | --- | --- |
 | Primary launcher icon | Silver mirror charm repelling a horned spirit on charcoal; `apps/iosApp/ChurMirror.icon` and `art/app-icon/` |
+| Alternate launcher/icon policy on both platforms | [ADR-0070](docs/adr/0070-public-utilities-and-configured-entry.md) |
 | Public shell shipped at launch | Notes, fixed by [`ROADMAP.md`](ROADMAP.md) Phase 1 |
 | Compact navigation destinations and import placement | §10.1 |
 | Library grid density and adaptive column algorithm | §11.1 |

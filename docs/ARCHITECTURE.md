@@ -19,7 +19,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**, 
 
 Individual statements are classified as **Decision**, **Invariant**, **Proposal**, **Deferred**, or **Non-goal**, defined once in [`README.md`](README.md#statement-classification). The status of this document as a whole is in its header and uses the document-status vocabulary of the same file.
 
-This document defines the system model and required properties. The versioned [format specifications](README.md#formats), accepted ADRs, and canonical vectors own byte-exact layouts. Schema extensions through v12 and ABI 4.0 are implemented; that fact does not close the security release gates.
+This document defines the system model and required properties. The versioned [format specifications](README.md#formats), accepted ADRs, and canonical vectors own byte-exact layouts. The catalog schema through v19 and native ABI 7.4 are implemented. That fact does not close the security release gates.
 
 ---
 
@@ -55,7 +55,7 @@ Recorded as ADRs:
 - Real and decoy vaults have independent roots, catalogs, object namespaces, caches, and sessions — [`ADR-0005`](adr/0005-real-and-decoy-vault-isolation.md).
 - FFI is split into a structured control plane and a bounded streaming data plane — [`ADR-0006`](adr/0006-control-and-data-plane-ffi.md). Both planes use the hand-written C ABI frozen by [`ADR-0016`](adr/0016-freeze-the-v1-c-abi.md); Gradle derives the common JNI declarations from the Kotlin contract. The native adapters own buffer windows and data conversion.
 - The initial product is a local recoverable vault without cloud sharing — [`ADR-0007`](adr/0007-local-first-before-sync.md).
-- A portable backup complements, and never replaces, the Chur vault format; its framing and its single optional `age` layer are frozen by [`ADR-0018`](adr/0018-freeze-backup-package-framing.md).
+- A portable backup complements, and never replaces, the Chur vault format; its framing and its single optional `age` layer are frozen by [`ADR-0018`](adr/0018-freeze-backup-package-framing.md). [`ADR-0068`](adr/0068-carry-a-portable-catalog-export-in-backup-v2.md) defines version 2, which every writer produces.
 
 Architectural rules this document owns, because no ADR states them:
 
@@ -281,7 +281,7 @@ adapter is the only module that names a handle.
 Chur/
 ├── apps/
 │   ├── androidApp/          composition root, JNI packaging, pickers, exports
-│   └── iosApp/              Xcode project, UIKit host, and framework binding
+│   └── iosApp/              Xcode project, UIKit host, Share Extension, and framework binding
 │
 ├── shared/
 │   ├── app/                 design system, screens, and the shared controller
@@ -289,12 +289,14 @@ Chur/
 │   ├── core-ffi/            the expect/actual C ABI adapter and its records
 │   ├── core-vault/          the session state machine and the lock policy
 │   ├── core-platform-keys/  the Keystore and Keychain slot adapters
-│   ├── core-sync/           ciphertext transport and sync orchestration
+│   ├── core-sync/           direct peer transport and sync orchestration
 │   ├── feature-import/      the platform half of the media pipeline
 │   └── feature-notes/       the public shell's own logic
 │
 ├── rust/
 │   ├── Cargo.toml
+│   ├── fuzz/                separate fuzz workspace
+│   ├── vendor/              vendored crates
 │   └── crates/
 │       ├── chur-core/
 │       ├── chur-crypto/
@@ -314,9 +316,15 @@ Chur/
 │   ├── interop/
 │   ├── sync/
 │   ├── assurance/
-│   └── product/
+│   ├── product/
+│   └── research/            dated background studies
 │
-└── test-vectors/
+├── test-vectors/            generated canonical fixtures
+├── tests/                   media fixtures and companion parity checks
+├── scripts/                 native builds, device control, and policy checks
+├── experiments/             changes for the internal post-quantum build
+├── art/                     app icon sources
+└── gradle/                  version catalog and wrapper
 ```
 
 Module boundaries MUST prevent feature modules from importing platform-native key implementations or Rust FFI symbols directly. Features depend on KMP interfaces; only the composition root and adapter modules bind implementations.
@@ -329,7 +337,7 @@ Module boundaries MUST prevent feature modules from importing platform-native ke
 
 | Area | Current implementation |
 | --- | --- |
-| Shared UI | Kotlin 2.4.20, Compose Multiplatform 1.12.1, Material 3 |
+| Shared UI | Kotlin 2.4.21, Compose Multiplatform 1.13.0, Material 3 |
 | Navigation/state | shared route state, controllers, StateFlow, UDF |
 | Composition | explicit host construction; private owners bound to a session generation |
 | Device sync | Direct native TCP and authenticated peer frames |
@@ -337,7 +345,7 @@ Module boundaries MUST prevent feature modules from importing platform-native ke
 | Private persistence | Rust-owned SQLCipher, versioned by the Rust migration table |
 | Images | authenticated derivatives, platform decoders, bounded session cache |
 | Local OCR | bundled English/Russian Tesseract on Android; Vision on iOS |
-| Interop | hand-written C ABI 6.0, JNI/cinterop, direct Swift media reads |
+| Interop | hand-written C ABI 7.4, JNI/cinterop, direct Swift media reads |
 | Build | root Gradle scripts and version catalog; Cargo and Xcode host builds |
 
 Exact pins are in the manifests and lockfiles; [Development](../DEVELOPMENT.md) owns the commands. The interfaces below explain ownership; they are not a list of generated classes or dependencies. Room, Koin, Navigation 3, Coil, and Kermit are not used in the current build.
@@ -422,7 +430,7 @@ The shared app owns these transitions on both platforms.
 - `SessionCoordinator` admits one entry request at a time. A new lock invalidates that request. Only the latest cleanup may remove the privacy cover.
 - `LibraryController` owns the active query and its immutable snapshots. It discards a refresh if the session or query changes. Two inconsistent reads leave the previous complete snapshot in place and report a conflict.
 - `BrowseNavigation` selects the query and handles selection changes. Platform routes own native presentation and permission checks.
-- The repository records explicit user activity. Routine projections and peer discovery do not reset the idle clock. A peer connection must release the session lock before it waits for the network and check its authority again when it attaches.
+- The repository records explicit user activity. Routine projections and peer traffic do not reset the idle clock. A peer connection must release the session lock before it waits for the network and check its authority again when it attaches.
 
 A committed change and a successful refresh are separate outcomes. A failed
 refresh must not cause a second mutation. For permanent batch deletion the
@@ -546,7 +554,7 @@ Owns:
 
 ### `chur-sync-protocol`
 
-Initially contains versioned types and test scaffolding only. Later it owns:
+Owns:
 
 - canonical encrypted operations;
 - signed per-device logs;
@@ -659,7 +667,7 @@ Descriptors MUST NOT contain private media metadata or distinguish real and deco
 
 ### 14.2 Private catalog
 
-The current preferred design is a Rust-owned SQLCipher database. This remains subject to prototype validation for:
+The private catalog is a Rust-owned SQLCipher database, per [`ADR-0038`](adr/0038-adopt-sqlcipher-as-the-v1-catalog-engine.md). Device and audit acceptance remain separate for:
 
 - Android and iOS build integration;
 - binary-size impact;
@@ -688,9 +696,9 @@ object_tags
 private_settings
 tombstones
 migration_state
-sync_device_heads        later
-sync_operations          later
-collection_grants        later
+sync_device_heads
+sync_operations
+collection_grants
 ```
 
 SQLCipher provides database-at-rest encryption but does not replace object-level envelope encryption. `ObjectKey` values remain wrapped under security-collection keys even inside the encrypted catalog.
@@ -704,11 +712,11 @@ Large media is stored outside the catalog as immutable encrypted containers. Obj
 ```text
 objects/
 ├── 2f/
-│   └── 2f0f...opaque-object-id.chur
+│   └── 0f...rest-of-opaque-container-id
 ├── a1/
-│   └── a18b...opaque-object-id.chur
+│   └── 8b...rest-of-opaque-container-id
 └── f9/
-    └── f9cc...opaque-object-id.chur
+    └── cc...rest-of-opaque-container-id
 ```
 
 The catalog maps opaque object IDs to:
@@ -731,14 +739,15 @@ chur/
 │   └── opaque vault descriptors and key slots
 ├── vaults/
 │   ├── <random-vault-dir-A>/
-│   │   ├── catalog.db
-│   │   ├── catalog.db-wal
-│   │   ├── catalog.db-shm
+│   │   ├── <random-catalog-id>.db
+│   │   ├── <random-catalog-id>.db-wal
+│   │   ├── <random-catalog-id>.db-shm
+│   │   ├── note-draft             encrypted private-note draft, if one exists
 │   │   ├── lock                   advisory lock of a creation or restore in progress
 │   │   ├── objects/
 │   │   ├── incoming/
 │   │   ├── quarantine/
-│   │   └── sync-staging/          bounded opaque records fetched while locked
+│   │   └── sync-staging/          staging area for bounded opaque records
 │   └── <random-vault-dir-B>/
 │       └── ...
 └── public/
@@ -781,7 +790,7 @@ The proposed local suite is:
 | Ordered object commitment | BLAKE3, authenticated inside the final commit |
 | Secret cleanup | zeroizing secret wrappers and bounded mutable buffers |
 | Collection sharing | RFC 9180 HPKE with X25519/HKDF-SHA-256/ChaCha20-Poly1305 |
-| Future identity | Ed25519 signatures |
+| Device identity | Ed25519 signatures |
 
 Production v1 MUST support exactly the approved mandatory local suite. Format fields permit future suites, but runtime policy MUST reject unapproved algorithms and prevent downgrade selection.
 
@@ -1495,7 +1504,7 @@ Media3 uses a custom `DataSource` backed by a Rust `ObjectReader`. The player is
 
 ### 28.6 Background execution
 
-WorkManager MAY transfer already encrypted objects while locked. It MUST NOT obtain `VaultRootSecret` solely to perform ordinary ciphertext upload/download.
+The current build has no background transfer ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). If a later decision adds one, it MUST NOT obtain `VaultRootSecret` only to transfer ciphertext.
 
 Background import, thumbnail generation, or metadata operations that require plaintext need an explicit security design and are not assumed by v1.
 
@@ -1517,11 +1526,11 @@ The iOS target uses a thin UIKit shell with Compose content and native platform 
 
 Private catalog, key-slot files, and plaintext scratch use the strongest compatible Data Protection class. Strict vault data targets `NSFileProtectionComplete`.
 
-Ciphertext-only background transfer MAY use a policy compatible with operation after first unlock, provided root and catalog keys remain unavailable while locked.
+The current build has no background transfer ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). If a later decision adds one, it MAY use a policy compatible with operation after first unlock, provided root and catalog keys remain unavailable while locked.
 
 ### 29.3 Import
 
-Use `PhotosPicker` and file representations. Imports must support:
+Use `PHPickerViewController` and file representations. Imports must support:
 
 - iCloud download progress;
 - cancellation;
@@ -1541,7 +1550,7 @@ Use `PhotosPicker` and file representations. Imports must support:
 
 ### 29.6 Background execution
 
-Locked background work is limited to ciphertext operations unless the user explicitly enables a separately reviewed capability requiring unlocked material.
+The current build has no background work while locked ([ADR-0065](adr/0065-peer-only-sync-without-accounts.md)). If a later decision adds it, that work is limited to ciphertext operations unless the user explicitly enables a separately reviewed capability requiring unlocked material.
 
 ---
 
@@ -1853,23 +1862,29 @@ Every parser and reader is tested against:
 
 ### 39.3 Fuzzing
 
-Planned targets:
+Current targets:
 
 ```text
-parse_vault_descriptor
+parse_backup_package
+parse_canonical_value
+parse_chunk_record
+parse_collection_grant
+parse_device_identity
+parse_final_commit
 parse_key_slot
+parse_manifest_record
 parse_object_key_envelope
 parse_object_preamble
-parse_manifest
-parse_final_commit
-decrypt_chunk
-decode_private_metadata
-open_catalog
-import_backup
-apply_catalog_migration
-apply_sync_operation
+parse_peer_record
+parse_signed_operation
+parse_vault_descriptor
+parse_waveform
+password_parameter_validation
+read_plaintext_range
 validate_ffi_input
 ```
+
+Catalog open, catalog migration, and metadata decoding have no fuzz target yet. [`assurance/FUZZING.md`](assurance/FUZZING.md) owns the target list.
 
 Parsers impose hard limits before allocation.
 
@@ -1913,7 +1928,7 @@ and the inverse direction. Test vectors must be independent from platform locale
 - app-switcher privacy behavior;
 - no private saved-state restoration;
 - scratch cleanup after crash;
-- encrypted-only background sync while locked.
+- no synchronization while locked.
 
 ### 39.7 UI tests
 
@@ -1988,7 +2003,7 @@ Benchmarks cover:
 - import encryption throughput and energy;
 - thumbnail generation;
 - video playback and seeking;
-- locked ciphertext sync;
+- direct peer transfer;
 - large catalog indexing;
 - background cleanup and integrity scans.
 
@@ -1999,8 +2014,6 @@ Benchmarks cover:
 ### 41.1 Kotlin/Gradle
 
 - central version catalog;
-- convention plugins;
-- KSP only where required;
 - configuration-cache-compatible tasks;
 - reproducible toolchain versions;
 - dependency verification and lock policy;
@@ -2019,20 +2032,18 @@ Benchmarks cover:
 
 ### 41.3 CI matrix
 
-Planned CI stages:
+`.github/workflows/rust.yml` owns the job set, and [`assurance/RELEASE_GATES.md`](assurance/RELEASE_GATES.md#enforcement) states what it enforces. The jobs cover:
 
 ```text
-format and lint
-KMP unit tests
-Rust unit/property tests
-format golden vectors
-Android build and instrumentation subset
-iOS build and simulator tests
-cross-platform compatibility tests
+Rust format, clippy, tests, and dependency policy
+canonical vectors and the C ABI harness
 fuzz smoke tests
-migration/fault-injection suite
-license and dependency checks
-release artifact inspection
+native libraries for Android and Apple targets
+shared Kotlin host tests and Kotlin/Native simulator tests
+Android build, lint, and a selected set of instrumentation tests
+iOS build and Swift helper tests
+the internal post-quantum build
+vendored-skill, comment, and backup-rule checks
 ```
 
 Security-sensitive release artifacts must be generated from reviewed commits, include provenance/SBOM where practical, and undergo native library inventory checks.

@@ -55,11 +55,9 @@ Biometric/credential authorizes a Keystore operation. It does not derive a key. 
 
 ## 4. Storage placement
 
-Proposed:
-
 ```text
-filesDir/vaults/<id>/   encrypted catalog, objects/, incoming/, quarantine/
-noBackupFilesDir/       device-only alias references/local identity state
+filesDir/chur/          registry/ and vaults/<id>/ with the encrypted catalog and objects
+noBackupFilesDir/       security settings and other local state that must not enter backup
 cacheDir/               disposable ciphertext copies and controlled plaintext scratch
 ```
 
@@ -141,7 +139,7 @@ Process death always restores public locked state.
 
 ## 11. Background work
 
-WorkManager may perform ciphertext-only transfer/reconciliation while locked. It must not unlock Keystore keys, open catalog plaintext, generate thumbnails, or create plaintext scratch.
+The application has no background worker. If one is added, it must not unlock Keystore keys, open the catalog, generate thumbnails, or create plaintext scratch.
 
 ## 12. Permissions
 

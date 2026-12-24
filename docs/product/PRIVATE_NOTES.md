@@ -58,7 +58,7 @@ The list and saved-note editor also offer [selective encrypted archives](SELECTI
 
 ## Storage and compatibility
 
-See [`../format/CATALOG_SCHEMA_V14.md`](../format/CATALOG_SCHEMA_V14.md), [`../interop/FFI_CONTRACT.md`](../interop/FFI_CONTRACT.md) §6.25, and [`../adr/0061-local-private-notes.md`](../adr/0061-local-private-notes.md). The normal authenticated schema migration proceeds sequentially through v13. The v12 format discriminator preserves existing notes as plain text without reinterpreting their content; v13 adds note-scoped encrypted attachment metadata and BLOB content. Native callers require ABI 5.0. Format changes participate in the saved revision. Older clients fail closed on the newer catalog; no media container or sync record changes.
+See [`../format/CATALOG_SCHEMA_V14.md`](../format/CATALOG_SCHEMA_V14.md), [`../interop/FFI_CONTRACT.md`](../interop/FFI_CONTRACT.md) §6.25, and [`../adr/0061-local-private-notes.md`](../adr/0061-local-private-notes.md). The normal authenticated schema migration proceeds sequentially to the current catalog version. The v12 format discriminator preserves existing notes as plain text without reinterpreting their content; v13 adds note-scoped encrypted attachment metadata and BLOB content, and v14 adds organization and version history. Native callers require the current ABI of the FFI contract. Format changes participate in the saved revision. Older clients fail closed on the newer catalog; no media container or sync record changes.
 
 ## Validation
 

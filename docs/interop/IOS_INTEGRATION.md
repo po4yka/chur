@@ -30,11 +30,9 @@ Requirements:
 
 ## 2. Storage and Data Protection
 
-Proposed placement:
-
 ```text
-Application Support/   encrypted catalog and committed objects
-Caches/                disposable ciphertext and controlled scratch
+Documents/chur/        encrypted catalog, descriptors, and committed objects
+tmp/                   controlled scratch
 ```
 
 Sensitive local files use the strongest compatible Data Protection class, preferably complete protection for catalog, descriptors, and plaintext scratch. Ciphertext-only background-transfer files may use a separately reviewed class.
@@ -53,7 +51,7 @@ If protected data is unavailable:
 
 ## 4. Import from Photos
 
-Use `PhotosPicker`/Transferable or Photos framework file representation:
+Use `PHPickerViewController` with file representations:
 
 - support iCloud-backed download progress and cancellation;
 - prefer file representation over loading entire media into memory;
@@ -121,7 +119,7 @@ It must not claim complete prevention.
 
 ## 11. Background work
 
-`BGTaskScheduler` and background URL sessions are ciphertext-only while locked. They must not release Keychain secret, open private catalog, or generate plaintext derivatives.
+The application has no background task and no background URL session. If one is added, it must not release the Keychain secret, open the private catalog, or generate plaintext derivatives.
 
 The embedded Share Extension and its App Group are implemented under [ADR-0064](../adr/0064-receive-system-shares.md). It receives an independent public key and writes encrypted staging; it never opens the vault or shares the main app's private Keychain access. The main app imports only after authentication and confirmation. Other extension types remain deferred. See [Share to Chur](../product/INCOMING_SHARES.md) and [the host signing requirements](../../apps/iosApp/README.md#incoming-system-shares).
 
@@ -148,7 +146,7 @@ The embedded Share Extension and its App Group are implemented under [ADR-0064](
 - passcode/biometric changes and item invalidation;
 - device backup/restore/reinstall;
 - protected-data unavailable/available transitions;
-- PhotosPicker local/iCloud/large/compound assets;
+- system photo picker local/iCloud/large/compound assets;
 - Files security scope and provider cancellation;
 - AVPlayer seek/corruption/lock races;
 - scene background/snapshot/multi-scene behavior;

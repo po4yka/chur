@@ -414,6 +414,8 @@ jobs:
       - name: add the targets to the pinned toolchain
         working-directory: rust
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: compile iOS code and link test binaries before booting the simulator
+        run: ./gradlew --no-daemon --no-parallel --max-workers=1 compileKotlinIosArm64 linkDebugFrameworkIosSimulatorArm64 linkDebugTestIosSimulatorArm64 --write-locks
       - name: boot an owned simulator for Vision tests
         run: |
           python3 - <<'PY'
@@ -429,7 +431,8 @@ jobs:
           subprocess.run(["xcrun", "simctl", "boot", device], check=True)
           subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"], check=True)
           PY
-      - run: ./gradlew --no-daemon --no-parallel --max-workers=1 iosSimulatorArm64Test compileKotlinIosArm64 linkDebugFrameworkIosSimulatorArm64 --write-locks
+      - name: run Kotlin tests on the owned simulator
+        run: ./gradlew --no-daemon --no-parallel --max-workers=1 iosSimulatorArm64Test --write-locks
       - name: remove the owned Vision test simulator
         if: always()
         run: |

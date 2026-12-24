@@ -68,15 +68,15 @@ class IncomingShareUiTest {
 
     @Test
     fun public_gate_shows_only_count_and_discard_closes_the_unopened_batch() = present(publicGate = true) { f ->
-        assertTrue(f.await { f.has("Shared with Chur") })
-        val copy = "2 shared items are ready. Open your vault to choose where to import. Originals stay in the source app."
+        assertTrue(f.await { f.has("Shared files") })
+        val copy = "2 shared items are ready. Continue to choose where to import. Originals stay in the source app."
         f.assertTextFits(copy)
         assertFalse(f.has(ALBUM_LAST))
         assertFalse(f.has("Lock and hide"))
         assertFalse(f.has("public-shared-source.bin"))
         assertEquals(0, f.source.opened)
         f.capture("incoming-share-public-320-font2.png")
-        f.click("Open vault")
+        f.click("Continue")
         assertEquals(AppRoute.Unlock, f.controller.route.value)
         assertEquals(0, f.source.opened)
         f.click("Discard")

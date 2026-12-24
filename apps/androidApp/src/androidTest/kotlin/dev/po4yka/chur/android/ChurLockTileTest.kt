@@ -84,7 +84,7 @@ class ChurLockTileTest {
             assertTrue(host.deviceControl.pairing.value != null)
             clickTile()
             awaitRoute(AppRoute.PublicShell)
-            assertTrue("The tile must lock despite the host activity bracket", controller.vaultState.value is VaultState.Locked)
+            awaitLocked()
             assertNull("Desktop control must close with the session", host.deviceControl.pairing.value)
             assertSame(host, ChurHost.existing())
             assertEquals(listOf(publicNote), publicStore.all())
@@ -102,7 +102,7 @@ class ChurLockTileTest {
             withTimeout(20_000) { controller.appLockEnabled.first { it } }
             clickTile()
             awaitRoute(AppRoute.AppUnlock)
-            assertTrue(controller.vaultState.value is VaultState.Locked)
+            awaitLocked()
             assertEquals(listOf(publicNote), publicStore.all())
             assertTrue(originalPublicBytes.contentEquals(publicFile.readBytes()))
             assertEquals("No tile tap may launch an activity", 0, monitor.hits)
@@ -118,6 +118,10 @@ class ChurLockTileTest {
 
     private suspend fun awaitRoute(route: AppRoute) {
         withTimeout(20_000) { requireNotNull(ChurHost.existing()).controller.route.first { it == route } }
+    }
+
+    private suspend fun awaitLocked() {
+        withTimeout(20_000) { requireNotNull(ChurHost.existing()).controller.vaultState.first { it is VaultState.Locked } }
     }
 
     private suspend fun unlock() {

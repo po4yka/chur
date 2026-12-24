@@ -10,9 +10,11 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import dev.po4yka.chur.app.IncomingShareSource
 import dev.po4yka.chur.imports.AndroidMediaCodec
+import dev.po4yka.chur.imports.AndroidProviderPipe
 import dev.po4yka.chur.imports.PickedMedia
 import dev.po4yka.chur.imports.normalizedFileContentType
 import dev.po4yka.chur.imports.jpegXlSignature
+import java.io.IOException
 
 internal class AndroidIncomingShareSource(
     private val context: Context,
@@ -24,7 +26,7 @@ internal class AndroidIncomingShareSource(
     private val lock = Any()
     private var closed = false
     private var textWorker: HandlerThread? = null
-    private val textDescriptors = mutableSetOf<ParcelFileDescriptor>()
+    private val textSources = mutableSetOf<AndroidProviderPipe.Input>()
 
     override suspend fun open(index: Int, prepare: (Long, Long) -> Boolean): PickedMedia? {
         if (synchronized(lock) { closed } || !prepare(0, 0)) return null
@@ -86,7 +88,11 @@ internal class AndroidIncomingShareSource(
             },
             Handler(worker.looper),
         )
-        textDescriptors += descriptor
+        val nativeSource = try { AndroidProviderPipe.input(descriptor, seekable = true) } catch (_: IOException) {
+            descriptor.close()
+            return null
+        }
+        textSources += nativeSource
         PickedMedia(
             descriptor = descriptor.fd,
             seekable = true,
@@ -97,18 +103,20 @@ internal class AndroidIncomingShareSource(
             platformHandle = null,
             close = {
                 synchronized(lock) {
-                    if (textDescriptors.remove(descriptor)) descriptor.close()
+                    if (textSources.remove(nativeSource)) nativeSource.close()
                 }
             },
             importAsFile = true,
+            nativeDescriptor = nativeSource.descriptor,
+            nativeSeekable = false,
         )
     }
 
     override fun close() = synchronized(lock) {
         if (closed) return
         closed = true
-        textDescriptors.forEach { runCatching { it.close() } }
-        textDescriptors.clear()
+        textSources.forEach { runCatching { it.close() } }
+        textSources.clear()
         payload.clear()
         textWorker?.quitSafely()
         textWorker = null

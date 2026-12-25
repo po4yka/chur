@@ -115,20 +115,19 @@ impl OperationLog {
             AuthenticationFailed,
             "local operation key is not the current active device key"
         );
-        let (device_sequence, previous_operation_hash) = self.head(&device_id).map_or_else(
-            || Ok((1, [0; 32])),
-            |(sequence, digest)| {
-                Ok::<_, Error>((
-                    sequence.checked_add(1).ok_or_else(|| {
-                        Error::new(
-                            ChurStatus::ResourceLimitExceeded,
-                            "local device sequence has no successor",
-                        )
-                    })?,
-                    digest,
-                ))
-            },
-        )?;
+        let (device_sequence, previous_operation_hash) =
+            self.head(&device_id)
+                .map_or(Ok((1, [0; 32])), |(sequence, digest)| {
+                    Ok::<_, Error>((
+                        sequence.checked_add(1).ok_or_else(|| {
+                            Error::new(
+                                ChurStatus::ResourceLimitExceeded,
+                                "local device sequence has no successor",
+                            )
+                        })?,
+                        digest,
+                    ))
+                })?;
         let observed_heads = self
             .heads
             .iter()

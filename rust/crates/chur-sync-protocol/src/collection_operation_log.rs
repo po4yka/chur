@@ -102,20 +102,20 @@ impl CollectionOperationLog {
             "local collection operation belongs to another identity vault"
         );
         let participant = (issuer_identity_vault_id, issuer_device_id);
-        let (device_sequence, previous_operation_hash) = self.heads.get(&participant).map_or_else(
-            || Ok((1, [0; 32])),
-            |head| {
-                Ok::<_, Error>((
-                    head.sequence.checked_add(1).ok_or_else(|| {
-                        Error::new(
-                            ChurStatus::ResourceLimitExceeded,
-                            "collection device sequence has no successor",
-                        )
-                    })?,
-                    head.digest,
-                ))
-            },
-        )?;
+        let (device_sequence, previous_operation_hash) =
+            self.heads
+                .get(&participant)
+                .map_or(Ok((1, [0; 32])), |head| {
+                    Ok::<_, Error>((
+                        head.sequence.checked_add(1).ok_or_else(|| {
+                            Error::new(
+                                ChurStatus::ResourceLimitExceeded,
+                                "collection device sequence has no successor",
+                            )
+                        })?,
+                        head.digest,
+                    ))
+                })?;
         let observed_heads = self
             .heads
             .iter()

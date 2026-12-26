@@ -3,6 +3,14 @@ import UIKit
 import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
+    private enum Layout {
+        static let margin: CGFloat = 16
+        static let group: CGFloat = 32
+        static let actionGap: CGFloat = 8
+        static let target: CGFloat = 48
+        static let form: CGFloat = 480
+    }
+
     private let stateLock = NSLock()
     private var cancelled = false
     private var progress: Progress?
@@ -18,7 +26,8 @@ final class ShareViewController: UIViewController {
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .body)
         status.adjustsFontForContentSizeCategory = true
-        status.textAlignment = .center
+        status.textAlignment = .natural
+        save.configuration = .filled()
         save.setTitle("Save files", for: .normal)
         cancel.setTitle("Cancel", for: .normal)
         save.addTarget(self, action: #selector(saveItems), for: .touchUpInside)
@@ -26,23 +35,31 @@ final class ShareViewController: UIViewController {
         for button in [save, cancel] {
             button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
             button.titleLabel?.adjustsFontForContentSizeCategory = true
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            button.titleLabel?.numberOfLines = 0
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: Layout.target).isActive = true
         }
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         let stack = UIStackView(arrangedSubviews: [status, save, cancel])
-        stack.axis = .vertical; stack.spacing = 20; stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = Layout.actionGap
+        stack.setCustomSpacing(Layout.group, after: status)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let available = stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * Layout.margin)
+        available.priority = .defaultHigh
         view.addSubview(scroll); scroll.addSubview(stack)
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 24),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -48),
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            stack.centerXAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerXAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: Layout.margin),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -Layout.margin),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.form),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * Layout.margin),
+            available,
         ])
     }
     private var active: Bool { stateLock.lock(); defer { stateLock.unlock() }; return !cancelled }
@@ -75,6 +92,8 @@ final class ShareViewController: UIViewController {
                 DispatchQueue.main.async {
                     guard self.active else { return }
                     self.status.text = "Saved. Open the app to complete import."
+                    self.save.isHidden = true
+                    self.cancel.configuration = .filled()
                     self.cancel.setTitle("Done", for: .normal)
                     self.cancel.removeTarget(self, action: #selector(self.cancelShare), for: .touchUpInside)
                     self.cancel.addTarget(self, action: #selector(self.complete), for: .touchUpInside)

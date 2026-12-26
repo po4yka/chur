@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.core.model.ChurStatus
 
@@ -142,9 +142,9 @@ internal fun PlaybackProblemPanel(
         if (diagnostic.problem == PlaybackProblem.INTEGRITY) haptics.performHapticFeedback(HapticFeedbackType.Reject)
     }
     Column(
-        modifier.background(ViewerColors.chromeScrim).padding(16.dp)
+        modifier.background(ViewerColors.chromeScrim).padding(ChurSpacing.gutter)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
     ) {
         Text(playbackDiagnosticMessage(diagnostic), color = ViewerColors.content)
         if (onVerify != null) {

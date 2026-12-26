@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.AlbumsGlyph
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.ffi.AlbumSummary
@@ -52,7 +53,7 @@ fun AlbumBreadcrumbs(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("›", color = colors.inkMuted, modifier = Modifier.clearAndSetSemantics { })
                     if (index == shownPath.lastIndex) {
-                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = ChurSpacing.one)
+                        Box(Modifier.heightIn(min = ChurSize.target).padding(horizontal = ChurSpacing.one)
                             .testTag("album-breadcrumb-current-${album.id}").semantics(mergeDescendants = true) {
                                 contentDescription = album.name
                                 stateDescription = utilityText("Current album", "Текущий альбом")

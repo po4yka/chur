@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.toSize
 import dev.po4yka.chur.app.ActiveOperation
 import dev.po4yka.chur.app.Notice
 import dev.po4yka.chur.app.theme.BackGlyph
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.DeleteGlyph
 import dev.po4yka.chur.app.theme.DiagnosticTextStyle
@@ -224,7 +227,7 @@ fun ViewerScreen(
                     Icon(BackGlyph, contentDescription = utilityText("Back", "Назад"), tint = ViewerColors.content)
                 }
                 Box(modifier = Modifier.weight(1f))
-                TextButton(onClick = onToggleDetail, modifier = Modifier.padding(end = 48.dp)) {
+                TextButton(onClick = onToggleDetail, modifier = Modifier.padding(end = ChurSize.target)) {
                     Text(
                         if (showDetail) utilityText("Hide info", "Скрыть сведения") else utilityText("Info", "Сведения"),
                         color = ViewerColors.content,
@@ -289,9 +292,9 @@ fun ViewerScreen(
             )
         }
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(bottomInsets)
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(bottomInsets).widthIn(max = ChurSize.body)
                 .padding(horizontal = ChurSpacing.gutter)
-                .padding(bottom = if (nativeControls) ChurSpacing.two else 88.dp),
+                .padding(bottom = if (nativeControls) ChurSpacing.two else ChurSize.field + ChurSpacing.gutterExpanded),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NoticeHost(notice, onNoticeShown)
@@ -495,7 +498,7 @@ fun ViewerDetailContent(
 ) {
     Column(
         modifier = modifier
-            .fillMaxWidth()
+            .fillMaxWidth().wrapContentWidth().widthIn(max = ChurSize.body).fillMaxWidth()
             .background(containerColor)
             .verticalScroll(rememberScrollState())
             .padding(ChurSpacing.gutter),

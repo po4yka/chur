@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ChurTheme
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -61,14 +63,14 @@ private fun IncompatibleLibrary(result: GateResult.Incompatible) {
     val colors = LocalChurColors.current
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(ChurSpacing.gutter),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("Chur cannot start", style = MaterialTheme.typography.headlineSmall)
             Text(
                 gateSummary(result),
-                modifier = Modifier.widthIn(max = 420.dp),
+                modifier = Modifier.widthIn(max = ChurSize.form),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkMuted,
             )

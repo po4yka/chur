@@ -65,7 +65,7 @@ fun SelectiveExportDialog(
             title = { Text(utilityText("Create encrypted archive", "Создать зашифрованный архив")) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.gutter)) {
                     Text(summary)
                     Text(if (externalFiles) utilityText(
                         "Only the chosen external files are included. They are not added to the library. " +
@@ -93,7 +93,7 @@ fun SelectiveExportDialog(
                 }
             },
             confirmButton = {
-                FlowRow {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     if (files) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.FILES) }) { Text(utilityText("Save to Files", "Сохранить в файлы")) }
                     if (share) TextButton(enabled = enabled && matching, onClick = { choose(ExportTarget.SHARE) }) { Text(utilityText("Share", "Поделиться")) }
                 }

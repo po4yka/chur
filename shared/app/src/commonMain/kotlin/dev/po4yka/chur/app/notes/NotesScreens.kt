@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,11 +64,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.theme.BackGlyph
+import dev.po4yka.chur.app.theme.ChurForm
+import dev.po4yka.chur.app.theme.ChurPage
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.DestructiveButton
+import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.app.theme.PlusGlyph
 import dev.po4yka.chur.app.theme.SettingsGlyph
 import dev.po4yka.chur.app.theme.LocalChurColors
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.notes.Note
 import dev.po4yka.chur.notes.NoteFormat
@@ -144,7 +147,7 @@ fun NotesScreen(
         )
     }
     if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
-        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter)) {
             NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
             if (!trash) {
                 TextButton(onClick = { selecting = !selecting; selection = emptySet(); tools = false }) {
@@ -158,7 +161,7 @@ fun NotesScreen(
                     onRefreshTrash()
                 }) { Text(utilityText("Trash", "Корзина")) }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
                     onImported = { _, bytes ->
                         packageBusy = true
@@ -202,43 +205,47 @@ fun NotesScreen(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        ChurPage(Modifier.fillMaxSize().padding(padding)) {
+            val headerHeight = maxHeight / 2
             Column(modifier = Modifier.fillMaxSize()) {
-                if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
-                if (packageFailed) Text(utilityText("The action could not be completed. Check your notes and try again.", "Не удалось завершить действие. Проверьте заметки и повторите попытку."), color = colors.error)
-                if (showFirstWriteDisclosure) {
-                    FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
-                }
-                OutlinedTextField(value = query, onValueChange = onQueryChange, singleLine = true,
-                    label = { Text(utilityText("Search notes", "Поиск заметок")) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
-                    colors = churOutlinedTextFieldColors())
-                TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
-                NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
                 val source = if (trash) trashedNotes else notes
                 val visible = NoteOrganization.filter(Notes.search(source, query), folder.takeIf { it.isNotEmpty() }, tag.takeIf { it.isNotEmpty() })
-                if (selecting && !trash) {
-                    val selectedNotes = visible.filter { it.id in selection }
-                    FlowRow {
-                        TextButton(onClick = { selection = visible.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
-                        listOf(
-                            true to utilityText("Pin", "Закрепить"),
-                            false to utilityText("Unpin", "Открепить"),
-                            null to utilityText("Trash", "В корзину"),
-                        ).forEach { (pin, label) ->
-                            TextButton(enabled = selectedNotes.isNotEmpty() && !packageBusy, onClick = {
-                                packageBusy = true
-                                scope.launch {
-                                    try { onBulkAction(selectedNotes, pin); selection = emptySet(); selecting = false; packageFailed = false }
-                                    catch (cancelled: CancellationException) { throw cancelled }
-                                    catch (_: Exception) { packageFailed = true }
-                                    finally { packageBusy = false }
-                                }
-                            }) { Text(label) }
+                Column(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                    if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
+                    if (packageFailed) Text(utilityText("The action could not be completed. Check your notes and try again.", "Не удалось завершить действие. Проверьте заметки и повторите попытку."), color = colors.error)
+                    if (showFirstWriteDisclosure) {
+                        FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
+                    }
+                    OutlinedTextField(value = query, onValueChange = onQueryChange, singleLine = true,
+                        label = { Text(utilityText("Search notes", "Поиск заметок")) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = churOutlinedTextFieldColors())
+                    TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
+                    NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
+                    if (selecting && !trash) {
+                        val selectedNotes = visible.filter { it.id in selection }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                            TextButton(onClick = { selection = visible.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
+                            listOf(
+                                true to utilityText("Pin", "Закрепить"),
+                                false to utilityText("Unpin", "Открепить"),
+                                null to utilityText("Trash", "В корзину"),
+                            ).forEach { (pin, label) ->
+                                TextButton(enabled = selectedNotes.isNotEmpty() && !packageBusy, onClick = {
+                                    packageBusy = true
+                                    scope.launch {
+                                        try { onBulkAction(selectedNotes, pin); selection = emptySet(); selecting = false; packageFailed = false }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { packageFailed = true }
+                                        finally { packageBusy = false }
+                                    }
+                                }) { Text(label) }
+                            }
+                            TextButton(onClick = { selecting = false; selection = emptySet() }) { Text(utilityText("Done", "Готово")) }
                         }
-                        TextButton(onClick = { selecting = false; selection = emptySet() }) { Text(utilityText("Done", "Готово")) }
                     }
                 }
                 if (source.isEmpty() && !trash) {
@@ -253,7 +260,6 @@ fun NotesScreen(
                     } else {
                         LazyColumn(
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = ChurSpacing.gutter,
                                 vertical = ChurSpacing.two,
                             ),
                             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
@@ -265,10 +271,10 @@ fun NotesScreen(
                                         if (selecting) selection = if (note.id in selection) selection - note.id else selection + note.id else onOpen(note)
                                     }, onLongClick = { selecting = true; selection = selection + note.id }) }
                                 }
-                                else Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(ChurSpacing.two)) {
-                                    Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") })
+                                else Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+                                    Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(note.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Row {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                                         TextButton(enabled = !packageBusy, onClick = {
                                             packageBusy = true
                                             scope.launch { try { onRestore(note.id); packageFailed = false
@@ -292,9 +298,9 @@ fun NotesScreen(
 @Composable
 private fun FirstWriteDisclosure(onAcknowledge: () -> Unit) {
     val colors = LocalChurColors.current
-    Card(modifier = Modifier.fillMaxWidth().padding(ChurSpacing.gutter)) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = ChurSpacing.gutter)) {
         Column(
-            modifier = Modifier.padding(ChurSpacing.three),
+            modifier = Modifier.padding(LocalCardPadding.current),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             Text(
@@ -332,11 +338,7 @@ private fun NoteTrashConfirmation(
         Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             ExcludeWindowFromCapture()
             Surface(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                        .verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
-                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-                ) {
+                ChurForm(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                     Text(message, style = MaterialTheme.typography.bodyLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
@@ -361,11 +363,11 @@ private fun NoteTrashConfirmation(
 private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = LocalChurColors.current
     Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = utilityText("Select note", "Выбрать заметку"))) {
-        Column(modifier = Modifier.padding(ChurSpacing.three)) {
+        Column(modifier = Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
             Text(
                 text = note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") },
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (note.preview.isNotBlank()) {
@@ -379,7 +381,7 @@ private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
             }
             if (note.pinned) Text(utilityText("Pinned", "Закреплено"), style = MaterialTheme.typography.labelSmall)
             note.folder?.let { Text(utilityText("Folder: $it", "Папка: $it"), style = MaterialTheme.typography.labelSmall) }
-            if (note.tags.isNotEmpty()) Text(note.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall)
+            if (note.tags.isNotEmpty()) Text(note.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (note.attachments.isNotEmpty()) Text(utilityText("${note.attachments.size} attachments", "Вложений: ${note.attachments.size}"), style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -392,7 +394,7 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-            modifier = Modifier.padding(ChurSpacing.gutterExpanded),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutterExpanded),
         ) {
             Text(
                 text = if (hasQuery) utilityText("No notes match", "Заметки не найдены") else utilityText("No notes yet", "Пока нет заметок"),
@@ -407,7 +409,7 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkMuted,
             )
-            onCreate?.let { Button(onClick = it) { Text(utilityText("Create note", "Создать заметку")) } }
+            onCreate?.let { PrimaryAction(onClick = it) { Text(utilityText("Create note", "Создать заметку")) } }
         }
     }
 }
@@ -591,104 +593,106 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-        ) {
-            if (showFirstWriteDisclosure) FirstWriteDisclosure(onAcknowledgeDisclosure)
-            OutlinedTextField(
-                value = title,
-                onValueChange = { changed -> draft?.let { draft = changed to it.second } },
-                enabled = !exit.requested && !attachmentBusy,
-                singleLine = true,
-                label = { Text(utilityText("Title", "Заголовок")) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = churOutlinedTextFieldColors(),
-            )
-            val clean = samePublicNoteContent(current, savedNote)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (panel == NoteEditorPanel.MORE) Checkbox(pinned, onCheckedChange = { pinned = it }, enabled = !exit.requested && !attachmentBusy)
-                if (panel == NoteEditorPanel.MORE) Text(utilityText("Pinned", "Закреплено"))
-                val status = when {
-                    writeFailed -> utilityText("Save failed", "Ошибка сохранения")
-                    clean -> utilityText("Saved", "Сохранено")
-                    open.isNew && savedNote == null && title.isBlank() && body.isBlank() && attachments.isEmpty() ->
-                        utilityText("Draft", "Черновик")
-                    else -> utilityText("Saving…", "Сохранение…")
+        ChurPage(Modifier.fillMaxSize().padding(padding)) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter),
+                verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+            ) {
+                if (showFirstWriteDisclosure) FirstWriteDisclosure(onAcknowledgeDisclosure)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { changed -> draft?.let { draft = changed to it.second } },
+                    enabled = !exit.requested && !attachmentBusy,
+                    singleLine = true,
+                    label = { Text(utilityText("Title", "Заголовок")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = churOutlinedTextFieldColors(),
+                )
+                val clean = samePublicNoteContent(current, savedNote)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (panel == NoteEditorPanel.MORE) Checkbox(pinned, onCheckedChange = { pinned = it }, enabled = !exit.requested && !attachmentBusy)
+                    if (panel == NoteEditorPanel.MORE) Text(utilityText("Pinned", "Закреплено"))
+                    val status = when {
+                        writeFailed -> utilityText("Save failed", "Ошибка сохранения")
+                        clean -> utilityText("Saved", "Сохранено")
+                        open.isNew && savedNote == null && title.isBlank() && body.isBlank() && attachments.isEmpty() ->
+                            utilityText("Draft", "Черновик")
+                        else -> utilityText("Saving…", "Сохранение…")
+                    }
+                    Text(status, modifier = Modifier.weight(1f))
+                    if (writeFailed) TextButton(onClick = { currentDraftNote()?.let(onSave) }) { Text(utilityText("Retry", "Повторить")) }
                 }
-                Text(status, modifier = Modifier.weight(1f))
-                if (writeFailed) TextButton(onClick = { currentDraftNote()?.let(onSave) }) { Text(utilityText("Retry", "Повторить")) }
-            }
-            if (exportFailed) Text(utilityText("The file could not be exported. Try again.", "Не удалось экспортировать файл. Повторите попытку."), color = colors.error)
-            MarkdownEditor(body, { changed -> draft?.let { draft = it.first to changed } }, { draft?.second }, format == NoteFormat.MARKDOWN,
-                { formatName = if (it) NoteFormat.MARKDOWN.name else NoteFormat.PLAIN_TEXT.name }, Modifier.fillMaxWidth().height(400.dp), enabled = !exit.requested && !attachmentBusy,
-                attachmentIds = attachments.map { it.id }.toSet(),
-                readAttachment = { id ->
-                    require(attachments.any { it.id == id }) { "attachment not found" }
-                    onReadAttachment(id)
-                })
-            TextButton(onClick = {
-                panel = if (panel == NoteEditorPanel.ATTACHMENTS) null else NoteEditorPanel.ATTACHMENTS
-            }) { Text(utilityText("Images and attachments", "Изображения и файлы")) }
-            if (panel == NoteEditorPanel.MORE) {
-                PublicNoteExportAction(title, body, format == NoteFormat.MARKDOWN, enabled = !exit.requested && !attachmentBusy, onFailure = { exportFailed = true })
-                PublicNoteBinaryExportAction(notePackageExportFilename(title),
-                    "application/vnd.chur.note+json", enabled = !exit.requested && !attachmentBusy,
-                    label = utilityText("Export note package", "Экспортировать пакет заметки"), load = { onExportPackage(requireNotNull(currentDraftNote())) },
-                    onFailure = { attachmentFailed = true })
-                TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { confirmingDelete = true }) { Text(utilityText("Trash", "Корзина")) }
-                NoteOrganizationFields(savedNote?.folder.orEmpty(), savedNote?.tags.orEmpty(), clean && !attachmentBusy && !exit.requested,
-                    onApply = { folder, tags ->
-                        attachmentBusy = true
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            try { onOrganize(folder.takeIf { it.isNotEmpty() }, tags); attachmentFailed = false
-                            } catch (cancelled: CancellationException) { throw cancelled
-                            } catch (_: Exception) { attachmentFailed = true
-                            } finally { attachmentBusy = false }
-                        }
+                if (exportFailed) Text(utilityText("The file could not be exported. Try again.", "Не удалось экспортировать файл. Повторите попытку."), color = colors.error)
+                MarkdownEditor(body, { changed -> draft?.let { draft = it.first to changed } }, { draft?.second }, format == NoteFormat.MARKDOWN,
+                    { formatName = if (it) NoteFormat.MARKDOWN.name else NoteFormat.PLAIN_TEXT.name }, Modifier.fillMaxWidth().height(400.dp), enabled = !exit.requested && !attachmentBusy,
+                    attachmentIds = attachments.map { it.id }.toSet(),
+                    readAttachment = { id ->
+                        require(attachments.any { it.id == id }) { "attachment not found" }
+                        onReadAttachment(id)
                     })
-                TextButton(enabled = clean && !attachmentBusy && !exit.requested, onClick = {
-                    attachmentBusy = true
-                    scope.launch { try { history = onHistory(); selectedVersion = null; attachmentFailed = false
-                    } catch (cancelled: CancellationException) { throw cancelled
-                    } catch (_: Exception) { attachmentFailed = true
-                    } finally { attachmentBusy = false } }
-                }) { Text(utilityText("Version history", "История версий")) }
-            }
-            if (panel == NoteEditorPanel.ATTACHMENTS) {
-                NoteBinaryImportAction(utilityText("Add image or file", "Добавить изображение или файл"), NoteAttachments.MAX_FILE_BYTES,
-                    enabled = !exit.requested && !attachmentBusy && attachments.size < NoteAttachments.MAX_ATTACHMENTS,
-                    onImported = { name, bytes ->
+                TextButton(onClick = {
+                    panel = if (panel == NoteEditorPanel.ATTACHMENTS) null else NoteEditorPanel.ATTACHMENTS
+                }) { Text(utilityText("Images and attachments", "Изображения и файлы")) }
+                if (panel == NoteEditorPanel.MORE) {
+                    PublicNoteExportAction(title, body, format == NoteFormat.MARKDOWN, enabled = !exit.requested && !attachmentBusy, onFailure = { exportFailed = true })
+                    PublicNoteBinaryExportAction(notePackageExportFilename(title),
+                        "application/vnd.chur.note+json", enabled = !exit.requested && !attachmentBusy,
+                        label = utilityText("Export note package", "Экспортировать пакет заметки"), load = { onExportPackage(requireNotNull(currentDraftNote())) },
+                        onFailure = { attachmentFailed = true })
+                    TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { confirmingDelete = true }) { Text(utilityText("Trash", "Корзина")) }
+                    NoteOrganizationFields(savedNote?.folder.orEmpty(), savedNote?.tags.orEmpty(), clean && !attachmentBusy && !exit.requested,
+                        onApply = { folder, tags ->
+                            attachmentBusy = true
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                try { onOrganize(folder.takeIf { it.isNotEmpty() }, tags); attachmentFailed = false
+                                } catch (cancelled: CancellationException) { throw cancelled
+                                } catch (_: Exception) { attachmentFailed = true
+                                } finally { attachmentBusy = false }
+                            }
+                        })
+                    TextButton(enabled = clean && !attachmentBusy && !exit.requested, onClick = {
                         attachmentBusy = true
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            try {
-                                val added = onAddAttachment(requireNotNull(currentDraftNote()), name, bytes)
-                                draft?.takeIf { NoteFormat.valueOf(formatName) == NoteFormat.MARKDOWN }?.let { text ->
-                                    val reference = attachmentMarkdownReference(added.name, added.id, added.mimeType.startsWith("image/"))
-                                    draft = text.first to (text.second + if (text.second.isEmpty()) reference else "\n\n$reference")
+                        scope.launch { try { history = onHistory(); selectedVersion = null; attachmentFailed = false
+                        } catch (cancelled: CancellationException) { throw cancelled
+                        } catch (_: Exception) { attachmentFailed = true
+                        } finally { attachmentBusy = false } }
+                    }) { Text(utilityText("Version history", "История версий")) }
+                }
+                if (panel == NoteEditorPanel.ATTACHMENTS) {
+                    NoteBinaryImportAction(utilityText("Add image or file", "Добавить изображение или файл"), NoteAttachments.MAX_FILE_BYTES,
+                        enabled = !exit.requested && !attachmentBusy && attachments.size < NoteAttachments.MAX_ATTACHMENTS,
+                        onImported = { name, bytes ->
+                            attachmentBusy = true
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                try {
+                                    val added = onAddAttachment(requireNotNull(currentDraftNote()), name, bytes)
+                                    draft?.takeIf { NoteFormat.valueOf(formatName) == NoteFormat.MARKDOWN }?.let { text ->
+                                        val reference = attachmentMarkdownReference(added.name, added.id, added.mimeType.startsWith("image/"))
+                                        draft = text.first to (text.second + if (text.second.isEmpty()) reference else "\n\n$reference")
+                                    }
+                                    attachmentFailed = false
+                                } catch (cancelled: CancellationException) { throw cancelled
+                                } catch (_: Exception) { attachmentFailed = true
+                                } finally { bytes.fill(0); attachmentBusy = false }
+                            }
+                        }, onFailure = { attachmentFailed = true })
+                }
+                if (attachmentBusy) Text(utilityText("Updating attachments…", "Обновление вложений…"))
+                if (attachmentFailed) Text(utilityText("The attachment operation failed. Your note is still here. Try again.", "Не удалось обновить вложения. Заметка сохранена. Повторите попытку."), color = colors.error)
+                if (panel == NoteEditorPanel.ATTACHMENTS) attachments.forEach { attachment ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+                            Text(attachment.name, style = MaterialTheme.typography.titleSmall)
+                            Text(utilityText("${attachment.sizeBytes} bytes · ${attachment.mimeType}", "${attachment.sizeBytes} Б · ${attachment.mimeType}"), style = MaterialTheme.typography.bodySmall)
+                            if (attachment.mimeType.startsWith("image/")) NoteAttachmentImage(attachment.id, attachment.name,
+                                read = { onReadAttachment(attachment.id) })
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                                PublicNoteBinaryExportAction(attachment.name, attachment.mimeType,
+                                    enabled = !exit.requested && !attachmentBusy, load = { onReadAttachment(attachment.id) },
+                                    onFailure = { attachmentFailed = true })
+                                TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { pendingRemoval = attachment.id }) {
+                                    Text(utilityText("Remove attachment", "Удалить вложение"))
                                 }
-                                attachmentFailed = false
-                            } catch (cancelled: CancellationException) { throw cancelled
-                            } catch (_: Exception) { attachmentFailed = true
-                            } finally { bytes.fill(0); attachmentBusy = false }
-                        }
-                    }, onFailure = { attachmentFailed = true })
-            }
-            if (attachmentBusy) Text(utilityText("Updating attachments…", "Обновление вложений…"))
-            if (attachmentFailed) Text(utilityText("The attachment operation failed. Your note is still here. Try again.", "Не удалось обновить вложения. Заметка сохранена. Повторите попытку."), color = colors.error)
-            if (panel == NoteEditorPanel.ATTACHMENTS) attachments.forEach { attachment ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(ChurSpacing.two)) {
-                        Text(attachment.name, style = MaterialTheme.typography.titleSmall)
-                        Text(utilityText("${attachment.sizeBytes} bytes · ${attachment.mimeType}", "${attachment.sizeBytes} Б · ${attachment.mimeType}"), style = MaterialTheme.typography.bodySmall)
-                        if (attachment.mimeType.startsWith("image/")) NoteAttachmentImage(attachment.id, attachment.name,
-                            read = { onReadAttachment(attachment.id) })
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                            PublicNoteBinaryExportAction(attachment.name, attachment.mimeType,
-                                enabled = !exit.requested && !attachmentBusy, load = { onReadAttachment(attachment.id) },
-                                onFailure = { attachmentFailed = true })
-                            TextButton(enabled = !exit.requested && !attachmentBusy, onClick = { pendingRemoval = attachment.id }) {
-                                Text(utilityText("Remove attachment", "Удалить вложение"))
                             }
                         }
                     }

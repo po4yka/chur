@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import dev.po4yka.chur.app.theme.SettingsGlyph
 import dev.po4yka.chur.app.theme.AlbumsGlyph
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,14 +81,14 @@ fun CameraScreen(
         confirmButton = { TextButton(enabled = !busy, onClick = { deleting.forEach(onDeletePhoto); deleting = emptyList(); selected = emptySet() }) { Text(utilityText("Delete", "Удалить")) } },
         dismissButton = { TextButton(onClick = { deleting = emptyList() }) { Text(utilityText("Cancel", "Отмена")) } })
     if (controls) ModalBottomSheet(onDismissRequest = { controls = false }) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    if (lenses.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter)) {
+                    if (lenses.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterHorizontally)) {
                         lenses.forEach { lens -> FilterChip(selectedLens == lens.id, onClick = { onLens(lens.id) }, enabled = !busy && !recording && countdown == 0, label = { Text(lens.label) }) }
                     }
 
                         if (zoomRange.endInclusive > zoomRange.start) { Text(utilityText("Zoom", "Масштаб") + " ${zoom}×"); Slider(zoom.coerceIn(zoomRange), onZoom, valueRange = zoomRange) }
                         if (exposureRange.endInclusive > exposureRange.start) { Text(utilityText("Exposure", "Экспозиция")); Slider(exposure.coerceIn(exposureRange), onExposure, valueRange = exposureRange, enabled = !recording) }
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                             if (hasFlash) FilterChip(flash, onFlash, label = { Text(utilityText("Flash", "Вспышка")) }, enabled = !recording)
                             FilterChip(grid, { grid = !grid }, label = { Text(utilityText("Grid", "Сетка")) })
                             TextButton(onClick = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, enabled = !recording) { Text(utilityText("Timer", "Таймер") + " $timer") }
@@ -101,10 +103,10 @@ fun CameraScreen(
             navigationIcon = { if (gallery) TextButton(onClick = { onClosePhoto(); showGallery(false) }) { Text(utilityText("Camera", "Камера")) } },
             actions = { IconButton(enabled = !recording && countdown == 0, onClick = onOpenSettings) { Icon(SettingsGlyph, utilityText("Settings", "Настройки")) } }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (gallery) message?.let { Text(it, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp), color = MaterialTheme.colorScheme.onSurface) }
+            if (gallery) message?.let { Text(it, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(ChurSpacing.three), color = MaterialTheme.colorScheme.onSurface) }
             if (gallery) {
                 if (selectedPhoto != null) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         TextButton(onClick = onClosePhoto) { Text(utilityText("All photos", "Все снимки")) }
                         TextButton(enabled = !busy, onClick = { onExport(listOf(selectedPhoto.id)) }) { Text(utilityText("Export", "Экспорт")) }
                         TextButton(enabled = !busy, onClick = { deleting = listOf(selectedPhoto.id) }) { Text(utilityText("Delete", "Удалить")) }
@@ -123,21 +125,21 @@ fun CameraScreen(
                         }
                     }
                 } else {
-                    if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         TextButton(onClick = { selected = photos.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
                         TextButton(enabled = !busy, onClick = { onExport(selected.toList()) }) { Text(utilityText("Export", "Экспорт")) }
                         TextButton(enabled = !busy, onClick = { deleting = selected.toList() }) { Text(utilityText("Delete", "Удалить")) }
                         TextButton(onClick = { selected = emptySet() }) { Text(utilityText("Done", "Готово")) }
                     }
                     if (photos.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(utilityText("No photos or videos yet", "Пока нет фото и видео")) }
-                    LazyVerticalGrid(GridCells.Adaptive(112.dp), contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LazyVerticalGrid(GridCells.Adaptive(112.dp), contentPadding = PaddingValues(ChurSpacing.one), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
                         items(photos, key = { it.id }) { photo ->
                             val bitmap by produceState<ImageBitmap?>(null, photo.id) { value = thumbnail(photo.id) }
                             Box(Modifier.aspectRatio(1f).semantics { contentDescription = photo.label }.background(MaterialTheme.colorScheme.surfaceVariant).combinedClickable(
                                 onClick = { if (selected.isEmpty()) onOpenPhoto(photo.id) else selected = if (photo.id in selected) selected - photo.id else selected + photo.id },
                                 onLongClick = { selected = selected + photo.id }, onLongClickLabel = utilityText("Select", "Выбрать"))) {
                                 bitmap?.let { Image(it, photo.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                                if (photo.video) Text("▶", Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha = .6f)).padding(8.dp), color = Color.White)
+                                if (photo.video) Text("▶", Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha = .6f)).padding(ChurSpacing.two), color = Color.White)
                                 if (photo.id in selected) Checkbox(true, { selected = selected - photo.id }, Modifier.align(Alignment.TopEnd))
                             }
                         }
@@ -150,30 +152,32 @@ fun CameraScreen(
                     if (countdown > 0) Text(countdown.toString(), style = MaterialTheme.typography.displayLarge, color = Color.White)
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                         message?.let { Text(it, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f)).padding(12.dp), color = Color.White) }
-                        if (videoMode && !sound) Text(utilityText("No sound", "Без звука"), Modifier.background(Color.Black.copy(alpha = .65f)).padding(8.dp), color = Color.White)
+                            modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f)).padding(ChurSpacing.three), color = Color.White) }
+                        if (videoMode && !sound) Text(utilityText("No sound", "Без звука"), Modifier.background(Color.Black.copy(alpha = .65f)).padding(ChurSpacing.two), color = Color.White)
                     }
-                    if (recording) Text("● ${elapsedSeconds / 60}:${(elapsedSeconds % 60).toString().padStart(2, '0')}", Modifier.align(Alignment.TopCenter).padding(12.dp), color = Color.Red)
+                    if (recording) Text("● ${elapsedSeconds / 60}:${(elapsedSeconds % 60).toString().padStart(2, '0')}", Modifier.align(Alignment.TopCenter).padding(ChurSpacing.three), color = Color.Red)
                 }
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(8.dp)) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center) {
-                        TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(false) }) { Text(if (!videoMode) "● " + utilityText("Photo", "Фото") else utilityText("Photo", "Фото")) }
-                        TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(true) }) { Text(if (videoMode) "● " + utilityText("Video", "Видео") else utilityText("Video", "Видео")) }
-                        TextButton(onClick = { controls = !controls }) { Text(utilityText("Controls", "Настройки съёмки")) }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(56.dp).combinedClickable(enabled = !recording && countdown == 0, onClick = { showGallery(true) }, onLongClick = { enteringCode = true }, onLongClickLabel = utilityText("More options", "Другие действия")), contentAlignment = Alignment.Center) {
-                            val latest by produceState<ImageBitmap?>(null, photos.firstOrNull()?.id) {
-                                value = photos.firstOrNull()?.let { thumbnail(it.id) }
+                ChurPage(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterHorizontally)) {
+                            TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(false) }) { Text(if (!videoMode) "● " + utilityText("Photo", "Фото") else utilityText("Photo", "Фото")) }
+                            TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(true) }) { Text(if (videoMode) "● " + utilityText("Video", "Видео") else utilityText("Video", "Видео")) }
+                            TextButton(onClick = { controls = !controls }) { Text(utilityText("Controls", "Настройки съёмки")) }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(56.dp).combinedClickable(enabled = !recording && countdown == 0, onClick = { showGallery(true) }, onLongClick = { enteringCode = true }, onLongClickLabel = utilityText("More options", "Другие действия")), contentAlignment = Alignment.Center) {
+                                val latest by produceState<ImageBitmap?>(null, photos.firstOrNull()?.id) {
+                                    value = photos.firstOrNull()?.let { thumbnail(it.id) }
+                                }
+                                latest?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                Icon(AlbumsGlyph, utilityText("Gallery", "Галерея"), Modifier.size(32.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .8f)).padding(ChurSpacing.one))
                             }
-                            latest?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                            Icon(AlbumsGlyph, utilityText("Gallery", "Галерея"), Modifier.size(32.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .8f)).padding(4.dp))
+                            Button(enabled = (recording || (captureReady && !busy)) && countdown == 0, onClick = ::capture, modifier = Modifier.size(72.dp).semantics { contentDescription = if (recording) utilityText("Stop recording", "Остановить запись") else if (videoMode) utilityText("Record video", "Записать видео") else utilityText("Take photo", "Снять фото") }, contentPadding = PaddingValues(0.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (videoMode) Color(0xFFC43E3E) else MaterialTheme.colorScheme.primary)) {
+                                Text(if (recording) "■" else "●", style = MaterialTheme.typography.headlineLarge)
+                            }
+                            TextButton(enabled = !recording && !busy && countdown == 0, onClick = onSwitchCamera) { Text(utilityText("Flip", "Сменить")) }
                         }
-                        Button(enabled = (recording || (captureReady && !busy)) && countdown == 0, onClick = ::capture, modifier = Modifier.size(72.dp).semantics { contentDescription = if (recording) utilityText("Stop recording", "Остановить запись") else if (videoMode) utilityText("Record video", "Записать видео") else utilityText("Take photo", "Снять фото") }, contentPadding = PaddingValues(0.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = if (videoMode) Color(0xFFC43E3E) else MaterialTheme.colorScheme.primary)) {
-                            Text(if (recording) "■" else "●", style = MaterialTheme.typography.headlineLarge)
-                        }
-                        TextButton(enabled = !recording && !busy && countdown == 0, onClick = onSwitchCamera) { Text(utilityText("Flip", "Сменить")) }
                     }
                 }
             }

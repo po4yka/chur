@@ -19,7 +19,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 
 internal val LocalIosVaultChrome = compositionLocalOf<IosVaultChrome?> { null }
@@ -46,7 +46,7 @@ internal actual fun PlatformVaultScaffold(
                 top = safe.calculateTopPadding(),
                 end = safe.calculateEndPadding(direction),
             ))
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 8.dp)) { snackbarHost() }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + ChurSpacing.two)) { snackbarHost() }
         }
     }
 }

@@ -182,12 +182,12 @@ spacing:
   sm: "8dp"
   md: "12dp"
   lg: "16dp"
-  xl: "20dp"
   2xl: "24dp"
   3xl: "32dp"
-  4xl: "40dp"
   5xl: "48dp"
   6xl: "64dp"
+  7xl: "96dp"
+  8xl: "128dp"
   screen-compact: "16dp"
   screen-medium: "24dp"
   screen-expanded: "32dp"
@@ -291,7 +291,7 @@ components:
     background: "surface"
     border: "hairline"
     rounded: "lg"
-    padding: "md"
+    padding: "16dp compact, 24dp regular"
   list-row:
     minHeight: "56dp"
     divider: "hairline"
@@ -310,7 +310,7 @@ components:
   dialog:
     background: "surface-raised"
     rounded: "xl"
-    maxWidth: "480dp"
+    maxWidth: "560dp"
   snackbar:
     background: "surface-inverse"
     rounded: "md"
@@ -693,13 +693,35 @@ At large scale:
 
 Use a 4dp base rhythm. The 2dp token is reserved for optical correction and hairline-adjacent adjustments.
 
-Default horizontal gutters:
+Measure the free pane after system insets, hinges, and navigation. Use dp
+in Compose and points in UIKit. Center the page within this pane.
 
-| Width class | Gutter |
-|---|---:|
-| Compact | 16dp |
-| Medium | 24dp |
-| Expanded | 32dp |
+| Pane width | Tracks | Outer margin | Track gap |
+|---|---:|---:|---:|
+| Below 600 | 4 | 16 | 16 |
+| 600–839 | 8 | 24 | 16 |
+| 840 and above | 12 | 32 | 24 |
+
+Limit page content to 1280, prose and editors to 672, forms to 480, and
+dialogs to 560. Use a single column for a task. Split settings into equal
+halves only when each pane has at least 320. Album cards span whole tracks.
+Increase the span for larger text. Preserve the dense media grid in §11.1
+and the full viewport for camera, playback, and direct manipulation.
+
+Use 4–8 within a component, 12–24 between fields, and 32–48 between
+groups. Leave at least twice the internal gap between groups. Reserve
+64, 96, and 128 for major page sections. Use 16 for compact card padding
+and 24 on larger panes. Keep 16 on narrow grid cards. Keep the inner
+corner radius equal to the outer radius minus the inset, with a minimum of
+zero. Use space before adding a surface or separator.
+
+Keep labels visible. Align prose to the leading edge and numeric results
+to the trailing edge. Use tabular figures for changing numbers. Allow at
+least 48 by 48 for shared controls with 8 between separate actions. Give
+the primary form action the full field width and 24 by 12 padding.
+Let control groups wrap or scroll before they displace the content.
+Limit titles and previews in lists to two lines. Keep the full text in
+the editor or detail view.
 
 ### 8.2 Compact
 
@@ -733,7 +755,7 @@ Navigation rail | collection/list pane | detail/viewer pane
 Rules:
 
 - do not stretch compact cards to full width;
-- cap forms at 480–640dp;
+- cap forms at 480dp;
 - cap body copy at readable measure;
 - preserve media aspect ratio;
 - allow viewer metadata to remain visible without covering content;
@@ -1526,6 +1548,8 @@ CJK filename and album names
 The frontmatter defines the design values. Production tokens live in
 `shared/app/src/commonMain/kotlin/dev/po4yka/chur/app/theme/ChurTheme.kt` as
 `ChurLightColors`, `ChurDarkColors`, `ViewerColors`, and `ChurSpacing`.
+The same package defines `ChurSize` and `PageGrid` in `Grid.kt`.
+`ChurPage.kt` applies the grid and the form and action defaults.
 `DesignRulesTest` checks the shipped light/dark accent, focus, selection,
 surface, warning, error, and cord values. `ChurTheme(dark, content)` installs
 both the Material scheme and text-selection colors.

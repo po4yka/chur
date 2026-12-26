@@ -23,7 +23,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +56,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
 import kotlinx.coroutines.delay
 import dev.po4yka.chur.app.R
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.vault.VaultRepository
@@ -304,7 +304,7 @@ private fun NativeVaultPlayer(
         if (posterShown && poster != null) PlayerPoster(poster, onPlay = { player.play() })
         if (waiting) {
             Text("Loading playback…", color = ViewerColors.content,
-                modifier = Modifier.align(Alignment.TopCenter).padding(controlsPadding).padding(16.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(controlsPadding).padding(ChurSpacing.gutter)
                     .background(ViewerColors.chromeScrim).semantics { liveRegion = LiveRegionMode.Polite })
         }
         TimelinePreview(timeline, Modifier.align(Alignment.Center).padding(controlsPadding))

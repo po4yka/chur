@@ -7,11 +7,12 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -26,14 +27,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.uikit.OnFocusBehavior
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import dev.po4yka.chur.app.AppRoute
 import dev.po4yka.chur.app.ChurController
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
 import dev.po4yka.chur.vault.VaultState
@@ -342,8 +345,9 @@ private fun ModalBody(lease: IosPrivateModalLease, modifier: Modifier, title: (@
     val colors = LocalChurColors.current
     CompositionLocalProvider(LocalContentColor provides colors.ink) {
         Column(Modifier.fillMaxSize().background(colors.surface)
-            .padding(horizontal = 20.dp, vertical = 12.dp).then(modifier),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            .wrapContentWidth().widthIn(max = ChurSize.dialog).fillMaxWidth()
+            .padding(ChurSpacing.gutter).then(modifier),
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three)) {
             TextButton(onClick = { if (lease.active) lease.panic?.invoke() }, modifier = Modifier.fillMaxWidth()) {
                 Text("Lock and hide")
             }
@@ -352,10 +356,9 @@ private fun ModalBody(lease: IosPrivateModalLease, modifier: Modifier, title: (@
                     ProvideTextStyle(MaterialTheme.typography.headlineSmall) { title() }
                 }
             }
-            HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth()) { text?.invoke() }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 dismissButton?.invoke()
                 confirmButton()
             }

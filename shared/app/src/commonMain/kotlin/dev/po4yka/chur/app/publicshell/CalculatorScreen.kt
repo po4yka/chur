@@ -22,8 +22,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.SettingsGlyph
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,17 +111,20 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
         confirmButton = { TextButton(onClick = { acceptedDisclosure = true; onAcknowledgeDisclosure(); pendingHistory = null; record(row) }) { Text(utilityText("Got it", "Понятно")) } },
         dismissButton = { TextButton(onClick = { pendingHistory = null }) { Text(utilityText("Cancel", "Отмена")) } }) }
     if (showingHistory) ModalBottomSheet(onDismissRequest = { showingHistory = false }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
             Text(utilityText("History", "История"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             TextButton(enabled = history.isNotEmpty(), onClick = {
                 try { store.saveHistory(emptyList()); history = emptyList() } catch (_: Exception) { message = "History could not be cleared." }
             }) { Text(utilityText("Clear", "Очистить")) }
         }
-        if (history.isEmpty()) Text(utilityText("Your calculations will appear here.", "Здесь появятся ваши вычисления."), Modifier.padding(20.dp))
+        if (history.isEmpty()) Text(utilityText("Your calculations will appear here.", "Здесь появятся ваши вычисления."), Modifier.padding(ChurSpacing.gutter))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             itemsIndexed(history) { index, row ->
-                ListItem(headlineContent = { Text(row.result) }, supportingContent = { Text(row.expression) }, trailingContent = {
-                    Row {
+                Column(Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter, vertical = ChurSpacing.two),
+                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.one), horizontalAlignment = Alignment.End) {
+                    Text(row.expression, textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.bodyMedium)
+                    Text(row.result, textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         TextButton(onClick = {
                             if (scientific) expression = row.result else basic = basic.replaceOperand(row.result) ?: basic
                             directEntry = ""; showingHistory = false
@@ -127,7 +134,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                             try { store.saveHistory(next); history = next } catch (_: Exception) { message = "History could not be saved." }
                         }) { Text(utilityText("Delete", "Удалить")) }
                     }
-                })
+                }
             }
         }
     }
@@ -146,23 +153,24 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     }, topBar = { TopAppBar(title = { Text(utilityText("Calculator", "Калькулятор"), style = MaterialTheme.typography.titleMedium) }, actions = {
         IconButton(onClick = onOpenSettings) { Icon(SettingsGlyph, utilityText("Settings", "Настройки")) }
     }) }) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth > 600.dp
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
+        ChurPage(Modifier.fillMaxSize().padding(padding)) { grid ->
+            val wide = grid.columns > 4
+            val keyWidth = (grid.width - ChurSpacing.two * 4) / 5
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     TextButton(onClick = { showingHistory = true }) { Text(utilityText("History", "История")) }
                     FilterChip(selected = scientific, onClick = { scientific = !scientific; directEntry = ""; message = null }, label = { Text(utilityText("Scientific", "Научный")) })
                     if (scientific) TextButton(onClick = { degrees = !degrees }) { Text(if (degrees) "DEG" else "RAD") }
                 }
                 if (scientific) OutlinedTextField(expression, { expression = it.take(512) }, singleLine = true,
-                    label = { Text(utilityText("Expression", "Выражение")) }, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    label = { Text(utilityText("Expression", "Выражение")) }, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }))
-                else Text(basic.pendingExpression.ifEmpty { " " }, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
+                else Text(basic.pendingExpression.ifEmpty { " " }, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
                 val error = if (scientific) scientificError else basic.error
                 val result = if (scientific) scientificResult else basic.display
                 val readout = error?.localized() ?: result.replace('.', decimal.first())
-                val readoutModifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().semantics {
+                val readoutModifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = if (error == null) utilityText("Calculator result: $readout", "Результат: $readout") else readout
                     liveRegion = LiveRegionMode.Polite
                 }
@@ -171,9 +179,9 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                         style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.error)
                 } else {
                     Text(readout, modifier = readoutModifier.horizontalScroll(rememberScrollState()),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.displayLarge, maxLines = 1)
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"), maxLines = 1)
                 }
-                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.End)) {
                     TextButton(enabled = error == null, onClick = { clipboard.setText(AnnotatedString(result)) }) { Text(utilityText("Copy", "Копировать")) }
                     TextButton(onClick = {
                         val text = clipboard.getText()?.text.orEmpty().trim()
@@ -182,24 +190,25 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                         else { if (scientific) expression = if (PublicUtilityStore.validCode(text)) text else parsed.display else basic = parsed; directEntry = text.takeIf(PublicUtilityStore::validCode).orEmpty() }
                     }) { Text(utilityText("Paste", "Вставить")) }
                 }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 720.dp)) }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) }
                 if (scientific) {
                     for (row in listOf(listOf("sin(", "cos(", "tan(", "π", "e"), listOf("sqrt(", "ln(", "log(", "^", "("), listOf(")", "^2", "abs(", "exp(", "1/"))) {
-                        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { function -> OutlinedButton(onClick = { expression = (expression + function).take(512) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) { Text(function) } }
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+                            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                            row.forEach { function -> OutlinedButton(onClick = { expression = (expression + function).take(512) }, modifier = Modifier.width(keyWidth.coerceAtLeast(ChurSize.target * LocalDensity.current.fontScale.coerceAtLeast(1f))).heightIn(min = ChurSize.target), contentPadding = PaddingValues(ChurSpacing.one)) { Text(function) } }
                         }
                     }
                 }
-                for (row in calculatorRows) Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (row in calculatorRows) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     row.forEach { key ->
                         val active = key.isOperator && basic.pendingExpression.endsWith(key.symbol)
-                        FilledTonalButton(onClick = { press(key) }, modifier = Modifier.weight(1f).heightIn(min = if (wide) 56.dp else 64.dp).semantics { contentDescription = key.accessibleLabel() },
+                        FilledTonalButton(onClick = { press(key) }, modifier = Modifier.weight(1f).heightIn(min = if (wide) ChurSize.field else ChurSpacing.section).semantics { contentDescription = key.accessibleLabel() },
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = when {
                                 key == CalculatorKey.EQUALS || active -> MaterialTheme.colorScheme.primary
                                 key.isOperator -> MaterialTheme.colorScheme.primaryContainer
                                 else -> MaterialTheme.colorScheme.surfaceContainer
                             }, contentColor = if (key == CalculatorKey.EQUALS || active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
-                            contentPadding = PaddingValues(4.dp)) { Text(if (key == CalculatorKey.DECIMAL) decimal else key.symbol, style = MaterialTheme.typography.headlineSmall) }
+                            contentPadding = PaddingValues(ChurSpacing.one)) { Text(if (key == CalculatorKey.DECIMAL) decimal else key.symbol, style = MaterialTheme.typography.headlineSmall) }
                     }
                 }
             }

@@ -20,8 +20,39 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.pageGrid
 
 class DesignRulesTest {
+
+    @Test
+    fun page_tracks_use_the_available_pane_and_keep_a_readable_measure() {
+        val phone = pageGrid(390.dp)
+        assertEquals(4, phone.columns)
+        assertEquals(358.dp, phone.width)
+        assertEquals(171.dp, phone.span(2))
+        assertEquals(2, phone.albumColumns(1f))
+        assertEquals(1, phone.albumColumns(2f))
+        assertEquals(1, pageGrid(320.dp).albumColumns(1f))
+        assertEquals(4, pageGrid(599.dp).columns)
+        assertEquals(8, pageGrid(600.dp).columns)
+        val tablet = pageGrid(768.dp)
+        assertEquals(720.dp, tablet.width)
+        assertEquals(352.dp, tablet.span(4))
+        assertTrue(tablet.splitSettings)
+        assertTrue(!pageGrid(703.dp).splitSettings)
+        assertTrue(pageGrid(704.dp).splitSettings)
+        assertEquals(4, tablet.albumColumns(1f))
+        assertEquals(8, pageGrid(839.dp).columns)
+        assertEquals(12, pageGrid(840.dp).columns)
+        val desktop = pageGrid(1440.dp)
+        assertEquals(1280.dp, desktop.width)
+        assertEquals(628.dp, desktop.span(6))
+        assertEquals(6, desktop.albumColumns(1f))
+        assertEquals(480.dp, pageGrid(768.dp, ChurSize.form).width)
+        assertEquals(672.dp, pageGrid(1440.dp, ChurSize.body).width)
+        assertEquals(0.dp, pageGrid(24.dp).width)
+    }
 
     @Test
     fun the_grid_geometry_is_the_formula_of_section_11_1() {

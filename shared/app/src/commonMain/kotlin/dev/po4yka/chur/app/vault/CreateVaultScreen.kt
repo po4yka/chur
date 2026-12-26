@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -47,11 +43,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.secretKeyboardOptions
+import dev.po4yka.chur.app.theme.ChurForm
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
 @Composable
@@ -86,19 +84,11 @@ fun CreateVaultScreen(
         )
     }
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            ) {
-                onHide?.let { hide ->
-                    TextButton(onClick = hide) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
-                }
+        ChurForm(Modifier.safeDrawingPadding()) {
+            onHide?.let { hide ->
+                TextButton(onClick = hide) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 Text(utilityText("Create a vault", "Создать хранилище"), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     utilityText(
@@ -112,121 +102,121 @@ fun CreateVaultScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
-                TextButton(
-                    onClick = {
-                        usePin = !usePin
-                        password = ""
-                        confirmation = ""
-                        confirmationChecked = false
-                    },
-                    enabled = !busy,
-                ) {
-                    Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
-                }
-                if (usePin) {
-                    Text(
-                        utilityText(
-                            "Choose 12–20 digits. This vault PIN is separate from your device PIN.",
-                            "Введите от 12 до 20 цифр. ПИН-код хранилища не связан с кодом устройства.",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkMuted,
-                    )
-                }
-                OutlinedTextField(
-                    colors = churOutlinedTextFieldColors(),
-                    value = password,
-                    onValueChange = {
-                        if (!usePin || (it.length <= 20 && it.all { digit -> digit in '0'..'9' })) {
-                            password = it
-                        }
-                    },
-                    singleLine = true,
-                    enabled = !busy,
-                    label = { Text(if (usePin) utilityText("PIN", "ПИН-код") else utilityText("Password", "Пароль")) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    colors = churOutlinedTextFieldColors(),
-                    value = confirmation,
-                    onValueChange = {
-                        if (!usePin || (it.length <= 20 && it.all { digit -> digit in '0'..'9' })) {
-                            confirmation = it
-                            confirmationChecked = false
-                        }
-                    },
-                    singleLine = true,
-                    enabled = !busy,
-                    label = { Text(if (usePin) utilityText("Repeat PIN", "Повторите ПИН-код") else utilityText("Repeat password", "Повторите пароль")) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = secretKeyboardOptions(pin = usePin),
-                    isError = confirmationMismatch,
-                    supportingText = { Text(confirmationHint) },
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
-                        if (confirmationFocused && !focus.isFocused) confirmationChecked = true
-                        confirmationFocused = focus.isFocused
-                    },
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(
-                                value = offerRecovery,
-                                enabled = !busy,
-                                role = Role.Checkbox,
-                                onValueChange = { offerRecovery = it },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = offerRecovery,
-                            onCheckedChange = null,
-                            enabled = !busy,
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = colors.accent,
-                                checkmarkColor = colors.onInk,
-                            ),
-                        )
-                        Text(utilityText("Create a recovery phrase", "Создать фразу восстановления"), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(
-                        text = if (offerRecovery) {
-                            utilityText(
-                                "You will see 24 words once. Write them down and keep them offline.",
-                                "Вы увидите 24 слова только один раз. Запишите их и храните вне сети.",
-                            )
-                        } else {
-                            utilityText(
-                                "Without a recovery phrase, a forgotten ${if (usePin) "PIN" else "password"} cannot be " +
-                                    "recovered. You can set one up later in Settings. Chur asks for your " +
-                                    "screen lock first.",
-                                "Без фразы восстановления вы не сможете восстановить забытый ${if (usePin) "ПИН-код" else "пароль"}. " +
-                                    "Фразу можно настроить позже в настройках. Сначала Чур попросит подтвердить личность " +
-                                    "с помощью блокировки экрана.",
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkMuted,
-                    )
-                }
-                FormMessage(error)
-                Button(
-                    onClick = { onCreate(password, offerRecovery) },
-                    enabled = !busy && matching,
-                    modifier = Modifier.fillMaxWidth().guideTarget("create", !busy && matching,
-                        if (usePin) GuideLessonVariant.CREATE_PIN else null),
-                ) {
-                    Text(if (busy) utilityText("Creating", "Создание…") else utilityText("Create vault", "Создать хранилище"))
-                }
-                if (onRestore != null) {
-                    TextButton(onClick = onRestore, enabled = !busy) {
-                        Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"))
-                    }
-                }
-                TextButton(onClick = onCancel, enabled = !busy) { Text(utilityText("Not now", "Не сейчас")) }
             }
+            TextButton(
+                onClick = {
+                    usePin = !usePin
+                    password = ""
+                    confirmation = ""
+                    confirmationChecked = false
+                },
+                enabled = !busy,
+            ) {
+                Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
+            }
+            if (usePin) {
+                Text(
+                    utilityText(
+                        "Choose 12–20 digits. This vault PIN is separate from your device PIN.",
+                        "Введите от 12 до 20 цифр. ПИН-код хранилища не связан с кодом устройства.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkMuted,
+                )
+            }
+            OutlinedTextField(
+                colors = churOutlinedTextFieldColors(),
+                value = password,
+                onValueChange = {
+                    if (!usePin || (it.length <= 20 && it.all { digit -> digit in '0'..'9' })) {
+                        password = it
+                    }
+                },
+                singleLine = true,
+                enabled = !busy,
+                label = { Text(if (usePin) utilityText("PIN", "ПИН-код") else utilityText("Password", "Пароль")) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = secretKeyboardOptions(pin = usePin, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                colors = churOutlinedTextFieldColors(),
+                value = confirmation,
+                onValueChange = {
+                    if (!usePin || (it.length <= 20 && it.all { digit -> digit in '0'..'9' })) {
+                        confirmation = it
+                        confirmationChecked = false
+                    }
+                },
+                singleLine = true,
+                enabled = !busy,
+                label = { Text(if (usePin) utilityText("Repeat PIN", "Повторите ПИН-код") else utilityText("Repeat password", "Повторите пароль")) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = secretKeyboardOptions(pin = usePin),
+                isError = confirmationMismatch,
+                supportingText = { Text(confirmationHint) },
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
+                    if (confirmationFocused && !focus.isFocused) confirmationChecked = true
+                    confirmationFocused = focus.isFocused
+                },
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ChurSize.target)
+                        .toggleable(
+                            value = offerRecovery,
+                            enabled = !busy,
+                            role = Role.Checkbox,
+                            onValueChange = { offerRecovery = it },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = offerRecovery,
+                        onCheckedChange = null,
+                        enabled = !busy,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = colors.accent,
+                            checkmarkColor = colors.onInk,
+                        ),
+                    )
+                    Text(utilityText("Create a recovery phrase", "Создать фразу восстановления"), style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    text = if (offerRecovery) {
+                        utilityText(
+                            "You will see 24 words once. Write them down and keep them offline.",
+                            "Вы увидите 24 слова только один раз. Запишите их и храните вне сети.",
+                        )
+                    } else {
+                        utilityText(
+                            "Without a recovery phrase, a forgotten ${if (usePin) "PIN" else "password"} cannot be " +
+                                "recovered. You can set one up later in Settings. Chur asks for your " +
+                                "screen lock first.",
+                            "Без фразы восстановления вы не сможете восстановить забытый ${if (usePin) "ПИН-код" else "пароль"}. " +
+                                "Фразу можно настроить позже в настройках. Сначала Чур попросит подтвердить личность " +
+                                "с помощью блокировки экрана.",
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkMuted,
+                )
+            }
+            FormMessage(error)
+            PrimaryAction(
+                onClick = { onCreate(password, offerRecovery) },
+                enabled = !busy && matching,
+                modifier = Modifier.guideTarget("create", !busy && matching,
+                    if (usePin) GuideLessonVariant.CREATE_PIN else null),
+            ) {
+                Text(if (busy) utilityText("Creating", "Создание…") else utilityText("Create vault", "Создать хранилище"))
+            }
+            if (onRestore != null) {
+                TextButton(onClick = onRestore, enabled = !busy) {
+                    Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"))
+                }
+            }
+            TextButton(onClick = onCancel, enabled = !busy) { Text(utilityText("Not now", "Не сейчас")) }
         }
     }
 }
@@ -244,16 +234,8 @@ fun RecoveryPhraseScreen(
     val answers = remember(phrase) { mutableStateListOf(*Array(CHECKED_WORDS) { "" }) }
     val colors = LocalChurColors.current
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            ) {
+        ChurForm(Modifier.safeDrawingPadding()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         utilityText("Your recovery phrase", "Ваша фраза восстановления"),
@@ -279,69 +261,68 @@ fun RecoveryPhraseScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
-                when (step) {
-                    PhraseStep.EXPLAIN, PhraseStep.WORDS -> {
-                        Text(
-                            utilityText(
-                                "Write the words on paper, in order. Do not keep them on or beside " +
-                                    "this phone while it is unlocked. Do not take a screenshot or copy them.",
-                                "Запишите слова на бумаге по порядку. Не храните их на разблокированном устройстве или рядом с ним. " +
-                                    "Не делайте снимок экрана и не копируйте слова.",
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (step == PhraseStep.EXPLAIN) {
-                            Button(onClick = { step = PhraseStep.WORDS }, modifier = Modifier.fillMaxWidth()) {
-                                Text(utilityText("Show words", "Показать слова"))
-                            }
-                        } else {
-                            PhraseGrid(words)
-                            Button(onClick = { step = PhraseStep.CHECK }, modifier = Modifier.fillMaxWidth()) {
-                                Text(utilityText("I have written them down", "Я записал слова"))
-                            }
+            }
+            when (step) {
+                PhraseStep.EXPLAIN, PhraseStep.WORDS -> {
+                    Text(
+                        utilityText(
+                            "Write the words on paper, in order. Do not keep them on or beside " +
+                                "this phone while it is unlocked. Do not take a screenshot or copy them.",
+                            "Запишите слова на бумаге по порядку. Не храните их на разблокированном устройстве или рядом с ним. " +
+                                "Не делайте снимок экрана и не копируйте слова.",
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (step == PhraseStep.EXPLAIN) {
+                        PrimaryAction(onClick = { step = PhraseStep.WORDS }) {
+                            Text(utilityText("Show words", "Показать слова"))
+                        }
+                    } else {
+                        PhraseGrid(words)
+                        PrimaryAction(onClick = { step = PhraseStep.CHECK }) {
+                            Text(utilityText("I have written them down", "Я записал слова"))
                         }
                     }
-                    PhraseStep.CHECK -> {
-                        Text(
-                            utilityText("To check what you wrote, enter these words from your paper.", "Для проверки введите указанные слова с листа."),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        positions.forEachIndexed { index, position ->
-                            val expected = words[position]
-                            val answer = answers[index]
-                            val wrong = answer.trim().length >= expected.take(MATCHED_LETTERS).length &&
-                                !recoveryWordMatches(expected, answer)
-                            OutlinedTextField(
-                                colors = churOutlinedTextFieldColors(),
-                                value = answer,
-                                onValueChange = { answers[index] = it },
-                                singleLine = true,
-                                label = { Text(utilityText("Word ${position + 1}", "Слово ${position + 1}")) },
-                                isError = wrong,
-                                supportingText = if (wrong) {
-                                    { Text(utilityText("Word ${position + 1} does not match.", "Слово ${position + 1} не совпадает.")) }
-                                } else {
-                                    null
-                                },
-                                keyboardOptions = secretKeyboardOptions(
-                                    imeAction = if (index < positions.lastIndex) ImeAction.Next else ImeAction.Done,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Button(
-                            onClick = onAcknowledged,
-                            enabled = positions.indices.all { recoveryWordMatches(words[positions[it]], answers[it]) },
+                }
+                PhraseStep.CHECK -> {
+                    Text(
+                        utilityText("To check what you wrote, enter these words from your paper.", "Для проверки введите указанные слова с листа."),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    positions.forEachIndexed { index, position ->
+                        val expected = words[position]
+                        val answer = answers[index]
+                        val wrong = answer.trim().length >= expected.take(MATCHED_LETTERS).length &&
+                            !recoveryWordMatches(expected, answer)
+                        OutlinedTextField(
+                            colors = churOutlinedTextFieldColors(),
+                            value = answer,
+                            onValueChange = { answers[index] = it },
+                            singleLine = true,
+                            label = { Text(utilityText("Word ${position + 1}", "Слово ${position + 1}")) },
+                            isError = wrong,
+                            supportingText = if (wrong) {
+                                { Text(utilityText("Word ${position + 1} does not match.", "Слово ${position + 1} не совпадает.")) }
+                            } else {
+                                null
+                            },
+                            keyboardOptions = secretKeyboardOptions(
+                                imeAction = if (index < positions.lastIndex) ImeAction.Next else ImeAction.Done,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(utilityText("Continue", "Продолжить"))
-                        }
-                        TextButton(
-                            onClick = { step = PhraseStep.WORDS },
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        ) {
-                            Text(utilityText("Show the words again", "Показать слова ещё раз"))
-                        }
+                        )
+                    }
+                    PrimaryAction(
+                        onClick = onAcknowledged,
+                        enabled = positions.indices.all { recoveryWordMatches(words[positions[it]], answers[it]) },
+                    ) {
+                        Text(utilityText("Continue", "Продолжить"))
+                    }
+                    TextButton(
+                        onClick = { step = PhraseStep.WORDS },
+                        modifier = Modifier.padding(bottom = ChurSpacing.two),
+                    ) {
+                        Text(utilityText("Show the words again", "Показать слова ещё раз"))
                     }
                 }
             }
@@ -432,16 +413,8 @@ private fun RestoreArchiveContent(
     DisposableEffect(Unit) { onDispose { password = "" } }
     val colors = LocalChurColors.current
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
-            ) {
+        ChurForm(Modifier.safeDrawingPadding()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 Text(utilityText("Restore a backup or archive", "Восстановить резервную копию или архив"), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     utilityText(
@@ -455,36 +428,36 @@ private fun RestoreArchiveContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkMuted,
                 )
-                OutlinedTextField(
-                    colors = churOutlinedTextFieldColors(),
-                    value = password,
-                    onValueChange = { password = it },
-                    singleLine = true,
-                    enabled = !busy,
-                    label = { Text(utilityText("Archive or backup password", "Пароль архива или резервной копии")) },
-                    supportingText = { Text(utilityText(
-                        "For a backup, you can also enter its recovery phrase.",
-                        "Для резервной копии также подойдёт её фраза восстановления.",
-                    )) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = secretKeyboardOptions(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                FormMessage(error, color = if (cancelled) colors.inkMuted else colors.error)
-                Button(
-                    onClick = { val entered = password; password = ""; onChoose(entered) },
-                    enabled = !busy && password.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().guideTarget("restore", !busy && password.isNotEmpty()),
-                ) {
-                    Text(if (preparing) utilityText("Opening file", "Открытие файла") else if (busy) utilityText("Restoring", "Восстановление…") else utilityText("Choose backup or archive", "Выбрать копию или архив"))
-                }
-                if (operation != null) {
-                    OperationProgressCard(operation, onCancel)
-                } else if (preparing) {
-                    TextButton(onClick = onCancel) { Text(utilityText("Cancel", "Отмена")) }
-                }
-                TextButton(onClick = onBack, enabled = !busy) { Text(utilityText("Back", "Назад")) }
             }
+            OutlinedTextField(
+                colors = churOutlinedTextFieldColors(),
+                value = password,
+                onValueChange = { password = it },
+                singleLine = true,
+                enabled = !busy,
+                label = { Text(utilityText("Archive or backup password", "Пароль архива или резервной копии")) },
+                supportingText = { Text(utilityText(
+                    "For a backup, you can also enter its recovery phrase.",
+                    "Для резервной копии также подойдёт её фраза восстановления.",
+                )) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = secretKeyboardOptions(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FormMessage(error, color = if (cancelled) colors.inkMuted else colors.error)
+            PrimaryAction(
+                onClick = { val entered = password; password = ""; onChoose(entered) },
+                enabled = !busy && password.isNotEmpty(),
+                modifier = Modifier.guideTarget("restore", !busy && password.isNotEmpty()),
+            ) {
+                Text(if (preparing) utilityText("Opening file", "Открытие файла") else if (busy) utilityText("Restoring", "Восстановление…") else utilityText("Choose backup or archive", "Выбрать копию или архив"))
+            }
+            if (operation != null) {
+                OperationProgressCard(operation, onCancel)
+            } else if (preparing) {
+                TextButton(onClick = onCancel) { Text(utilityText("Cancel", "Отмена")) }
+            }
+            TextButton(onClick = onBack, enabled = !busy) { Text(utilityText("Back", "Назад")) }
         }
     }
 }

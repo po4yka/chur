@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.theme.ChurSpacing
+import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 
 data class DevicePairingUiState(
@@ -72,7 +73,7 @@ internal fun DevicePairingCard(
     }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(ChurSpacing.three),
+            modifier = Modifier.padding(LocalCardPadding.current),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             Text(utilityText("Connect another device", "Подключить другое устройство"), style = MaterialTheme.typography.titleMedium)

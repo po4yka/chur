@@ -1,16 +1,13 @@
 package dev.po4yka.chur.app
 
 import dev.po4yka.chur.app.publicshell.utilityText
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.po4yka.chur.app.theme.BackGlyph
-import dev.po4yka.chur.app.theme.ChurSpacing
+import dev.po4yka.chur.app.theme.ChurForm
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.vault.OperationProgressCard
 import dev.po4yka.chur.app.vault.SelectiveExportDialog
 import dev.po4yka.chur.imports.PickedMedia
@@ -133,15 +132,14 @@ fun ExternalArchiveScreen(
             IconButton(onClick = controller::closeExternalArchive) { Icon(BackGlyph, contentDescription = utilityText("Back", "Назад")) }
         })
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three)) {
+        ChurForm(Modifier.padding(padding)) {
             Text(utilityText(
                 "Choose up to 32 files (4 GiB total). The original files stay in place.",
                 "Выберите до 32 файлов общим размером до 4 ГиБ. Оригиналы останутся на месте.",
             ))
-            Button(enabled = enabled, onClick = { owner.choose(selectFiles) }) { Text(utilityText("Choose files", "Выбрать файлы")) }
+            OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = ChurSize.target), enabled = enabled, onClick = { owner.choose(selectFiles) }) { Text(utilityText("Choose files", "Выбрать файлы")) }
             owner.selection?.let { Text(utilityText("${it.count} files selected", "Выбрано файлов: ${it.count}")) }
-            Button(enabled = enabled && owner.selection != null, onClick = { passwordDialog = true }) {
+            PrimaryAction(enabled = enabled && owner.selection != null, onClick = { passwordDialog = true }) {
                 Text(utilityText("Create encrypted archive", "Создать зашифрованный архив"))
             }
             operation?.let { OperationProgressCard(it, controller::cancelActiveOperation) }

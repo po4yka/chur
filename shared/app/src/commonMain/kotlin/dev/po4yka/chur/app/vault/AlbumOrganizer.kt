@@ -2,7 +2,6 @@ package dev.po4yka.chur.app.vault
 
 import dev.po4yka.chur.app.theme.PrivateBoundaryMark
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.Button
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +21,10 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -44,14 +46,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.publicshell.utilityText
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.DestructiveButton
+import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.app.theme.LocalChurColors
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.toHex
@@ -194,22 +201,23 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
             onClick = { actions.onOpenAlbum(album) },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = if (grid) 0.dp else (depth * 16).coerceAtMost(96).dp)
+                .padding(start = if (grid) 0.dp else ChurSpacing.gutter * depth.coerceAtMost(6))
                 .zIndex(if (dragged?.id == album.id) 1f else 0f)
                 .graphicsLayer {
                     if (dragged?.id == album.id) { scaleX = 1.03f; scaleY = 1.03f; alpha = 0.8f }
                 }
-                .border(if (hovered?.id == album.id && hoverMove != null) 2.dp else 0.dp,
-                    colors.accent, RoundedCornerShape(12.dp))
+                .then(if (hovered?.id == album.id && hoverMove != null)
+                    Modifier.border(ChurSpacing.hairline, colors.accent, MaterialTheme.shapes.medium) else Modifier)
                 .onGloballyPositioned { bounds[album.id] = it.boundsInWindow() },
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(ChurSpacing.three),
+                modifier = Modifier.fillMaxWidth().padding(if (grid) ChurSpacing.gutter else LocalCardPadding.current),
+                horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
                     Text(album.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (grid && parent != null) {
                         Text(utilityText("In ${parent.name}", "В альбоме «${parent.name}»"), style = MaterialTheme.typography.bodySmall,
                             color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -257,91 +265,94 @@ fun AlbumOrganizer(albums: List<AlbumSummary>, actions: VaultActions,
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        ContentViewToggle(view, onViewChange)
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) {
-            Box {
-                TextButton(onClick = { sortExpanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(utilityText("Sort: ${order.label} ▾", "Сортировка: ${order.label} ▾"))
-                }
-                PrivateDropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
-                    AlbumOrder.entries.forEach { choice ->
-                        DropdownMenuItem(text = { Text("${if (choice == order) "✓ " else ""}${choice.label}") },
-                            onClick = { sortExpanded = false; onOrderChange(choice) })
+    ChurPage(Modifier.fillMaxSize(), limit = if (grid) ChurSize.page else ChurSize.body) { page ->
+        val headerHeight = maxHeight / 2
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                ContentViewToggle(view, onViewChange, Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Box {
+                        TextButton(onClick = { sortExpanded = true }, modifier = Modifier.heightIn(min = ChurSize.target)) {
+                            Text(utilityText("Sort: ${order.label} ▾", "Сортировка: ${order.label} ▾"))
+                        }
+                        PrivateDropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                            AlbumOrder.entries.forEach { choice ->
+                                DropdownMenuItem(text = { Text("${if (choice == order) "✓ " else ""}${choice.label}") },
+                                    onClick = { sortExpanded = false; onOrderChange(choice) })
+                            }
+                        }
                     }
                 }
+                OutlinedTextField(
+                    value = filter, onValueChange = onFilterChange,
+                    label = { Text(utilityText("Find album", "Найти альбом")) }, singleLine = true,
+                    keyboardOptions = privateKeyboardOptions(),
+                    trailingIcon = if (filter.isNotEmpty()) {
+                        { TextButton(onClick = { onFilterChange("") }) { Text(utilityText("Clear", "Очистить")) } }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = churOutlinedTextFieldColors(),
+                )
             }
-        }
-        OutlinedTextField(
-            value = filter, onValueChange = onFilterChange,
-            label = { Text(utilityText("Find album", "Найти альбом")) }, singleLine = true,
-            keyboardOptions = privateKeyboardOptions(),
-            trailingIcon = if (filter.isNotEmpty()) {
-                { TextButton(onClick = { onFilterChange("") }) { Text(utilityText("Clear", "Очистить")) } }
-            } else null,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
-            colors = churOutlinedTextFieldColors(),
-        )
-        if (albums.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-                    modifier = Modifier.padding(ChurSpacing.gutter)) {
-                    PrivateBoundaryMark(size = 72.dp, media = true)
-                    Text(utilityText("No albums yet", "Альбомов пока нет"), style = MaterialTheme.typography.titleMedium)
-                    Text(utilityText("Group items you want to find together.", "Объединяйте в альбомы материалы, которые хотите находить вместе."), color = colors.inkMuted, textAlign = TextAlign.Center)
-                    Button(onClick = actions.onCreateAlbum) { Text(utilityText("New album", "Новый альбом")) }
-                }
-            }
-        } else if (rows.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
-                Text(utilityText("No matching albums", "Подходящих альбомов нет"), color = colors.inkMuted)
-            }
-        } else {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()
-                .onGloballyPositioned { viewport = it.boundsInWindow() }
-                .then(dragGestureModifier)) {
-            if (grid) {
-                ObserveVaultScroll(gridState)
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    state = gridState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
-                    bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
-                    horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-                ) {
-                    gridItems(rows, key = { it.first.id }) { (album, depth) ->
-                        albumCard(album, depth)
+            if (albums.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+                        modifier = Modifier.widthIn(max = ChurSize.form).verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter)) {
+                        PrivateBoundaryMark(size = 72.dp, media = true)
+                        Text(utilityText("No albums yet", "Альбомов пока нет"), style = MaterialTheme.typography.titleMedium)
+                        Text(utilityText("Group items you want to find together.", "Объединяйте в альбомы материалы, которые хотите находить вместе."), color = colors.inkMuted, textAlign = TextAlign.Center)
+                        PrimaryAction(onClick = actions.onCreateAlbum) { Text(utilityText("New album", "Новый альбом")) }
                     }
+                }
+            } else if (rows.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current), contentAlignment = Alignment.Center) {
+                    Text(utilityText("No matching albums", "Подходящих альбомов нет"), color = colors.inkMuted)
                 }
             } else {
-                ObserveVaultScroll(listState)
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
-                    bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
-                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-                ) {
-                    items(rows, key = { it.first.id }) { (album, depth) ->
-                        albumCard(album, depth)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()
+                    .onGloballyPositioned { viewport = it.boundsInWindow() }
+                    .then(dragGestureModifier)) {
+                if (grid) {
+                    ObserveVaultScroll(gridState)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(page.albumColumns(LocalDensity.current.fontScale)),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = ChurSpacing.gutter, bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
+                        horizontalArrangement = Arrangement.spacedBy(page.gap),
+                        verticalArrangement = Arrangement.spacedBy(page.gap),
+                    ) {
+                        gridItems(rows, key = { it.first.id }) { (album, depth) ->
+                            albumCard(album, depth)
+                        }
+                    }
+                } else {
+                    ObserveVaultScroll(listState)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = ChurSpacing.gutter, bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
+                        verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+                    ) {
+                        items(rows, key = { it.first.id }) { (album, depth) ->
+                            albumCard(album, depth)
+                        }
                     }
                 }
-            }
-            if (dragged?.let { rootAlbumDrop(it, albums) } != null) {
-                Box(
-                    modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth(0.55f)
-                        .padding(end = ChurSpacing.gutter, bottom = ChurSpacing.one + LocalVaultBottomInset.current)
-                        .onGloballyPositioned { rootDropBounds = it.boundsInWindow() }
-                        .background(if (rootDropBounds.contains(dropPoint)) colors.accentSoft else colors.surface)
-                        .border(2.dp, colors.accent, RoundedCornerShape(12.dp))
-                        .heightIn(min = 64.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(utilityText("Drop: top level", "Перенести на верхний уровень"), color = colors.accent)
+                if (dragged?.let { rootAlbumDrop(it, albums) } != null) {
+                    Box(
+                        modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth(0.55f)
+                            .padding(end = ChurSpacing.gutter, bottom = ChurSpacing.one + LocalVaultBottomInset.current)
+                            .onGloballyPositioned { rootDropBounds = it.boundsInWindow() }
+                            .background(if (rootDropBounds.contains(dropPoint)) colors.accentSoft else colors.surface)
+                            .border(2.dp, colors.accent, RoundedCornerShape(ChurSize.rowRadius))
+                            .heightIn(min = 64.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(utilityText("Drop: top level", "Перенести на верхний уровень"), color = colors.accent)
+                    }
                 }
-            }
+                }
             }
         }
     }

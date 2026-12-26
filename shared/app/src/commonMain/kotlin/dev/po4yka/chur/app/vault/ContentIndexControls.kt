@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,7 @@ internal fun ContentIndexControls(state: ContentIndexState, actions: VaultAction
     var clear by remember { mutableStateOf(false) }
     val colors = LocalChurColors.current
     val motion = LocalChurMotion.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("content-index-details")
             .semantics { stateDescription = if (expanded) utilityText("Expanded", "Развёрнуто") else utilityText("Collapsed", "Свёрнуто") }) {
             Text(utilityText("Local content search", "Поиск по содержимому на устройстве"))

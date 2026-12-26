@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
@@ -153,7 +154,7 @@ internal fun videoResumePosition(positionMs: Long, durationMs: Long): Long =
 internal fun TimelinePreview(timeline: VideoPlaybackTimeline, modifier: Modifier = Modifier) {
     if (!timeline.previewActive) return
     Column(modifier.testTag("video-seek-preview").semantics { contentDescription = "Seek preview" }
-        .background(ViewerColors.chromeScrim).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        .background(ViewerColors.chromeScrim).padding(ChurSpacing.two), horizontalAlignment = Alignment.CenterHorizontally) {
         val image = timeline.atlas
         if (image != null) {
             val slot = videoTimelineSlot(timeline.previewPositionMs, timeline.previewDurationMs)

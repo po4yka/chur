@@ -17,7 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurMotion
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.ffi.ChurBuffer
@@ -110,7 +111,7 @@ private fun ViewerAnimationContent(decoder: ViewerAnimationDecoder, modifier: Mo
         decoder.Content(modifier.fillMaxSize(), playing)
         TextButton(
             onClick = { playing = !playing },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ChurSize.field + ChurSpacing.gutterMedium)
                 .background(ViewerColors.chromeScrim, CircleShape),
             colors = ButtonDefaults.textButtonColors(contentColor = ViewerColors.content),
         ) { Text(if (playing) "Pause animation" else "Play animation") }

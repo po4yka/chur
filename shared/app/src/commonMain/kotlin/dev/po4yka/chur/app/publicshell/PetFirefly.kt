@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSize
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -65,7 +66,7 @@ internal fun FireflyTarget(point: Offset, onPlay: () -> Unit) {
     val play = utilityText("Play", "Поиграть")
     Canvas(Modifier.absoluteOffset {
         IntOffset((point.x - 24.dp.toPx()).roundToInt(), (point.y - 24.dp.toPx()).roundToInt())
-    }.size(48.dp).semantics {
+    }.size(ChurSize.target).semantics {
         role = Role.Button
         contentDescription = name
         onClick(play) { onPlay(); true }

@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurBuffer
@@ -158,7 +158,7 @@ private fun PdfDocument(
             "This PDF cannot be previewed. It may be protected, damaged, or larger than the 32 MiB preview limit.",
             modifier, contentPadding)
     } else {
-        Column(modifier.fillMaxSize().padding(contentPadding).padding(16.dp)) {
+        Column(modifier.fillMaxSize().padding(contentPadding).padding(ChurSpacing.gutter)) {
             DocumentHeader(projection, detail)
             Text("Page $page of ${shown.pages}", color = ViewerColors.content)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

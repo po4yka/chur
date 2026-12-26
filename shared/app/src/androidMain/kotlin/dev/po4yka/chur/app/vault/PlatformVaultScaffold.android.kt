@@ -111,7 +111,7 @@ internal actual fun PlatformVaultScaffold(
                 snackbarHost = snackbarHost,
                 floatingActionButton = floatingActionButton,
             ) { padding ->
-                CompositionLocalProvider(LocalVaultBottomInset provides padding.calculateBottomPadding(), LocalWideVaultLayout provides wide) {
+                CompositionLocalProvider(LocalVaultBottomInset provides padding.calculateBottomPadding()) {
                     key(state.destination, state.openAlbum?.id, state.libraryScopeTitle) {
                         Box(Modifier.fillMaxSize().then(if (effectsEnabled) Modifier.hazeSource(source) else Modifier)) {
                             content(

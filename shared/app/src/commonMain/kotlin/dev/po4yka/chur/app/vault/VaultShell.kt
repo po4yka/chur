@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -64,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +105,8 @@ import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.secretKeyboardOptions
 import dev.po4yka.chur.app.theme.AlbumsGlyph
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.DestructiveButton
 import dev.po4yka.chur.app.theme.DeleteGlyph
@@ -112,6 +117,7 @@ import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
 import dev.po4yka.chur.app.theme.LockGlyph
 import dev.po4yka.chur.app.theme.PlusGlyph
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.SearchGlyph
 import dev.po4yka.chur.app.theme.SettingsGlyph
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
@@ -454,24 +460,27 @@ fun VaultShell(
             val progressMaxHeight = maxHeight / 2
             Column(Modifier.fillMaxSize()) {
                 IncomingContent(location, motion.navigationDurationMillis, Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        state.openAlbum != null || state.destination == VaultDestination.LIBRARY ->
-                            androidx.compose.runtime.key(state.recentlyAdded) {
-                                LibraryBody(state, actions, state.mediaView, actions.onMediaViewChange, browseSearchInPlatformChrome)
-                            }
-                        state.destination == VaultDestination.ALBUMS ->
-                            AlbumOrganizer(state.albums, actions, state.albumView, actions.onAlbumViewChange,
-                                state.albumOrder, actions.onAlbumOrderChange,
-                                state.albumFilter, actions.onAlbumFilterChange,
-                                onNavigationBusyChange = { albumsBusy = it })
-                        state.destination == VaultDestination.SEARCH ->
-                            SearchBody(state, actions, state.mediaView, actions.onMediaViewChange, searchFocusRequest)
-                        else -> SettingsBody(state, actions, onNavigationBusyChange = { settingsBusy = it })
+                    val bottomInset = if (state.operation == null) LocalVaultBottomInset.current else 0.dp
+                    CompositionLocalProvider(LocalVaultBottomInset provides bottomInset) {
+                        when {
+                            state.openAlbum != null || state.destination == VaultDestination.LIBRARY ->
+                                androidx.compose.runtime.key(state.recentlyAdded) {
+                                    LibraryBody(state, actions, state.mediaView, actions.onMediaViewChange, browseSearchInPlatformChrome)
+                                }
+                            state.destination == VaultDestination.ALBUMS ->
+                                AlbumOrganizer(state.albums, actions, state.albumView, actions.onAlbumViewChange,
+                                    state.albumOrder, actions.onAlbumOrderChange,
+                                    state.albumFilter, actions.onAlbumFilterChange,
+                                    onNavigationBusyChange = { albumsBusy = it })
+                            state.destination == VaultDestination.SEARCH ->
+                                SearchBody(state, actions, state.mediaView, actions.onMediaViewChange, searchFocusRequest)
+                            else -> SettingsBody(state, actions, onNavigationBusyChange = { settingsBusy = it })
+                        }
                     }
                 }
                 state.operation?.let { operation ->
                     IncomingContent(operation.id, motion.stateDurationMillis,
-                        Modifier.fillMaxWidth().padding(bottom = LocalVaultBottomInset.current)
+                        Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = ChurSize.body).padding(bottom = LocalVaultBottomInset.current)
                             .heightIn(max = progressMaxHeight)
                             .padding(horizontal = ChurSpacing.gutter, vertical = ChurSpacing.two)) {
                         OperationProgressCard(operation, actions.onCancelOperation)
@@ -642,7 +651,7 @@ private fun SelectionActions(
         Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(horizontal = ChurSpacing.two, vertical = ChurSpacing.one),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
@@ -650,7 +659,7 @@ private fun SelectionActions(
             TextButton(
                 enabled = enabled && !expanded,
                 onClick = { onAction(command) },
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                modifier = Modifier.weight(1f).heightIn(min = ChurSize.field),
                 contentPadding = PaddingValues(horizontal = ChurSpacing.one, vertical = ChurSpacing.two),
             ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -669,7 +678,7 @@ private fun SelectionActions(
             TextButton(
                 enabled = enabled && !expanded,
                 onClick = { onExpandedChange(true) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = ChurSize.field),
                 contentPadding = PaddingValues(horizontal = ChurSpacing.one, vertical = ChurSpacing.two),
             ) { Text(utilityText("More", "Ещё"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelMedium) }
@@ -719,37 +728,39 @@ private fun LibraryBody(state: VaultUiState, actions: VaultActions,
         val visibleHeight = (maxHeight - LocalVaultBottomInset.current).coerceAtLeast(0.dp)
         val header = Modifier.fillMaxWidth().heightIn(max = visibleHeight / 2).verticalScroll(headerScroll)
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(header) {
-                if (!browseSearchInPlatformChrome && !state.trashOpen) {
-                    OutlinedTextField(
-                        value = state.searchTerms,
-                        onValueChange = actions.onSearch,
-                        enabled = state.operation == null && state.selectedCount == 0,
-                        singleLine = true,
-                        label = { Text(if (album != null) utilityText("Search album", "Поиск по альбому") else utilityText("Search library", "Поиск по библиотеке")) },
-                        placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        trailingIcon = if (state.searchTerms.isNotEmpty()) ({
-                            IconButton(onClick = { actions.onSearch("") },
-                                enabled = state.operation == null && state.selectedCount == 0,
-                                modifier = Modifier.semantics { contentDescription = utilityText("Clear search", "Очистить поиск") },
-                            ) { Text("×", style = MaterialTheme.typography.titleLarge) }
-                        }) else null,
-                        modifier = Modifier.fillMaxWidth().padding(ChurSpacing.gutter),
-                        colors = churOutlinedTextFieldColors(),
-                    )
+            ChurPage(header) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                    if (!browseSearchInPlatformChrome && !state.trashOpen) {
+                        OutlinedTextField(
+                            value = state.searchTerms,
+                            onValueChange = actions.onSearch,
+                            enabled = state.operation == null && state.selectedCount == 0,
+                            singleLine = true,
+                            label = { Text(if (album != null) utilityText("Search album", "Поиск по альбому") else utilityText("Search library", "Поиск по библиотеке")) },
+                            placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            trailingIcon = if (state.searchTerms.isNotEmpty()) ({
+                                IconButton(onClick = { actions.onSearch("") },
+                                    enabled = state.operation == null && state.selectedCount == 0,
+                                    modifier = Modifier.semantics { contentDescription = utilityText("Clear search", "Очистить поиск") },
+                                ) { Text("×", style = MaterialTheme.typography.titleLarge) }
+                            }) else null,
+                            modifier = Modifier.fillMaxWidth().padding(top = ChurSpacing.gutter),
+                            colors = churOutlinedTextFieldColors(),
+                        )
+                    }
+                    if (album != null && state.selectedCount == 0) {
+                        AlbumBreadcrumbs(path, album, actions.onAlbumRoot, actions.onOpenAlbum, Modifier.fillMaxWidth())
+                        AlbumChildren(children, actions.onOpenAlbum, Modifier.fillMaxWidth())
+                    }
+                    MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
+                        actions.onThumbnailsConcealedChange,
+                        sort = state.sort.takeIf { state.selectedCount == 0 },
+                        album = state.openAlbum != null, trash = state.trashOpen,
+                        recentlyAdded = state.recentlyAdded, onSort = actions.onSortChange)
+                    if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
                 }
-                if (album != null && state.selectedCount == 0) {
-                    AlbumBreadcrumbs(path, album, actions.onAlbumRoot, actions.onOpenAlbum, Modifier.fillMaxWidth())
-                    AlbumChildren(children, actions.onOpenAlbum, Modifier.fillMaxWidth())
-                }
-                MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
-                    actions.onThumbnailsConcealedChange,
-                    sort = state.sort.takeIf { state.selectedCount == 0 },
-                    album = state.openAlbum != null, trash = state.trashOpen,
-                    recentlyAdded = state.recentlyAdded, onSort = actions.onSortChange)
-                if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
             }
             if (state.tiles.isEmpty()) {
                 if (state.operation?.name == "import") Spacer(Modifier.weight(1f))
@@ -811,34 +822,39 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
         }
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val headerHeight = maxHeight / 2
+        val headerHeight = if (state.operation == null) maxHeight / 2 else maxHeight * 0.4f
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.heightIn(max = headerHeight)
-                .verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = state.searchTerms,
-                    onValueChange = actions.onSearch,
-                    enabled = state.selectedCount == 0 && state.operation == null,
-                    singleLine = true,
-                    label = { Text(utilityText("Search", "Поиск")) },
-                    placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    keyboardOptions = privateKeyboardOptions(),
-                    modifier = Modifier.fillMaxWidth().padding(ChurSpacing.gutter).focusRequester(focusRequester).guideTarget("search", state.selectedCount == 0 && state.operation == null),
-                    colors = churOutlinedTextFieldColors(),
-                )
-                ContentIndexControls(state.contentIndex, actions)
-                MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
-                    actions.onThumbnailsConcealedChange,
-                    sort = state.sort.takeIf { state.selectedCount == 0 }, onSort = actions.onSortChange)
-                if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
+            ChurPage(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                    OutlinedTextField(
+                        value = state.searchTerms,
+                        onValueChange = actions.onSearch,
+                        enabled = state.selectedCount == 0 && state.operation == null,
+                        singleLine = true,
+                        label = { Text(utilityText("Search", "Поиск")) },
+                        placeholder = { Text(utilityText("Names, tags, or indexed text", "Названия, метки или распознанный текст"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        keyboardOptions = privateKeyboardOptions(),
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = if (state.operation == null) ChurSpacing.gutter else ChurSpacing.one)
+                            .focusRequester(focusRequester).guideTarget("search", state.selectedCount == 0 && state.operation == null),
+                        colors = churOutlinedTextFieldColors(),
+                    )
+                    ContentIndexControls(state.contentIndex, actions)
+                    MediaPresentationControls(view, onViewChange, state.thumbnailsConcealed,
+                        actions.onThumbnailsConcealedChange,
+                        sort = state.sort.takeIf { state.selectedCount == 0 }, onSort = actions.onSortChange)
+                    if (state.selectedCount == 0) MediaKindFilters(state.kinds, actions.onKindsChange)
+                }
             }
             when {
                 state.searchTerms.isBlank() -> Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = LocalVaultBottomInset.current)
+                        .wrapContentWidth().widthIn(max = ChurSize.body).padding(horizontal = ChurSpacing.gutter),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         utilityText("Search names, captions, tags, and indexed text.", "Поиск по названиям, подписям, меткам и распознанному тексту."),
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkMuted,
                     )
@@ -867,13 +883,11 @@ private fun SearchBody(state: VaultUiState, actions: VaultActions,
 
 @Composable
 private fun EmptyBrowseResult(message: String, actionLabel: String, onAction: (() -> Unit)?, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(bottom = LocalVaultBottomInset.current).padding(ChurSpacing.gutter),
+    Column(modifier.fillMaxWidth().wrapContentWidth().widthIn(max = ChurSize.form).padding(bottom = LocalVaultBottomInset.current).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterVertically)) {
-        Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = LocalChurColors.current.inkMuted)
-        }
-        if (onAction != null) Button(onClick = onAction) { Text(actionLabel) }
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = LocalChurColors.current.inkMuted, textAlign = TextAlign.Center)
+        if (onAction != null) PrimaryAction(onClick = onAction) { Text(actionLabel) }
     }
 }
 
@@ -900,7 +914,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
         }
         items(state.slots, key = { it.id }) { slot ->
             Box(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = ChurSpacing.three)) {
+                Column(modifier = Modifier.padding(horizontal = ChurSpacing.gutter)) {
                     val family = when (slot.slotType) {
                         1 -> utilityText("Password", "Пароль")
                         4 -> utilityText("Recovery", "Восстановление")
@@ -999,7 +1013,7 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = ChurSpacing.three),
+                modifier = Modifier.padding(horizontal = ChurSpacing.gutter),
             )
         }
         item {
@@ -1044,11 +1058,12 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = ChurSpacing.three),
+                modifier = Modifier.padding(horizontal = ChurSpacing.gutter),
             )
         }
         item {
-            Text(utilityText("Integrity", "Целостность"), style = MaterialTheme.typography.titleMedium)
+            Text(utilityText("Integrity", "Целостность"), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = ChurSpacing.gutterMedium))
         }
         item {
             SettingsAction(utilityText("Verify every object", "Проверить все объекты"), actions.onVerifyAll, enabled = state.operation == null)
@@ -1067,7 +1082,8 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
             }
         }
         state.sync?.let { sync ->
-            item { Text(utilityText("Devices and P2P sync", "Устройства и прямая синхронизация"), style = MaterialTheme.typography.titleMedium) }
+            item { Text(utilityText("Devices and P2P sync", "Устройства и прямая синхронизация"), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = ChurSpacing.gutterMedium)) }
             item {
                 DevicePairingCard(state.devicePairing, sync.canApprove, sync.busy || state.devicePairing.busy,
                     actions.onPrepareDevicePairing, actions.onInspectDevicePairing, actions.onApproveDevicePairing,
@@ -1079,7 +1095,8 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 actions.onListenPeer, actions.onConnectPeer, actions.onStopPeer) }
         }
         item {
-            Text(utilityText("Another vault", "Другое хранилище"), style = MaterialTheme.typography.titleMedium)
+            Text(utilityText("Another vault", "Другое хранилище"), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = ChurSpacing.gutterMedium))
         }
         item {
             SettingsAction(
@@ -1102,32 +1119,35 @@ private fun SettingsBody(state: VaultUiState, actions: VaultActions, onNavigatio
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = ChurSpacing.three),
+                modifier = Modifier.padding(horizontal = ChurSpacing.gutter),
             )
         }
         if (state.deviceControlAvailable) {
             item {
-                Text(utilityText("Advanced", "Дополнительно"), style = MaterialTheme.typography.titleMedium)
+                Text(utilityText("Advanced", "Дополнительно"), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = ChurSpacing.gutterMedium))
             }
             item {
                 SettingsAction(utilityText("Control from computer", "Управление с компьютера"), actions.onDeviceControl, enabled = state.operation == null)
             }
         }
     }
-    val contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
-        bottom = ChurSpacing.gutter + LocalVaultBottomInset.current)
-    val spacing = Arrangement.spacedBy(ChurSpacing.two)
-    if (LocalWideVaultLayout.current) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Row(Modifier.widthIn(max = 1280.dp).fillMaxSize()) {
+    ChurPage(Modifier.fillMaxSize(), limit = ChurSize.page) { grid ->
+        val contentPadding = PaddingValues(top = ChurSpacing.gutter, bottom = ChurSpacing.gutter + LocalVaultBottomInset.current)
+        val spacing = Arrangement.spacedBy(ChurSpacing.two)
+        if (grid.splitSettings) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(grid.gap)) {
                 LazyColumn(Modifier.weight(1f), contentPadding = contentPadding, verticalArrangement = spacing, content = accessSettings)
                 LazyColumn(Modifier.weight(1f), contentPadding = contentPadding, verticalArrangement = spacing, content = dataSettings)
             }
-        }
-    } else {
-        LazyColumn(contentPadding = contentPadding, verticalArrangement = spacing) {
-            accessSettings()
-            dataSettings()
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(Modifier.widthIn(max = ChurSize.body).fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
+                    accessSettings()
+                    item { Spacer(Modifier.height(grid.groupSpacing - ChurSpacing.gutter)) }
+                    dataSettings()
+                }
+            }
         }
     }
     if (confirmingDamagedDeletion) {
@@ -1241,7 +1261,7 @@ private fun AutoLockDialog(current: AutoLock, onChoose: (AutoLock) -> Unit, onDi
                             horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = ChurSize.target)
                                 .selectable(selected = choice == current, role = Role.RadioButton) {
                                     onChoose(choice)
                                 },
@@ -1347,12 +1367,11 @@ private fun ChangePasswordDialog(
 
 @Composable
 private fun SettingsAction(label: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
-    Card(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(ChurSpacing.three), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f))
-            Text("›", modifier = Modifier.clearAndSetSemantics { })
-        }
-    }
+    ListItem(
+        headlineContent = { Text(label, color = if (enabled) LocalChurColors.current.ink else LocalChurColors.current.inkMuted) },
+        trailingContent = { Text("›", modifier = Modifier.clearAndSetSemantics { }) },
+        modifier = modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    )
 }
 
 @Composable

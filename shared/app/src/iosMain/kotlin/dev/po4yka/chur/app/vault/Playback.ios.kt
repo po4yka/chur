@@ -34,7 +34,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +41,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.viewinterop.UIKitView
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
 import dev.po4yka.chur.vault.VaultRepository
@@ -309,14 +309,14 @@ private fun NativeVaultPlayer(
         if ((controlsVisible || controlsHeld) && !posterOffersPlay && problem == null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).onFocusChanged { controlsFocused = it.hasFocus }.padding(controlsPadding)
-                    .fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 16.dp),
+                    .fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = ChurSpacing.gutter),
             ) {
                 if (buffering) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     ) {
-                        CircularProgressIndicator(Modifier.padding(8.dp), color = Color.White)
+                        CircularProgressIndicator(Modifier.padding(ChurSpacing.two), color = Color.White)
                         Text("Loading playback…", color = Color.White)
                     }
                 }
@@ -366,7 +366,7 @@ private fun NativeVaultPlayer(
                 Text(
                     iosPlaybackTimeDescription(displayedPosition, duration),
                     color = Color.White,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(bottom = ChurSpacing.two),
                 )
                 player.currentItem?.let { item ->
                     audioGroup?.takeIf { it.options.size > 1 }?.let { group ->

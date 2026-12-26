@@ -62,6 +62,8 @@ import com.mikepenz.markdown.model.ReferenceLinkHandler
 import dev.po4yka.chur.app.privateKeyboardOptions
 import dev.po4yka.chur.app.privateNoteTextFieldPolicy
 import dev.po4yka.chur.app.publicshell.utilityText
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.utf8Size
 import dev.po4yka.chur.app.vault.PrivateAlertDialog
 import dev.po4yka.chur.app.vault.PrivateDropdownMenu
@@ -118,8 +120,8 @@ internal fun MarkdownEditor(
     BoxWithConstraints(modifier) {
         val documentHeight = if (maxHeight == Dp.Infinity) 320.dp else maxOf(240.dp, maxHeight - 72.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 TextButton(enabled = enabled && !readOnly, onClick = { onMarkdownChange(!markdown); preview = false }) {
                     Text(if (markdown) "Markdown" else utilityText("Plain text", "Обычный текст"))
                 }
@@ -147,7 +149,7 @@ internal fun MarkdownEditor(
                     keyboardOptions = if (private) privateKeyboardOptions() else androidx.compose.foundation.text.KeyboardOptions.Default,
                     modifier = Modifier.fillMaxWidth().then(if (private) Modifier.privateNoteTextFieldPolicy() else Modifier)
                         .testTag(if (private) "private-note-replace" else "note-replace"))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     TextButton(enabled = query.isNotEmpty(), onClick = {
                         val source = value.text
                         val from = value.selection.max.coerceAtMost(source.length)
@@ -261,7 +263,7 @@ internal fun MarkdownPreview(body: String, modifier: Modifier = Modifier, onTogg
                     val end = model.node.endOffset
                     val checked = model.content.substring(start, end).contains("x", true)
                     Checkbox(checked, onCheckedChange = if (onToggleTask == null) null else ({ onToggleTask(start, end) }),
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = utilityText("Checklist item", "Пункт списка задач") })
+                        modifier = Modifier.size(ChurSize.target).semantics { contentDescription = utilityText("Checklist item", "Пункт списка задач") })
                 },
             ),
             success = { state, components, renderedModifier ->

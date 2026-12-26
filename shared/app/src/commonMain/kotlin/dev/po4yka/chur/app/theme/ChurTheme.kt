@@ -2,6 +2,7 @@ package dev.po4yka.chur.app.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Button
@@ -114,6 +115,14 @@ object ChurSpacing {
     val gutterMedium = 24.dp
 
     val gutterExpanded = 32.dp
+
+    val largeGroup = 48.dp
+
+    val section = 64.dp
+
+    val sectionMedium = 96.dp
+
+    val sectionExpanded = 128.dp
 }
 
 val LocalChurColors: ProvidableCompositionLocal<ChurColors> =
@@ -165,7 +174,7 @@ fun DestructiveButton(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             onClick()
         },
-        modifier = modifier,
+        modifier = modifier.heightIn(min = ChurSize.target),
         colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onInk),
         content = content,
     )

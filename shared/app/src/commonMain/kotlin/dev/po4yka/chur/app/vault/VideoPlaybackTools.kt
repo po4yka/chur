@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.ViewerColors
 import dev.po4yka.chur.core.model.ChurStatus
 import dev.po4yka.chur.ffi.ChurFailure
@@ -83,9 +84,9 @@ internal fun VideoPlaybackTools(
         }
         if (generation != null && !busy) content(if (useCopy) activeCopy ?: source else source, Modifier.fillMaxSize(), requestCopy)
         if (controlsVisible && eligible && generation != null && !busy) {
-            Column(Modifier.align(Alignment.TopCenter).padding(controlsPadding).padding(8.dp)
-                .background(ViewerColors.chromeScrim), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.align(Alignment.TopCenter).padding(controlsPadding).padding(ChurSpacing.two)
+                .background(ViewerColors.chromeScrim), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     if (copy != null) {
                         TextButton(onClick = { useCopy = false; message = null }, enabled = useCopy,
                             modifier = Modifier.testTag("video-original")) { Text("Original", color = ViewerColors.content) }
@@ -97,7 +98,7 @@ internal fun VideoPlaybackTools(
                         }
                     }
                 }
-                message?.let { Text(it, color = ViewerColors.content, modifier = Modifier.padding(8.dp)
+                message?.let { Text(it, color = ViewerColors.content, modifier = Modifier.padding(ChurSpacing.two)
                     .semantics { liveRegion = LiveRegionMode.Polite }) }
             }
         }
@@ -139,7 +140,7 @@ internal fun VideoPlaybackTools(
         onDismissRequest = { operation?.cancel() },
         title = { Text("Creating viewing copy") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 LinearProgressIndicator(progress = { progress.toFloat() })
                 Text("${(progress * 100).toInt()}%", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }

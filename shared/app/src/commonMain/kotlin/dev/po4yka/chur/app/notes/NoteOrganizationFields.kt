@@ -32,7 +32,7 @@ fun NoteOrganizationFields(folder: String, tags: List<String>, enabled: Boolean,
     var tagDraft by remember(tags) { mutableStateOf(tags.joinToString("\n")) }
     var invalid by remember { mutableStateOf(false) }
     val field = if (private) Modifier.fillMaxWidth().privateNoteTextFieldPolicy() else Modifier.fillMaxWidth()
-    Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.gutter)) {
         Text(utilityText("Organization", "Организация"), style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(folderDraft, { if (it != folderDraft) onActivity(); folderDraft = it.take(128); invalid = false }, enabled = enabled,
             singleLine = true, label = { Text(utilityText("Folder (empty for no folder)", "Папка (можно не указывать)")) }, modifier = field.testTag("note-folder"),
@@ -59,7 +59,7 @@ fun NoteFilterFields(folder: String, tag: String, enabled: Boolean, private: Boo
     var tagDraft by remember(tag) { mutableStateOf(tag) }
     var invalid by remember { mutableStateOf(false) }
     val field = if (private) Modifier.fillMaxWidth().privateNoteTextFieldPolicy() else Modifier.fillMaxWidth()
-    Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.gutter)) {
         OutlinedTextField(folderDraft, { if (it != folderDraft) onActivity(); if (it.encodeToByteArray().size <= 64) folderDraft = it },
             enabled = enabled, singleLine = true, label = { Text(utilityText("Filter folder (empty for any)", "Папка (пусто — любая)")) }, modifier = field.testTag("note-filter-folder"),
             keyboardOptions = if (private) privateKeyboardOptions() else androidx.compose.foundation.text.KeyboardOptions.Default,
@@ -68,7 +68,7 @@ fun NoteFilterFields(folder: String, tag: String, enabled: Boolean, private: Boo
             enabled = enabled, singleLine = true, label = { Text(utilityText("Filter tag (empty for any)", "Тег (пусто — любой)")) }, modifier = field.testTag("note-filter-tag"),
             keyboardOptions = if (private) privateKeyboardOptions() else androidx.compose.foundation.text.KeyboardOptions.Default,
             colors = churOutlinedTextFieldColors())
-        FlowRow {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
             TextButton(enabled = enabled, onClick = {
                 val labels = try { NoteOrganization.folder(folderDraft).orEmpty() to NoteOrganization.folder(tagDraft).orEmpty()
                 } catch (_: IllegalArgumentException) { invalid = true; null }

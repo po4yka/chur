@@ -7,8 +7,6 @@ import androidx.compose.ui.unit.dp
 
 internal val LocalVaultBottomInset = compositionLocalOf { 0.dp }
 
-internal val LocalWideVaultLayout = compositionLocalOf { false }
-
 @Composable
 internal expect fun PlatformVaultScaffold(
     state: VaultUiState,

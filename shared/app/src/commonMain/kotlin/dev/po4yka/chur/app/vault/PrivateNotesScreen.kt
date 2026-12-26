@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.ActiveOperation
 import dev.po4yka.chur.app.Notice
@@ -70,7 +71,9 @@ import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.notes.NoteAttachments
 import dev.po4yka.chur.ffi.PrivateNoteFormat
 import dev.po4yka.chur.app.theme.BackGlyph
+import dev.po4yka.chur.app.theme.ChurPage
 import dev.po4yka.chur.app.theme.ChurSpacing
+import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.PlusGlyph
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
@@ -135,22 +138,25 @@ private fun PrivateNotesContent(
         },
         snackbarHost = { NoticeHost(notice, onNoticeShown) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            if (editor == null) {
-                PrivateNotesList(state, actions, busy, Modifier.weight(1f), onImportActivity)
-            } else if (state.history != null) {
-                PrivateNoteHistory(state, actions, busy, Modifier.weight(1f))
-            } else {
-                PrivateNoteEditor(editor, actions, busy, Modifier.weight(1f), onImportActivity)
+        ChurPage(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            val headerHeight = maxHeight / 2
+            Column(Modifier.fillMaxSize()) {
+                if (editor == null) {
+                    PrivateNotesList(state, actions, busy, Modifier.weight(1f), onImportActivity, headerHeight)
+                } else if (state.history != null) {
+                    PrivateNoteHistory(state, actions, busy, Modifier.weight(1f))
+                } else {
+                    PrivateNoteEditor(editor, actions, busy, Modifier.weight(1f), onImportActivity)
+                }
+                state.error?.let {
+                    Text(it, modifier = Modifier.padding(vertical = ChurSpacing.gutter).semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                operation?.let { OperationProgressCard(it, onCancelOperation,
+                    Modifier.fillMaxWidth()) }
+                if (state.busy) Text(utilityText("Saving or loading note…", "Сохранение или загрузка заметки…"), modifier = Modifier.padding(vertical = ChurSpacing.gutter),
+                    color = colors.inkMuted, style = MaterialTheme.typography.bodySmall)
             }
-            state.error?.let {
-                Text(it, modifier = Modifier.padding(ChurSpacing.gutter).semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error,
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-            operation?.let { OperationProgressCard(it, onCancelOperation,
-                Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) }
-            if (state.busy) Text(utilityText("Saving or loading note…", "Сохранение или загрузка заметки…"), modifier = Modifier.padding(ChurSpacing.gutter),
-                color = colors.inkMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
     state.confirmation?.let { confirmation ->
@@ -198,7 +204,7 @@ private fun PrivateNotesContent(
                 }
             },
             dismissButton = {
-                FlowRow {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     if (leave) TextButton(enabled = !busy, onClick = actions::discardAndBack) { Text(utilityText("Discard", "Не сохранять")) }
                     TextButton(onClick = actions::dismissConfirmation) { Text(if (leave) utilityText("Keep editing", "Продолжить редактирование") else utilityText("Cancel", "Отмена")) }
                 }
@@ -209,7 +215,7 @@ private fun PrivateNotesContent(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesActions, busy: Boolean, modifier: Modifier, onImportActivity: (Boolean) -> Unit) {
+private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesActions, busy: Boolean, modifier: Modifier, onImportActivity: (Boolean) -> Unit, headerHeight: Dp) {
     var importFailed by remember { mutableStateOf(false) }
     val colors = LocalChurColors.current
     val selecting = state.selection.isNotEmpty()
@@ -220,41 +226,44 @@ private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesAc
                 onActivity = actions::activity, onApply = actions::filter)
         } },
         confirmButton = { TextButton(onClick = { actions.showFilters(false) }) { Text(utilityText("Close", "Закрыть")) } })
-    Column(modifier.padding(horizontal = ChurSpacing.gutter), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!state.trash && !selecting) NoteImportAction(enabled = !busy,
-                onImported = actions::importMarkdown, onFailure = { importFailed = true }, onPickerActive = onImportActivity)
-            if (!state.trash && !selecting) NoteBinaryImportAction(utilityText("Import package", "Импорт пакета"), NoteAttachments.MAX_PACKAGE_BYTES,
-                enabled = !busy, onPickerActive = onImportActivity,
-                onImported = { _, bytes -> actions.importPackage(bytes) }, onFailure = { importFailed = true })
-            if (!selecting) TextButton(enabled = !busy, onClick = { actions.showTrash(!state.trash) }) {
-                Text(if (state.trash) utilityText("Active notes", "Активные заметки") else utilityText("Trash", "Корзина"))
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+        Column(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                if (!state.trash && !selecting) NoteImportAction(enabled = !busy,
+                    onImported = actions::importMarkdown, onFailure = { importFailed = true }, onPickerActive = onImportActivity)
+                if (!state.trash && !selecting) NoteBinaryImportAction(utilityText("Import package", "Импорт пакета"), NoteAttachments.MAX_PACKAGE_BYTES,
+                    enabled = !busy, onPickerActive = onImportActivity,
+                    onImported = { _, bytes -> actions.importPackage(bytes) }, onFailure = { importFailed = true })
+                if (!selecting) TextButton(enabled = !busy, onClick = { actions.showTrash(!state.trash) }) {
+                    Text(if (state.trash) utilityText("Active notes", "Активные заметки") else utilityText("Trash", "Корзина"))
+                }
+                if (!selecting) TextButton(enabled = !busy && !state.loading, onClick = actions::refresh) { Text(utilityText("Refresh", "Обновить")) }
+                if (!selecting) TextButton(enabled = !busy && !state.filtersVisible, onClick = { actions.showFilters(true) }) { Text(utilityText("Folders and tags", "Папки и метки")) }
+                if (!state.trash) TextButton(enabled = !busy && !state.loading && state.notes.isNotEmpty(),
+                    onClick = actions::selectPage) { Text(utilityText("Select page", "Выбрать страницу")) }
             }
-            if (!selecting) TextButton(enabled = !busy && !state.loading, onClick = actions::refresh) { Text(utilityText("Refresh", "Обновить")) }
-            if (!selecting) TextButton(enabled = !busy && !state.filtersVisible, onClick = { actions.showFilters(true) }) { Text(utilityText("Folders and tags", "Папки и метки")) }
-            if (!state.trash) TextButton(enabled = !busy && !state.loading && state.notes.isNotEmpty(),
-                onClick = actions::selectPage) { Text(utilityText("Select page", "Выбрать страницу")) }
+            if (importFailed) Text(utilityText(
+                "Import failed. Use UTF-8 Markdown up to 256 KiB or a .churnote package up to 24 MiB.",
+                "Не удалось импортировать файл. Выберите Markdown в UTF-8 до 256 КиБ или пакет .churnote до 24 МиБ.",
+            ), color = colors.error)
+            NoteFilterSummary(state.folderFilter, state.tagFilter, !busy && !state.filtersVisible) { actions.filter("", "") }
+            OutlinedTextField(value = state.terms, onValueChange = actions::search, enabled = !busy, singleLine = true,
+                label = { Text(if (state.trash) utilityText("Search Trash", "Поиск в корзине") else utilityText("Search private notes", "Поиск по приватным заметкам")) },
+                keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth().privateNoteTextFieldPolicy().testTag("private-note-search"),
+                colors = churOutlinedTextFieldColors())
+            when {
+                state.loading -> Text(utilityText("Loading private notes…", "Загрузка приватных заметок…"), color = colors.inkMuted)
+                state.notes.isEmpty() && state.error == null -> Text(if (state.terms.isNotBlank() || state.folderFilter.isNotEmpty() || state.tagFilter.isNotEmpty()) utilityText("No matching private notes.", "Подходящих заметок нет.")
+                    else if (state.trash) utilityText("Trash is empty.", "Корзина пуста.") else utilityText(
+                        "No private notes yet. Create one to keep text in this vault.",
+                        "Приватных заметок пока нет. Создайте заметку, чтобы сохранить текст в хранилище.",
+                    ),
+                    color = colors.inkMuted)
+            }
         }
-        if (importFailed) Text(utilityText(
-            "Import failed. Use UTF-8 Markdown up to 256 KiB or a .churnote package up to 24 MiB.",
-            "Не удалось импортировать файл. Выберите Markdown в UTF-8 до 256 КиБ или пакет .churnote до 24 МиБ.",
-        ), color = colors.error)
-        NoteFilterSummary(state.folderFilter, state.tagFilter, !busy && !state.filtersVisible) { actions.filter("", "") }
-        OutlinedTextField(value = state.terms, onValueChange = actions::search, enabled = !busy, singleLine = true,
-            label = { Text(if (state.trash) utilityText("Search Trash", "Поиск в корзине") else utilityText("Search private notes", "Поиск по приватным заметкам")) },
-            keyboardOptions = privateKeyboardOptions().copy(imeAction = ImeAction.Search),
-            modifier = Modifier.fillMaxWidth().privateNoteTextFieldPolicy().testTag("private-note-search"),
-            colors = churOutlinedTextFieldColors())
-        when {
-            state.loading -> Text(utilityText("Loading private notes…", "Загрузка приватных заметок…"), color = colors.inkMuted)
-            state.notes.isEmpty() && state.error == null -> Text(if (state.terms.isNotBlank() || state.folderFilter.isNotEmpty() || state.tagFilter.isNotEmpty()) utilityText("No matching private notes.", "Подходящих заметок нет.")
-                else if (state.trash) utilityText("Trash is empty.", "Корзина пуста.") else utilityText(
-                    "No private notes yet. Create one to keep text in this vault.",
-                    "Приватных заметок пока нет. Создайте заметку, чтобы сохранить текст в хранилище.",
-                ),
-                color = colors.inkMuted)
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
             items(state.notes, key = { it.id }) { note ->
                 val selectedNote = note.id in state.selection
                 Surface(color = if (selectedNote) colors.accentSoft else colors.surfaceSunken, modifier = Modifier.fillMaxWidth()
@@ -263,11 +272,11 @@ private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesAc
                         onClick = { if (selecting) actions.toggleSelection(note) else actions.open(note) },
                         onLongClickLabel = if (state.trash) null else utilityText("Select private note", "Выбрать приватную заметку"),
                         onLongClick = if (state.trash) null else ({ actions.toggleSelection(note) }))) {
-                    Row(Modifier.padding(ChurSpacing.two), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(LocalCardPadding.current), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         if (selecting) Checkbox(checked = selectedNote,
                             onCheckedChange = { actions.toggleSelection(note) }, enabled = !busy,
                             modifier = Modifier.semantics { contentDescription = utilityText("Select private note", "Выбрать приватную заметку") })
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
                             Text(note.title.ifBlank { utilityText("Untitled note", "Заметка без названия") }, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 color = colors.ink, style = MaterialTheme.typography.titleSmall)
                             if (note.preview.isNotBlank()) Text(note.preview, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -275,7 +284,7 @@ private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesAc
                             if (note.pinned) Text(utilityText("Pinned", "Закреплено"), color = colors.inkMuted, style = MaterialTheme.typography.labelSmall)
                             state.organization[note.id]?.let { organization ->
                                 if (organization.folder.isNotEmpty()) Text(utilityText("Folder: ${organization.folder}", "Папка: ${organization.folder}"), style = MaterialTheme.typography.labelSmall)
-                                if (organization.tags.isNotEmpty()) Text(organization.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall)
+                                if (organization.tags.isNotEmpty()) Text(organization.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (!state.trash && !selecting) TextButton(enabled = !busy, onClick = { actions.pin(note) }) {
@@ -285,7 +294,7 @@ private fun PrivateNotesList(state: PrivateNotesUiState, actions: PrivateNotesAc
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             TextButton(enabled = state.hasPrevious && !state.loading && !busy, onClick = actions::previousPage) { Text(utilityText("Previous", "Назад")) }
             Text(utilityText("Page ${state.page}", "Страница ${state.page}"), color = colors.inkMuted, style = MaterialTheme.typography.bodySmall)
             TextButton(enabled = state.hasNext && !state.loading && !busy, onClick = actions::nextPage) { Text(utilityText("Next", "Далее")) }
@@ -313,8 +322,8 @@ private fun PrivateNoteEditor(editor: PrivateNoteEditorState, actions: PrivateNo
     BoxWithConstraints(modifier) {
         val editorHeight = maxOf(360.dp, maxHeight * 0.7f)
         Column(Modifier.fillMaxWidth().testTag("private-note-editor-scroll")
-            .verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+            .verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter),
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.gutter)) {
             if (editor.trashed && editor.format == PrivateNoteFormat.MARKDOWN) {
                 Text(editor.title.ifBlank { utilityText("Untitled note", "Заметка без названия") }, style = MaterialTheme.typography.titleLarge, color = colors.ink)
                 dev.po4yka.chur.app.notes.MarkdownPreview(editor.body, Modifier.height(editorHeight).fillMaxWidth(), readAttachment = readAttachment, attachmentIds = attachmentIds)
@@ -364,10 +373,10 @@ private fun PrivateNoteEditor(editor: PrivateNoteEditorState, actions: PrivateNo
                     Text(utilityText("${attachment.size} bytes · ${attachment.mimeType}", "${attachment.size} Б · ${attachment.mimeType}"), style = MaterialTheme.typography.bodySmall, color = colors.inkMuted)
                     if (attachment.mimeType.startsWith("image/")) NoteAttachmentImage(attachment.id, attachment.name,
                         read = { actions.readAttachment(attachment.id) })
-                    FlowRow {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         TextButton(enabled = !busy && !editor.dirty, onClick = { actions.exportAttachment(attachment.id) }) { Text(utilityText("Save file", "Сохранить файл")) }
                     }
-                    if (!editor.trashed) FlowRow {
+                    if (!editor.trashed) FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                         TextButton(enabled = !busy && editor.format == PrivateNoteFormat.MARKDOWN, onClick = {
                             actions.body(editor.body + (if (editor.body.isEmpty()) "" else "\n\n") +
                                 attachmentMarkdownReference(attachment.name, attachment.id, attachment.mimeType.startsWith("image/")))
@@ -381,7 +390,7 @@ private fun PrivateNoteEditor(editor: PrivateNoteEditorState, actions: PrivateNo
                 "Все файлы экспортируются в переносимом пакете .churnote. В зашифрованном архиве они останутся зашифрованными.",
             ),
                 style = MaterialTheme.typography.bodySmall, color = colors.inkMuted)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 if (editor.trashed) {
                     TextButton(enabled = !busy, onClick = actions::restore) { Text(utilityText("Restore", "Восстановить")) }
                     TextButton(enabled = !busy, onClick = actions::requestPurge) { Text(utilityText("Delete permanently", "Удалить навсегда")) }
@@ -408,7 +417,7 @@ private fun PrivateNoteHistory(state: PrivateNotesUiState, actions: PrivateNotes
         )) },
         confirmButton = { TextButton(enabled = !busy, onClick = { confirming = false; actions.restoreRevision() }) { Text(utilityText("Restore version", "Восстановить версию")) } },
         dismissButton = { TextButton(enabled = !busy, onClick = { confirming = false }) { Text(utilityText("Cancel", "Отмена")) } })
-    LazyColumn(modifier.fillMaxWidth().padding(ChurSpacing.gutter), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+    LazyColumn(modifier.fillMaxWidth().padding(vertical = ChurSpacing.gutter), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
         item {
             Text(utilityText("Version history", "История версий"), style = MaterialTheme.typography.titleLarge)
             Text(utilityText(

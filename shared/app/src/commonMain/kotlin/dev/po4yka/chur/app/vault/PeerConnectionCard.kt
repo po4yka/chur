@@ -13,6 +13,7 @@ import dev.po4yka.chur.app.rememberSensitiveCopy
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.app.peerCopy
+import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.sync.PeerSyncPhase
 import dev.po4yka.chur.sync.PeerSyncStatus
 
@@ -28,7 +29,7 @@ internal fun PeerConnectionCard(
     var address by remember { mutableStateOf("") }
     val copy = rememberSensitiveCopy()
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(ChurSpacing.three), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+        Column(Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
             Text(utilityText("Direct device sync", "Прямая синхронизация устройств"), style = MaterialTheme.typography.titleMedium)
             Text(utilityText(
                 "No account or service. Keep both vaults open. Use the same local network or another direct route between your devices.",

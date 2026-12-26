@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +27,7 @@ import dev.po4yka.chur.app.AppRoute
 import dev.po4yka.chur.app.ChurApp
 import dev.po4yka.chur.app.ChurController
 import dev.po4yka.chur.app.GateResult
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.vault.VaultState
 import kotlin.native.ref.WeakReference
@@ -178,7 +178,7 @@ private fun PendingScene() {
     val colors = LocalChurColors.current
     Box(Modifier.fillMaxSize().background(colors.canvas), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.three)) {
             CircularProgressIndicator(color = colors.accent)
             Text("Loading…", color = colors.ink)
         }

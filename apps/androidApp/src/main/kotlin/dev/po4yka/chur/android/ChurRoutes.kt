@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.view.WindowCompat
@@ -119,6 +118,7 @@ import dev.po4yka.chur.app.vault.albumPath
 import dev.po4yka.chur.app.vault.VaultShell
 import dev.po4yka.chur.app.vault.VaultUiState
 import androidx.compose.ui.graphics.ImageBitmap
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.vault.MEDIA_CLASS_AUDIO
 import dev.po4yka.chur.app.vault.viewerPages
 import dev.po4yka.chur.app.vault.ViewerStillState
@@ -902,7 +902,7 @@ private fun VaultRoute(controller: ChurController) {
             Text(
                 utilityText("Import", "Импорт"),
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+                modifier = Modifier.padding(horizontal = ChurSpacing.gutter, vertical = ChurSpacing.two).semantics { heading() },
             )
             ListItem(
                 headlineContent = { Text(utilityText("Photos and videos", "Фото и видео")) },
@@ -988,7 +988,7 @@ private fun VaultRoute(controller: ChurController) {
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(ChurSpacing.three),
                 ) {
                     Text(if (deviceConnected) utilityText("Computer connected", "Компьютер подключён") else utilityText("Waiting for computer", "Ожидание подключения компьютера"),
                         color = MaterialTheme.colorScheme.primary,
@@ -1000,8 +1000,8 @@ private fun VaultRoute(controller: ChurController) {
                         color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(ChurSpacing.gutter),
+                            verticalArrangement = Arrangement.spacedBy(ChurSpacing.one),
                         ) {
                             Text(utilityText("Session link", "Ссылка на сеанс"), style = MaterialTheme.typography.labelMedium)
                             Text(pairing.link, fontFamily = FontFamily.Monospace)

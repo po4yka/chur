@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.ExcludeWindowFromCapture
 import dev.po4yka.chur.app.publicshell.utilityText
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.ChurSpacing
 
 val LocalPrivatePanic = staticCompositionLocalOf<(() -> Unit)?> { null }
@@ -75,10 +77,10 @@ fun PrivateAlertDialog(
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        modifier = modifier,
+        modifier = modifier.widthIn(max = ChurSize.dialog),
         dismissButton = dismissButton,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 ExcludeWindowFromCapture()
                 panic?.let { hide ->
                     TextButton(onClick = hide, modifier = Modifier.fillMaxWidth()) { Text(utilityText("Lock and hide", "Заблокировать и скрыть")) }
@@ -106,7 +108,7 @@ fun PrivateDropdownMenu(
     val safeInsets = WindowInsets.safeDrawing
     val maxHeight = with(density) {
         (windowHeight - safeInsets.getTop(density) - safeInsets.getBottom(density)).toDp()
-    }.minus(112.dp).coerceAtLeast(48.dp)
+    }.minus(112.dp).coerceAtLeast(ChurSize.target)
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
         Column(Modifier.width(IntrinsicSize.Max).heightIn(max = maxHeight)) {
             ExcludeWindowFromCapture()

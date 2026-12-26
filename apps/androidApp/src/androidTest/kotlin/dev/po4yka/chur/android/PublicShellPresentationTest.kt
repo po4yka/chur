@@ -591,6 +591,31 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun note_cards_stay_centered_and_readable_with_long_titles_and_a_large_list() {
+        val title = "Train reservations and connections for the journey home ".repeat(4).trim()
+        val notes = List(1000) { index ->
+            dev.po4yka.chur.notes.Note("$index", if (index == 0) title else "Trip $index",
+                "Meet at the station.\nPlatform 12.\nAllow time to change trains.", 1000L - index)
+        }
+        for ((width, measure) in listOf(390 to 358, 599 to 567, 600 to 552, 768 to 672, 1440 to 672)) {
+            present(width = width, height = 844, scale = 1f, content = {
+                NotesScreen(notes = notes, query = "", onQueryChange = {}, onOpen = {}, onCreate = {}, onOpenSettings = {})
+            }) { f ->
+                assertTrue(f.await { f.has(title) && f.has("Trip 1") })
+                val first = f.bounds(title, inRoot = true)
+                val next = f.bounds("Trip 1", inRoot = true)
+                val density = f.activity.resources.displayMetrics.density
+                assertEquals(measure * density, first.width, 2f)
+                assertEquals(width * density / 2, first.center.x, 2f)
+                assertEquals(first.left, next.left, 1f)
+                assertTrue(next.top - first.bottom >= 8 * density - 1)
+                assertFalse(f.has("Trip 999"))
+                f.capture("notes-list-$width.png")
+            }
+        }
+    }
+
+    @Test
     fun public_screens_render_in_both_languages_themes_and_adaptive_sizes() {
         val original = java.util.Locale.getDefault()
         val originalList = android.os.LocaleList.getDefault()
@@ -650,9 +675,9 @@ class PublicShellPresentationTest {
     private inner class Fixture(val activity: MainActivity) {
         lateinit var view: ComposeView
         fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
-        fun bounds(label: String): androidx.compose.ui.geometry.Rect {
+        fun bounds(label: String, inRoot: Boolean = false): androidx.compose.ui.geometry.Rect {
             var result: androidx.compose.ui.geometry.Rect? = null
-            main { result = find(label)?.boundsInWindow }
+            main { result = find(label)?.let { if (inRoot) it.boundsInRoot else it.boundsInWindow } }
             return requireNotNull(result)
         }
         fun gesture(label: String, dx: Float, dy: Float, duration: Long, startOffsetY: Float = 0f) {

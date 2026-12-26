@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,10 +77,14 @@ import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.IntegrityGlyph
 import dev.po4yka.chur.app.theme.FileGlyph
 import dev.po4yka.chur.app.theme.AudioGlyph
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
+import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.PrivateBoundaryMark
 import dev.po4yka.chur.app.theme.gridGeometry
+import dev.po4yka.chur.app.theme.pageGrid
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.ObjectProjection
 
@@ -164,7 +167,7 @@ enum class ContentView { GRID, LIST }
 fun ContentViewToggle(view: ContentView, onChange: (ContentView) -> Unit,
     modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter)) {
     val colors = LocalChurColors.current
-    Row(modifier = modifier) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
         ContentView.entries.forEach { choice ->
             val active = view == choice
             TextButton(onClick = { onChange(choice) }, modifier = Modifier.semantics { selected = active },
@@ -357,12 +360,13 @@ fun MediaBrowser(
             }
         } else {
         ObserveVaultScroll(listState)
+        val inset = (maxWidth - pageGrid(maxWidth, ChurSize.body).width) / 2
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = ChurSpacing.gutter, top = ChurSpacing.gutter, end = ChurSpacing.gutter,
+            contentPadding = PaddingValues(start = inset, top = ChurSpacing.gutter, end = inset,
                     bottom = ChurSpacing.gutter + LocalVaultBottomInset.current),
-            verticalArrangement = Arrangement.spacedBy(ChurSpacing.one),
+            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             listItemsIndexed(tiles, key = { _, tile -> tile.projection.id }) { index, tile ->
                 DisposableEffect(tile.projection.id) { onDispose { bounds.remove(tile.projection.id) } }
@@ -386,7 +390,7 @@ fun MediaBrowser(
                     .padding(end = ChurSpacing.gutter, bottom = ChurSpacing.one + LocalVaultBottomInset.current)
                     .onGloballyPositioned { albumDropBounds = it.boundsInWindow() }
                     .background(if (albumDropBounds.contains(dropPoint)) colors.accentSoft else colors.surface)
-                    .border(2.dp, colors.accent, RoundedCornerShape(12.dp))
+                    .border(2.dp, colors.accent, RoundedCornerShape(ChurSize.rowRadius))
                     .heightIn(max = 240.dp),
             ) {
                 Column {
@@ -394,7 +398,7 @@ fun MediaBrowser(
                         "${draggedItems.size} item${if (draggedItems.size == 1) "" else "s"} · Choose album…",
                         "Выбрано: ${draggedItems.size} · Выбрать альбом…",
                     ),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = ChurSize.field)
                             .padding(ChurSpacing.two), color = colors.accent)
                     if (albumTargets.isNotEmpty()) LazyColumn(
                         state = albumTrayState,
@@ -406,10 +410,10 @@ fun MediaBrowser(
                                 onDispose { albumTargetBounds.remove(album.id) }
                             }
                             Text(album.name,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = ChurSize.target)
                                     .onGloballyPositioned { albumTargetBounds[album.id] = it.boundsInWindow() }
                                     .background(if (hoveredAlbum?.id == album.id) colors.accentSoft else colors.surface)
-                                    .padding(start = (depth * 12).coerceAtMost(48).dp, top = ChurSpacing.two),
+                                    .padding(start = ChurSpacing.three * depth.coerceAtMost(4), top = ChurSpacing.two),
                                 color = if (hoveredAlbum?.id == album.id) colors.accent else colors.ink,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -432,20 +436,22 @@ private fun MediaRow(tile: LibraryTile, position: Int, selecting: Boolean, onOpe
         animationSpec = tween(LocalChurMotion.current.stateDurationMillis),
         label = utilityText("Row selection", "Выделение строки"),
     )
+    val rowRadius = ChurSize.rowRadius
+    val inset = ChurSpacing.two
     Row(
         modifier = modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(ChurSpacing.one))
+            .clip(RoundedCornerShape(rowRadius))
             .background(lerp(colors.surfaceSunken, colors.accentSoft, selectionProgress))
             .border(2.dp, colors.accent.copy(alpha = if (dropHint != null) 1f else selectionProgress),
-                RoundedCornerShape(ChurSpacing.one))
+                RoundedCornerShape(rowRadius))
             .then(selectionSemantics(tile, listOfNotNull(rowLabel(projection, position), dropHint).joinToString(", "),
                 onToggleSelection))
             .clickable(onClickLabel = clickLabel(tile, selecting), onClick = onOpen)
-            .padding(ChurSpacing.two),
+            .padding(inset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
     ) {
-        Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(ChurSpacing.one))
+        Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape((rowRadius - inset).coerceAtLeast(0.dp)))
             .background(colors.surface), contentAlignment = Alignment.Center) {
             tile.thumbnail?.let {
                 androidx.compose.foundation.Image(bitmap = it, contentDescription = null,
@@ -682,12 +688,12 @@ private fun SelectionCheck(selected: Boolean, progress: Float, modifier: Modifie
 @Composable
 fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier = Modifier) {
     val colors = LocalChurColors.current
-    BoxWithConstraints(modifier.fillMaxSize().padding(bottom = LocalVaultBottomInset.current)) {
+    ChurPage(modifier.fillMaxSize().padding(bottom = LocalVaultBottomInset.current), limit = ChurSize.form) {
         val showMark = maxHeight >= 240.dp
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterVertically),
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter),
         ) {
             if (showMark) PrivateBoundaryMark(size = 72.dp, media = true)
             Text(
@@ -707,7 +713,7 @@ fun EmptyLibrary(onImport: (() -> Unit)?, albumName: String?, modifier: Modifier
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
-            if (onImport != null) Button(onClick = onImport, modifier = Modifier.guideTarget("import")) { Text(utilityText("Import", "Импорт")) }
+            if (onImport != null) PrimaryAction(onClick = onImport, modifier = Modifier.guideTarget("import")) { Text(utilityText("Import", "Импорт")) }
         }
     }
 }

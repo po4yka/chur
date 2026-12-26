@@ -336,7 +336,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
     }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            IconButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.End).padding(end = 8.dp).size(48.dp)) {
+            IconButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.End).padding(end = ChurSpacing.two).size(ChurSize.target)) {
                 Icon(SettingsGlyph, utilityText("Settings", "Настройки"), Modifier.size(20.dp))
             }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged {
@@ -460,32 +460,32 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                 if (offered && mayOffer) {
                     FireflyTarget(toy, onPlay = ::playWithFirefly)
                 }
-                if (!room) Text(utilityText("More room is needed to show Chur. The controls still work.", "Для Чура нужно больше места. Кнопки по-прежнему работают."), Modifier.padding(16.dp))
+                if (!room) Text(utilityText("More room is needed to show Chur. The controls still work.", "Для Чура нужно больше места. Кнопки по-прежнему работают."), Modifier.padding(ChurSpacing.gutter))
             }
             if (storageFailed) Text(utilityText("Pet state is unavailable on this device. You can still play.",
                 "Не удаётся прочитать или сохранить состояние питомца. Вы можете продолжить игру."),
-                Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
-            Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("treat").size(48.dp),
+                Modifier.padding(horizontal = ChurSpacing.gutter), color = MaterialTheme.colorScheme.error)
+            Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(vertical = ChurSpacing.two),
+                horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("treat").size(ChurSize.target),
                     onClick = { act(PetAction.TREAT); treatSerial++ }) {
                     Icon(TreatGlyph, utilityText("Treat", "Угостить"))
                 }
-                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("toy").size(48.dp), onClick = ::playWithFirefly) {
+                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("toy").size(ChurSize.target), onClick = ::playWithFirefly) {
                     when {
                         activity == PetActivity.TOY -> Icon(PutToyAwayGlyph, utilityText("Put toy away", "Убрать игрушку"))
                         offered && mayOffer -> Icon(PlayGlyph, utilityText("Play", "Поиграть"))
                         else -> Icon(BallGlyph, utilityText("Toy", "Игрушка"))
                     }
                 }
-                Box(Modifier.guideTarget("sleep").size(48.dp).clip(CircleShape)
+                Box(Modifier.guideTarget("sleep").size(ChurSize.target).clip(CircleShape)
                     .combinedClickable(role = Role.Button, onClick = { setSleep(!sleeping) },
                         onLongClickLabel = timerLabel, onLongClick = { timerOpen = true })
                     .semantics { customActions = listOf(CustomAccessibilityAction(timerLabel) { timerOpen = true; true }) },
                     contentAlignment = Alignment.Center) {
                     Icon(if (sleeping) SunGlyph else MoonGlyph, sleepLabel)
                 }
-                IconButton(enabled = room && activity == PetActivity.REST, onClick = ::offerBesidePet, modifier = Modifier.size(48.dp)) {
+                IconButton(enabled = room && activity == PetActivity.REST, onClick = ::offerBesidePet, modifier = Modifier.size(ChurSize.target)) {
                     Icon(HandGlyph, handLabel)
                 }
             }

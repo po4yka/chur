@@ -17,6 +17,10 @@ import dev.po4yka.chur.app.*
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.spirit.SpiritRenderState
 import dev.po4yka.chur.app.spirit.SpiritSurface
+import dev.po4yka.chur.app.theme.ChurForm
+import dev.po4yka.chur.app.theme.ChurPage
+import dev.po4yka.chur.app.theme.ChurSize
+import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.LocalChurMotion
 
@@ -59,7 +63,7 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     if (show && current?.step == GuideStep.CHOOSE) {
-                        Surface(color = LocalChurColors.current.canvas, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Surface(color = LocalChurColors.current.canvas, modifier = Modifier.fillMaxSize()) { ChurForm(Modifier.safeDrawingPadding()) {
                             Text(utilityText("Meet Chur", "Знакомьтесь: Чур"), style = MaterialTheme.typography.headlineSmall)
                             SpiritSurface(SpiritRenderState(clip = "notice", reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.size(120.dp))
                             Text(utilityText("Choose your public app. You can use it without a vault.", "Выберите публичное приложение. Им можно пользоваться без хранилища."))
@@ -77,35 +81,37 @@ fun GuideHost(controller: ChurController, route: AppRoute, onDockHeight: (Float)
                     val target = targets[step.target]
                     val targetVisible = step.target == null || target?.visible == true
                     Surface(tonalElevation = 3.dp, modifier = Modifier.onSizeChanged { onDockHeight(it.height / density) }) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = guideHeight).navigationBarsPadding().padding(12.dp)) {
-                            Row(Modifier.weight(1f, fill = false)) {
-                                if (step != GuideStep.CHOOSE && !(route == AppRoute.PublicShell && shell == PublicShell.PET)) {
-                                    SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
-                                        reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.padding(end = 8.dp).size(48.dp))
-                                }
-                                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                                    if (step != GuideStep.CHOOSE) {
-                                        Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
+                        ChurPage(Modifier.heightIn(max = guideHeight).navigationBarsPadding()) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = ChurSpacing.two)) {
+                                Row(Modifier.weight(1f, fill = false)) {
+                                    if (step != GuideStep.CHOOSE && !(route == AppRoute.PublicShell && shell == PublicShell.PET)) {
+                                        SpiritSurface(SpiritRenderState(clip = "notice", clipSerial = current.index,
+                                            reducedMotion = LocalChurMotion.current.reducedMotion), Modifier.padding(end = ChurSpacing.two).size(ChurSize.target))
                                     }
-                                    if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
-                                        "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
+                                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                        if (step != GuideStep.CHOOSE) {
+                                            Text(if (step == GuideStep.PUBLIC_APP) publicAppText(shell) else guideText(step, target?.variant), style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        if (!targetVisible) Text(utilityText("Open the matching screen or scroll to the control. You can also skip this step.",
+                                            "Откройте нужный экран или прокрутите к элементу. Этот шаг можно пропустить."), style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
-                            }
-                            FlowRow {
-                                if (step == GuideStep.PRIVACY) Button(onClick = {
-                                    guide.event(step, current.token); controller.openVaultEntry()
-                                }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
-                                if (step.informational && step != GuideStep.PRIVACY) Button(enabled = step.target == null || target?.actionable == true,
-                                    onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
-                                TextButton(onClick = {
-                                    if (step == GuideStep.CHOOSE) controller.chooseInitialShell(PublicShell.NOTES)
-                                    else if (step == GuideStep.PRIVACY) { guide.stop(); if (shell == PublicShell.PET) guide.startPet() }
-                                    else guide.skip()
-                                }) {
-                                    Text(if (step == GuideStep.CHOOSE) utilityText("Skip and use Notes", "Пропустить и открыть заметки")
-                                        else utilityText("Skip step", "Пропустить шаг"))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                                    if (step == GuideStep.PRIVACY) Button(onClick = {
+                                        guide.event(step, current.token); controller.openVaultEntry()
+                                    }) { Text(utilityText("Set up vault", "Настроить хранилище")) }
+                                    if (step.informational && step != GuideStep.PRIVACY) Button(enabled = step.target == null || target?.actionable == true,
+                                        onClick = { guide.event(step, current.token) }) { Text(utilityText("Got it", "Понятно")) }
+                                    TextButton(onClick = {
+                                        if (step == GuideStep.CHOOSE) controller.chooseInitialShell(PublicShell.NOTES)
+                                        else if (step == GuideStep.PRIVACY) { guide.stop(); if (shell == PublicShell.PET) guide.startPet() }
+                                        else guide.skip()
+                                    }) {
+                                        Text(if (step == GuideStep.CHOOSE) utilityText("Skip and use Notes", "Пропустить и открыть заметки")
+                                            else utilityText("Skip step", "Пропустить шаг"))
+                                    }
+                                    TextButton(onClick = { guide.stop() }, colors = ButtonDefaults.textButtonColors(contentColor = LocalChurColors.current.inkMuted)) { Text(utilityText("Finish tutorial", "Завершить обучение")) }
                                 }
-                                TextButton(onClick = { guide.stop() }, colors = ButtonDefaults.textButtonColors(contentColor = LocalChurColors.current.inkMuted)) { Text(utilityText("Finish tutorial", "Завершить обучение")) }
                             }
                         }
                     }

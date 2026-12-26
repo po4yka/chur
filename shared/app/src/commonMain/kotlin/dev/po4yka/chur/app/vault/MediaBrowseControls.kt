@@ -4,7 +4,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import dev.po4yka.chur.app.publicshell.utilityText
 import dev.po4yka.chur.app.theme.ChurSpacing
 import dev.po4yka.chur.app.theme.LocalChurColors
@@ -34,6 +32,7 @@ import dev.po4yka.chur.ffi.QuerySort
 import dev.po4yka.chur.ffi.QueryScope
 import dev.po4yka.chur.ffi.ObjectQuery
 import dev.po4yka.chur.app.ChurController
+import dev.po4yka.chur.app.theme.ChurSize
 import dev.po4yka.chur.ffi.AlbumSummary
 import dev.po4yka.chur.ffi.TagSummary
 
@@ -182,16 +181,15 @@ fun browseQuery(
 fun MediaKindFilters(kinds: Int, onKinds: (Int) -> Unit) {
     val colors = LocalChurColors.current
     Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = ChurSpacing.gutter),
-        horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
     ) {
         FilterChip(
             selected = kinds == 0,
             onClick = { onKinds(0) },
             label = { Text(utilityText("All", "Все")) },
             leadingIcon = if (kinds == 0) ({ Text("✓") }) else null,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = ChurSize.target),
             colors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = colors.accentSoft,
                 selectedLabelColor = colors.accent,
@@ -205,7 +203,7 @@ fun MediaKindFilters(kinds: Int, onKinds: (Int) -> Unit) {
                 onClick = { onKinds(toggleKindFilter(kinds, kind)) },
                 label = { Text(kind.label) },
                 leadingIcon = if (selected) ({ Text("✓") }) else null,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = ChurSize.target),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = colors.accentSoft,
                     selectedLabelColor = colors.accent,
@@ -236,11 +234,12 @@ fun MediaPresentationControls(
         else -> null
     }
     FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
+        verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
     ) {
         Box {
-            TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = ChurSize.target)) {
                 Text(listOfNotNull(viewLabel(view), order).joinToString(" · ") + " ▾", color = colors.accent)
             }
             PrivateDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -262,11 +261,11 @@ fun MediaPresentationControls(
             }
         }
         Row(
-            modifier = Modifier.heightIn(min = 48.dp)
+            modifier = Modifier.heightIn(min = ChurSize.target)
                 .toggleable(value = concealed, role = Role.Switch, onValueChange = onConcealedChange)
                 .padding(horizontal = ChurSpacing.one),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one),
+            horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two),
         ) {
             Text(utilityText("Hide thumbnails", "Скрыть миниатюры"), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
             Switch(checked = concealed, onCheckedChange = null)

@@ -93,12 +93,9 @@ class PrivateOnboardingTest {
             lesson("Tap Lock to close the vault")
             click("Got it", guide = true)
             click("Settings")
-            reveal("Auto-lock")
-            click("Got it", guide = true)
-            reveal("Access", up = false)
-            click("Got it", guide = true)
-            reveal("Write a backup file")
-            click("Got it", guide = true)
+            acknowledgeSetting("Auto-lock")
+            acknowledgeSetting("Access", up = false)
+            acknowledgeSetting("Write a backup file")
             reveal("Public applications", up = false)
             click("Public applications")
             click("Calculator")
@@ -306,6 +303,28 @@ class PrivateOnboardingTest {
             main { axis?.let { settled = it.value() != previous || (up && it.value() >= it.maxValue()) || (!up && it.value() <= 0f) } ?: run { settled = true } }
             settled
         })
+    }
+    private fun acknowledgeSetting(label: String, up: Boolean = true) {
+        reveal(label, up)
+        main {
+            val target = requireNotNull(find(label))
+            val list = generateSequence(target.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
+            val offset = target.positionInWindow.y + target.size.height / 2f - list.boundsInWindow.center.y
+            list.config[SemanticsActions.ScrollBy].action?.invoke(0f, offset)
+        }
+        settleUi()
+        assertTrue("The whole setting must be visible before acknowledgment: $label", await {
+            var ready = false
+            main {
+                val target = find(label)
+                val button = find("Got it")
+                ready = target != null && target.boundsInWindow.height >= target.size.height - 1 &&
+                    target.boundsInWindow.width >= target.size.width - 1 && target.size.height > 0 &&
+                    button != null && SemanticsProperties.Disabled !in button.config
+            }
+            ready
+        })
+        click("Got it", guide = true)
     }
     private fun reveal(label: String, up: Boolean = true, guide: Boolean = false, contains: Boolean = false) {
         repeat(18) {

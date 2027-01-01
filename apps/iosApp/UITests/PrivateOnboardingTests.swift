@@ -5,7 +5,7 @@ final class PrivateOnboardingTests: XCTestCase {
     private let app = XCUIApplication()
     private let password = "Onboarding-public-test-2026"
 
-    func testFullPrivateOnboarding() throws {
+    private func createVault() throws {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
@@ -51,6 +51,10 @@ final class PrivateOnboardingTests: XCTestCase {
         tap("Continue")
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         lesson("In Library, use Import")
+    }
+
+    func testFullPrivateOnboarding() throws {
+        try createVault()
         tap("Import")
         tap("Photos and videos")
         tap("Cancel")
@@ -60,7 +64,12 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        photo.tap()
+        let frame = photo.frame
+        XCTAssertFalse(frame.isEmpty)
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertTrue(app.frame.contains(center))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: center.x, dy: center.y)).tap()
+        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 5) || photo.isSelected)
         tap(app.buttons["Add"].exists ? "Add" : "Done")
         XCTAssertTrue(app.buttons["Keep original"].waitForExistence(timeout: 30))
         tap("Keep original")
@@ -81,10 +90,12 @@ final class PrivateOnboardingTests: XCTestCase {
         tap("Got it", guide: true)
         reveal(app.staticTexts["Access"], up: false)
         tap("Got it", guide: true)
-        reveal(app.staticTexts["Write a backup file"])
+        reveal(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Write a backup file'")).firstMatch)
+        if !app.buttons["Got it"].isEnabled { scrollContent(up: true) }
         tap("Got it", guide: true)
         reveal(app.buttons["Public applications"], up: false)
         tap("Public applications")
+        reveal(app.buttons["Test entry and enable"])
         field("New 8-digit transition code", "01234567")
         field("Try the code again", "01234567")
         dismissKeyboard()
@@ -111,6 +122,87 @@ final class PrivateOnboardingTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In Library, use Import'")).firstMatch.exists)
+    }
+
+    func testDiscreetPublicApplications() throws {
+        try createVault()
+        tap("Finish tutorial", guide: true)
+        for shell in ["Chur", "Camera", "Notes", "Calculator"] {
+            app.tabBars.buttons["Settings"].tap()
+            reveal(app.buttons["Public applications"], up: false)
+            tap("Public applications")
+            let choice = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", shell)).firstMatch
+            reveal(choice)
+            choice.tap()
+            if shell == "Chur" {
+                reveal(app.buttons["Test entry and enable"])
+                field("New 8-digit transition code", "01234567")
+                field("Try the code again", "01234567")
+                dismissKeyboard()
+                tap("Test entry and enable")
+                enterFrom(shell)
+                authenticate()
+            } else {
+                XCTAssertTrue(app.buttons["Disable discreet mode"].waitForExistence(timeout: 5))
+            }
+            tap("Lock now")
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let icon = system.alerts.containing(NSPredicate(format: "label CONTAINS[c] 'icon'")).firstMatch
+            if icon.waitForExistence(timeout: 4) { icon.buttons["OK"].tap() }
+            if shell == "Camera" {
+                let deny = system.alerts.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'allow' AND label != 'Allow'")).firstMatch
+                if deny.waitForExistence(timeout: 4) { deny.tap() }
+            }
+            enterFrom(shell)
+            tap("Return to public screen")
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["Unlock"].exists)
+            app.terminate()
+            app.launch()
+            enterFrom(shell)
+            tap("Use recovery phrase")
+            XCTAssertTrue(app.staticTexts["Recovery phrase"].waitForExistence(timeout: 10))
+            tap("Return to public screen")
+            enterFrom(shell)
+            field("Password", "wrong-" + password + "\n")
+            let failure = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Unable to unlock. Try again or use recovery.")).firstMatch
+            XCTAssertTrue(failure.waitForExistence(timeout: 15))
+            XCTAssertFalse(app.tabBars.buttons["Library"].exists)
+            authenticate()
+        }
+    }
+
+    private func enterFrom(_ shell: String) {
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.tabBars.buttons["Library"].exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+        switch shell {
+        case "Chur":
+            app.buttons["Sleep"].press(forDuration: 0.8)
+            field("Minutes", "01234567")
+            tap("Start")
+        case "Notes":
+            field("Search notes", "01234567")
+            tap("Search")
+        case "Calculator":
+            for label in ["0", "1", "2", "3", "4", "5", "6", "7", "Equals"] {
+                app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch.tap()
+            }
+        case "Camera":
+            app.buttons["Gallery"].press(forDuration: 0.8)
+            field("Date (YYYYMMDD)", "01234567")
+            tap("Find")
+        default: XCTFail("Unknown shell")
+        }
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.buttons["Library"].exists)
+    }
+
+    private func authenticate() {
+        field("Password", password + "\n")
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Unlock"].exists)
     }
 
     func testRestoreArchiveOnboarding() throws {
@@ -247,7 +339,7 @@ final class PrivateOnboardingTests: XCTestCase {
         app.typeText(value)
     }
     private func settle(_ element: XCUIElement) {
-        var previous = element.frame
+        var previous = CGRect.null
         var changed = Date()
         let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard element.exists && element.isHittable else {

@@ -185,8 +185,9 @@ confirm its recovery words, import a local image, search, review settings, and
 verify the discreet-mode trial through normal password authentication. The creation tests do not restore or export an archive, delete the source
 image, or use a test bypass. The separate restore tests use the real file picker
 and a CLI-produced encrypted backup; they do not export from the running app.
-The iOS keyboard Go action submits authentication. The system icon confirmation
-can lock the app; the test uses the normal code and password path again.
+The iOS keyboard Go action submits authentication. The icon confirmation must wait
+until the vault locks. Run `testDiscreetPublicApplications` on a separate fresh
+installation to test entry, cancellation, recovery, and retry in each public app.
 Test logs and XCTest results can contain synthetic input; keep them local.
 
 Seed `apps/iosApp/Resources/chur_interactive_fallback.png` as

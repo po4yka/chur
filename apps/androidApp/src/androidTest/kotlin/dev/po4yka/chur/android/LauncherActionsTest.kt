@@ -179,6 +179,7 @@ class LauncherActionsTest {
             assertTrue(await { has("Photos and videos") && controller.launcherRequest.value == null })
             instrumentation.runOnMainSync { assertFalse(controller.requestLauncherAction(LauncherAction.SEARCH)) }
             assertTrue(has("Photos and videos"))
+            awaitSheetFocus("Photos and videos")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             assertTrue(await { !has("Photos and videos") })
             request(controller, LauncherAction.SEARCH)
@@ -239,7 +240,8 @@ class LauncherActionsTest {
         withLauncherVault(Locale.forLanguageTag("ru-RU")) { _, controller ->
             assertTrue(await { has("Библиотека") && has("Поиск по библиотеке") && has("Альбомы") && has("Настройки") })
             request(controller, LauncherAction.IMPORT)
-            assertTrue(await { has("Медиафайлы") && has("Документы и файлы") })
+            assertTrue(await { has("Медиафайлы") && has("Документы и файлы") && controller.launcherRequest.value == null })
+            awaitSheetFocus("Медиафайлы")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             assertTrue(await { !has("Медиафайлы") })
             request(controller, LauncherAction.NEW_PRIVATE_NOTE)
@@ -381,6 +383,20 @@ class LauncherActionsTest {
         var result: SemanticsNode? = null
         instrumentation.runOnMainSync { result = taggedOnMain(tag) }
         return result
+    }
+    private fun awaitSheetFocus(label: String) {
+        assertTrue("The import sheet must receive Back", await {
+            var focused = false
+            instrumentation.runOnMainSync {
+                focused = WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }
+                    .flatMap { it.roots() }.flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
+                    .any { node ->
+                        node.boundsInWindow.height > 0 && node.boundsInWindow.height >= node.size.height - 1 &&
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                    }
+            }
+            focused
+        })
     }
     private fun has(text: String): Boolean {
         var result = false

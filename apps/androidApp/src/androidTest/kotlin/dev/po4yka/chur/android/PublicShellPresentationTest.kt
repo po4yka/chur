@@ -356,10 +356,16 @@ class PublicShellPresentationTest {
         val note = dev.po4yka.chur.notes.Note("draft", "", "", 1)
         val saved = mutableStateOf<dev.po4yka.chur.notes.Note?>(null)
         var pending: dev.po4yka.chur.notes.Note? = null
+        val due = mutableStateOf(true)
         present(scale = 1f, content = {
             NoteEditorScreen(OpenNote(note, isNew = true), onSave = { pending = it }, onRemove = {}, onBack = {},
-                onOpenSettings = {}, savedNote = saved.value)
+                onOpenSettings = {}, savedNote = saved.value, showFirstWriteDisclosure = due.value,
+                onAcknowledgeDisclosure = { due.value = false })
         }) { f ->
+            assertTrue(f.await { f.has("Data storage") })
+            assertFalse(f.has("Title"))
+            assertTrue(pending == null)
+            f.click("Got it")
             assertTrue(f.await { f.has("Draft") })
             assertFalse(f.has("Saving…"))
             f.enterNoteText("New text")

@@ -76,7 +76,7 @@ Public-shell content is not vault-protected. It is ordinary application data in 
 
 The optional whole-app gate controls access through the interface. It does not encrypt public-shell content or change its backup policy.
 
-- the first time the user writes public-shell content, the application states once that this content is not encrypted by this app and can enter system backup;
+- before the first write in each public application, the application states that this content is not encrypted by this app and can enter system backup;
 - public-shell settings carry the same statement permanently under Data storage;
 - the copy must not present the disclosure as a security feature and must not imply that the public shell is private.
 

@@ -1987,6 +1987,11 @@ class BackNavigationTest {
         lockIfOpen()
         instrumentation.runOnMainSync { controller.goTo(AppRoute.PublicShell) }
         if (controller.guide.session.value?.step == GuideStep.CHOOSE) tap(label("Skip and use Notes"))
+        if (controller.publicDisclosureRequired.value) {
+            assertTrue("the storage notice is available before editing", scrollUntil(label("Got it")))
+            tap(label("Got it"))
+            assertTrue(await { !controller.publicDisclosureRequired.value })
+        }
         notesBefore = controller.notesState.value.map { it.id }.toSet()
         try {
             body()

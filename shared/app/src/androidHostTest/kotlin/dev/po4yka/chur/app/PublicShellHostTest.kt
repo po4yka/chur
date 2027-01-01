@@ -45,6 +45,15 @@ class PublicShellHostTest {
             controller = controller(root, setting, notes)
             controller.start()
             assertFalse(controller.publicDisclosureRequired.value)
+            assertFalse(notes.disclosureAcknowledged())
+            assertTrue(controller.requestLauncherAction(LauncherAction.PUBLIC_CALCULATOR))
+            assertTrue(controller.publicDisclosureRequired.value)
+            controller.acknowledgeDisclosure()
+            withTimeout(10_000) { controller.publicDisclosureRequired.first { !it } }
+            assertTrue(controller.requestLauncherAction(LauncherAction.PUBLIC_NOTES))
+            assertTrue(controller.publicDisclosureRequired.value)
+            assertTrue(controller.requestLauncherAction(LauncherAction.PUBLIC_CAMERA))
+            assertFalse(controller.publicDisclosureRequired.value)
         } finally { controller.shutdown() }
     }
 
@@ -291,6 +300,8 @@ class PublicShellHostTest {
 
     private fun controller(root: File, setting: PublicShellSetting, notes: NoteStore = InMemoryNoteStore()) =
         ChurController(storageRoot = root.path, privacy = NoPrivacyCover, exports = NoExports,
+            publicUtilities = dev.po4yka.chur.app.publicshell.publicUtilityStore(
+                File(root, "public").path, File(root, "settings").path),
             publicShellSetting = setting, notes = notes, clock = { 1_700_000_000_000L })
 
     private fun scenario(body: suspend (File) -> Unit) = runBlocking {

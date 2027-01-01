@@ -333,7 +333,7 @@ private fun PublicNotesShell(controller: ChurController, inputEpoch: Long, onOpe
     val notes by controller.notesState.collectAsState()
     val trashedNotes by controller.trashedNotesState.collectAsState()
     val writeFailureId by controller.publicNoteWriteFailureId.collectAsState()
-    val disclosureDue by controller.disclosureDue.collectAsState()
+    val disclosureDue by controller.publicDisclosureRequired.collectAsState()
     var query by remember { mutableStateOf("") }
     LaunchedEffect(inputEpoch) {
         if (query.isNotEmpty() && query.all { it in '0'..'9' }) query = ""

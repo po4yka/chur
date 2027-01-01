@@ -19,6 +19,19 @@ class PublicUtilityStore(
         return document.getValue("mode").jsonPrimitive.content.also { require(it in listOf("system", "light", "dark")) }
     }
     val appearance = _appearance.asStateFlow()
+    private fun disclosures(): JsonObject {
+        val raw = read("disclosures") ?: return buildJsonObject { put("version", 1) }
+        return Json.parseToJsonElement(raw).jsonObject.also { require(it.getValue("version").jsonPrimitive.int == 1) }
+    }
+
+    internal fun requiresDisclosure(shell: dev.po4yka.chur.app.PublicShell): Boolean =
+        runCatching { disclosures()[shell.storedValue]?.jsonPrimitive?.boolean != true }.getOrDefault(true)
+
+    internal fun acknowledgeDisclosure(shell: dev.po4yka.chur.app.PublicShell) {
+        val updated = disclosures() + (shell.storedValue to JsonPrimitive(true))
+        write("disclosures", JsonObject(updated).toString())
+    }
+
     private fun configuration(): JsonObject {
         val raw = read("entry") ?: return buildJsonObject { put("version", 1); put("enabled", false) }
         val value = Json.parseToJsonElement(raw).jsonObject

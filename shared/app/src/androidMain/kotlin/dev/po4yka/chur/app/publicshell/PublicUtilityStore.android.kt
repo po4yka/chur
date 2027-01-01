@@ -13,7 +13,7 @@ internal actual fun publicCodeDigest(value: String): String = MessageDigest.getI
 
 actual fun publicUtilityStore(publicDirectory: String, settingsDirectory: String): PublicUtilityStore {
     fun file(key: String): File {
-        require(key in setOf("entry", "appearance", "calculator", "pet"))
+        require(key in setOf("entry", "appearance", "calculator", "pet", "disclosures"))
         val parent = File(if (key == "entry") settingsDirectory else publicDirectory)
         check(!Files.isSymbolicLink(parent.toPath()))
         check(parent.isDirectory || parent.mkdirs())

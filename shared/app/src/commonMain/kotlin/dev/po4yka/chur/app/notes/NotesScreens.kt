@@ -148,7 +148,8 @@ fun NotesScreen(
     }
     if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
         Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(ChurSpacing.gutter)) {
-            NoteImportAction(onImported = onImport, onFailure = { importFailed = true })
+            if (showFirstWriteDisclosure) FirstWriteDisclosure(onAcknowledgeDisclosure)
+            NoteImportAction(enabled = !showFirstWriteDisclosure, onImported = onImport, onFailure = { importFailed = true })
             if (!trash) {
                 TextButton(onClick = { selecting = !selecting; selection = emptySet(); tools = false }) {
                     Text(utilityText("Select notes", "Выбрать заметки"))
@@ -162,7 +163,7 @@ fun NotesScreen(
                 }) { Text(utilityText("Trash", "Корзина")) }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy,
+                NoteBinaryImportAction(utilityText("Import note package", "Импортировать пакет заметки"), NoteAttachments.MAX_PACKAGE_BYTES, enabled = !packageBusy && !showFirstWriteDisclosure,
                     onImported = { _, bytes ->
                         packageBusy = true
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -430,6 +431,16 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
     onRestoreRevision: suspend (String) -> Note = { error("history restore unavailable") },
     onTrash: suspend (Note) -> Unit = { error("trash unavailable") },
     systemBack: @Composable (onBack: () -> Unit) -> Unit = {}) {
+    if (showFirstWriteDisclosure) {
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text(utilityText("Data storage", "Хранение данных")) },
+            text = { Text(Disclosure.storage(PublicShell.NOTES)) },
+            confirmButton = { TextButton(onClick = onAcknowledgeDisclosure) { Text(utilityText("Got it", "Понятно")) } },
+            dismissButton = { TextButton(onClick = onBack) { Text(utilityText("Cancel", "Отмена")) } },
+        )
+        return
+    }
     var pinned by rememberSaveable(open.note.id) { mutableStateOf(open.note.pinned) }
     var formatName by rememberSaveable(open.note.id) { mutableStateOf(open.note.format.name) }
     val format = NoteFormat.valueOf(formatName)
@@ -598,7 +609,6 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutter),
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
             ) {
-                if (showFirstWriteDisclosure) FirstWriteDisclosure(onAcknowledgeDisclosure)
                 OutlinedTextField(
                     value = title,
                     onValueChange = { changed -> draft?.let { draft = changed to it.second } },

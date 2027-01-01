@@ -191,7 +191,7 @@ class ChurController(
             _route.value != AppRoute.PublicShell || publicUtilities.discreet.value) return
         try {
             publicShellSetting.write(shell)
-            _publicShell.value = shell
+            selectPublicShell(shell)
             _preferredPublicShell.value = shell
             guide.offerPetLesson = shell == PublicShell.PET
             guide.event(dev.po4yka.chur.app.onboarding.GuideStep.CHOOSE)
@@ -214,13 +214,18 @@ class ChurController(
         if (_route.value != AppRoute.Vault || repository.state.value !is VaultState.Unlocked) return
         try {
             publicShellSetting.write(shell)
-            _publicShell.value = shell
+            selectPublicShell(shell)
             _preferredPublicShell.value = shell
             refreshPublicPresentation()
             _publicShellError.value = null
         } catch (_: Exception) {
             _publicShellError.value = utilityText("The public screen could not be changed. Try again.", "Не удалось сменить публичный экран. Попробуйте ещё раз.")
         }
+    }
+
+    private fun selectPublicShell(shell: PublicShell) {
+        _publicDisclosureRequired.value = publicUtilities.requiresDisclosure(shell)
+        _publicShell.value = shell
     }
 
     fun refreshPublicPresentation() {
@@ -333,7 +338,7 @@ class ChurController(
             if (pendingLauncherAction == null) setRoute(AppRoute.PublicShell)
         }
         _notes.value = notes.all()
-        _publicDisclosureRequired.value = !notes.disclosureAcknowledged()
+        _publicDisclosureRequired.value = publicUtilities.requiresDisclosure(_publicShell.value)
         _deviceSlotStrict.value =
             withContext(Dispatchers.Default) { deviceSlotPolicy.read() }
         refreshDeviceUnlockOffer()
@@ -366,7 +371,7 @@ class ChurController(
         action.publicShell?.let { shell ->
             clearLauncherAction()
             if (_route.value in setOf(AppRoute.Vault, AppRoute.Unlock, AppRoute.AppUnlock)) lock()
-            _publicShell.value = shell
+            selectPublicShell(shell)
             if (action == LauncherAction.PUBLIC_NOTES) _publicNoteRequest.value += 1L
             if (_route.value == AppRoute.PublicSettings || _route.value == AppRoute.Unlock) setRoute(AppRoute.PublicShell)
             return true
@@ -2206,10 +2211,16 @@ class ChurController(
         } }
     }
 
-    fun acknowledgeDisclosure() = guarded {
-        notes.acknowledgeDisclosure()
-        _disclosureDue.value = false
-        _publicDisclosureRequired.value = false
+    fun acknowledgeDisclosure() {
+        val shell = _publicShell.value
+        guarded {
+            if (shell == PublicShell.NOTES) {
+                notes.acknowledgeDisclosure()
+                _disclosureDue.value = false
+            }
+            publicUtilities.acknowledgeDisclosure(shell)
+            if (_publicShell.value == shell) _publicDisclosureRequired.value = false
+        }
     }
 
     fun removeNote(id: String) = guarded {

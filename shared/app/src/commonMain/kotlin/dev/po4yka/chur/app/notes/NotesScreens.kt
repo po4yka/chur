@@ -71,6 +71,7 @@ import dev.po4yka.chur.app.theme.DestructiveButton
 import dev.po4yka.chur.app.theme.LocalCardPadding
 import dev.po4yka.chur.app.theme.PlusGlyph
 import dev.po4yka.chur.app.theme.SettingsGlyph
+import dev.po4yka.chur.app.theme.SearchGlyph
 import dev.po4yka.chur.app.theme.LocalChurColors
 import dev.po4yka.chur.app.theme.PrimaryAction
 import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
@@ -215,15 +216,20 @@ fun NotesScreen(
                     verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
                     if (packageFailed) Text(utilityText("The action could not be completed. Check your notes and try again.", "Не удалось завершить действие. Проверьте заметки и повторите попытку."), color = colors.error)
-                    if (showFirstWriteDisclosure) {
-                        FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
-                    }
+                    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                    val submit = { focus.clearFocus(); onSubmitSearch() }
                     OutlinedTextField(value = query, onValueChange = onQueryChange, singleLine = true,
                         label = { Text(utilityText("Search notes", "Поиск заметок")) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                        keyboardActions = KeyboardActions(onSearch = { submit() }),
+                        trailingIcon = {
+                            IconButton(onClick = submit) { Icon(SearchGlyph, utilityText("Search", "Найти")) }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         colors = churOutlinedTextFieldColors())
+                    if (showFirstWriteDisclosure) {
+                        FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
+                    }
                     TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
                     NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
                     if (selecting && !trash) {

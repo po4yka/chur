@@ -442,6 +442,25 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun compact_calculator_shows_the_result_and_the_last_row_without_scrolling() {
+        present(width = 320, height = 640, scale = 1f, content = { CalculatorScreen(onOpenSettings = {}) }) { f ->
+            for (mode in listOf("basic", "scientific")) {
+                if (mode == "scientific") f.click("Scientific")
+                assertTrue(f.await { f.has("Equals") })
+                f.assertLabelFits("0", 1f)
+                f.assertLabelFits("0", 1f, last = true)
+                f.assertLabelFits("=", 1f)
+                f.assertLabelFits("AC", 1f)
+                assertTrue(f.bounds("Equals").height >= 48 * f.activity.resources.displayMetrics.density - 1)
+                f.capture("calculator-$mode-320.png")
+            }
+            f.click("ƒx")
+            f.click("sqrt(")
+            assertTrue(f.await { f.has("Expression") })
+        }
+    }
+
+    @Test
     fun scientific_clear_resets_the_expression_display_and_copied_result() {
         present(scale = 1f, content = { CalculatorScreen(onOpenSettings = {}) }) { f ->
             for (key in listOf("Scientific", "2", "Add", "3", "Equals")) f.click(key)
@@ -928,9 +947,10 @@ class PublicShellPresentationTest {
             val second = requireNotNull(find(lower)).boundsInWindow
             assertTrue("Status labels overlap: $first and $second", first.bottom <= second.top)
         }
-        fun assertLabelFits(label: String) = main {
-            val node = nodes(false).first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true &&
+        fun assertLabelFits(label: String, expectedScale: Float = 2f, last: Boolean = false) = main {
+            val matches = nodes(false).filter { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true &&
                 SemanticsActions.GetTextLayoutResult in n.config }
+            val node = if (last) matches.last() else matches.first()
             val layouts = mutableListOf<TextLayoutResult>()
             assertTrue(node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true)
             assertTrue(layouts.isNotEmpty())
@@ -940,7 +960,7 @@ class PublicShellPresentationTest {
                     "paragraphWidth=${layout.multiParagraph.width}, lines=${layout.lineCount}, " +
                     "widthOverflow=${layout.didOverflowWidth}, heightOverflow=${layout.didOverflowHeight}, " +
                     "font=${layout.layoutInput.style.fontSize}, scale=${layout.layoutInput.density.fontScale}"
-                assertEquals("actual font scale; $metrics", 2f, layout.layoutInput.density.fontScale, 0.01f)
+                assertEquals("actual font scale; $metrics", expectedScale, layout.layoutInput.density.fontScale, 0.01f)
                 assertEquals("every character must remain visible; $metrics", label.length,
                     layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
                 for (line in 0 until layout.lineCount) {

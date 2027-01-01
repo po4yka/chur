@@ -42,7 +42,7 @@ import java.io.File
 internal fun AndroidPublicCameraScreen(
     onOpenSettings: () -> Unit, showFirstWriteDisclosure: Boolean, onAcknowledgeDisclosure: () -> Unit,
     onBeginCapture: () -> (() -> Unit), onNavigationBusyChange: (Boolean) -> Unit = {},
-    onSubmitCode: (String) -> Boolean = { false },
+    inputEpoch: Long = 0L, onSubmitCode: (String) -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -195,7 +195,7 @@ internal fun AndroidPublicCameraScreen(
         onDeletePhoto = { id -> scope.launch { try { withContext(Dispatchers.IO) { album?.delete(id) }; if (selected == id) { selected = null; preview = null }; refresh() }
             catch (_: Exception) { message = utilityText("The file could not be deleted.", "Не удалось удалить файл.") } } },
         thumbnail = { id -> withContext(Dispatchers.IO) { runCatching { album?.thumbnail(id)?.asImageBitmap() }.getOrNull() } },
-        onExport = { exportIds = it }, onSubmitCode = onSubmitCode,
+        onExport = { exportIds = it }, onSubmitCode = onSubmitCode, inputEpoch = inputEpoch,
         onGalleryChange = { gallery = it; if (it) { camera.unbind(); ready = false } },
         livePreview = {
             if (allowed) AndroidView(factory = { PreviewView(it).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; controller = camera } }, modifier = Modifier.fillMaxSize())

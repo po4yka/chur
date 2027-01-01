@@ -33,7 +33,7 @@ import dev.po4yka.chur.app.theme.SettingsGlyph
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, onSubmitCode: (String) -> Boolean = { false },
-    showFirstWriteDisclosure: Boolean = false, onAcknowledgeDisclosure: () -> Unit = {}) {
+    inputEpoch: Long = 0L, showFirstWriteDisclosure: Boolean = false, onAcknowledgeDisclosure: () -> Unit = {}) {
     val store = LocalPublicUtilities.current
     val keyboardFocus = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
@@ -51,6 +51,15 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     var directEntry by remember { mutableStateOf("") }
     var pendingHistory by remember { mutableStateOf<Calculation?>(null) }
     var acceptedDisclosure by remember { mutableStateOf(false) }
+    LaunchedEffect(inputEpoch) {
+        if (directEntry.isNotEmpty() && basic.pendingExpression.isEmpty()) basic = CalculatorState()
+        directEntry = ""
+        if (expression.isNotEmpty() && expression.all { it in '0'..'9' }) {
+            expression = ""
+            scientificError = null
+            scientificResult = "0"
+        }
+    }
     val decimal = publicDecimalSeparator()
     fun record(row: Calculation) {
         if (showFirstWriteDisclosure && !acceptedDisclosure) { pendingHistory = row; return }
@@ -160,7 +169,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                 verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     TextButton(onClick = { showingHistory = true }) { Text(utilityText("History", "История")) }
-                    FilterChip(selected = scientific, onClick = { scientific = !scientific; directEntry = ""; message = null }, label = { Text(utilityText("Scientific", "Научный")) })
+                    FilterChip(selected = scientific, onClick = { scientific = !scientific; message = null }, label = { Text(utilityText("Scientific", "Научный")) })
                     if (scientific) TextButton(onClick = { degrees = !degrees }) { Text(if (degrees) "DEG" else "RAD") }
                 }
                 if (scientific) OutlinedTextField(expression, { expression = it.take(512) }, singleLine = true,

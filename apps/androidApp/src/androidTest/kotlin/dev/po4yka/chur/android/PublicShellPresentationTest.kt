@@ -489,7 +489,8 @@ class PublicShellPresentationTest {
     @Test
     fun calculator_consumes_exact_code_only_on_equals_without_history() {
         var entries = 0
-        present(content = { CalculatorScreen(onOpenSettings = {}, onSubmitCode = { if (it == "01234567") { entries++; true } else false }) }) { f ->
+        val epoch = mutableStateOf(0L)
+        present(content = { CalculatorScreen(onOpenSettings = {}, inputEpoch = epoch.value, onSubmitCode = { if (it == "01234567") { entries++; true } else false }) }) { f ->
             f.click("2")
             f.click("Add")
             for (digit in "01234567") f.click(digit.toString())
@@ -498,6 +499,11 @@ class PublicShellPresentationTest {
             f.click("Clear all")
             for (digit in "01234567") f.click(digit.toString())
             assertEquals(0, entries)
+            f.main { epoch.value++ }
+            assertTrue(f.await { f.has("Calculator result: 0") })
+            f.click("Equals")
+            assertEquals(0, entries)
+            for (digit in "01234567") f.click(digit.toString())
             f.click("Equals")
             assertEquals(1, entries)
             assertTrue(f.await { f.has("Calculator result: 0") })

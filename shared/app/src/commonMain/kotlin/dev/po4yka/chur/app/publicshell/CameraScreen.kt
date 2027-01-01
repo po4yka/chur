@@ -43,7 +43,7 @@ fun CameraScreen(
     videoContent: (@Composable () -> Unit)? = null,
     thumbnail: suspend (String) -> ImageBitmap? = { null },
     onExport: (List<String>) -> Unit = {},
-    onSubmitCode: (String) -> Boolean = { false },
+    onSubmitCode: (String) -> Boolean = { false }, inputEpoch: Long = 0L,
     captureReady: Boolean = true, videoMode: Boolean = false, recording: Boolean = false, elapsedSeconds: Long = 0,
     onVideoMode: (Boolean) -> Unit = {}, onSwitchCamera: () -> Unit = {},
     zoom: Float = 1f, zoomRange: ClosedFloatingPointRange<Float> = 1f..1f, onZoom: (Float) -> Unit = {},
@@ -57,7 +57,7 @@ fun CameraScreen(
     var gallery by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<List<String>>(emptyList()) }
-    var enteringCode by remember { mutableStateOf(false) }
+    var enteringCode by remember(inputEpoch) { mutableStateOf(false) }
     var disclosure by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(false) }

@@ -286,6 +286,7 @@ private fun PublicShellContent(controller: ChurController, route: AppRoute) {
     val shell by controller.publicShell.collectAsState()
     val petScene = route == AppRoute.PublicShell && shell == PublicShellKind.PET
     SystemBarIcons(darkIcons = !petScene && MaterialTheme.colorScheme.background.luminance() > 0.5f)
+    val inputEpoch by controller.publicInputEpoch.collectAsState()
     val error by controller.publicShellError.collectAsState()
     val disclosureDue by controller.publicDisclosureRequired.collectAsState()
     if (route == AppRoute.PublicSettings) {
@@ -305,18 +306,17 @@ private fun PublicShellContent(controller: ChurController, route: AppRoute) {
     key(shell) {
         when (shell) {
             PublicShellKind.PET -> {
-                val inputEpoch by controller.publicInputEpoch.collectAsState()
                 dev.po4yka.chur.app.publicshell.PetScreen(
                     onOpenSettings = { controller.goTo(AppRoute.PublicSettings) },
                     onSubmitCode = controller::submitPublicCode, inputEpoch = inputEpoch,
                     onNavigationBusy = controller::setLauncherNavigationBusy,
                     showFirstWriteDisclosure = disclosureDue, onAcknowledgeDisclosure = controller::acknowledgeDisclosure)
             }
-            PublicShellKind.NOTES -> PublicNotesShell(controller) { controller.goTo(AppRoute.PublicSettings) }
-            PublicShellKind.CALCULATOR -> CalculatorScreen(onOpenSettings = { controller.goTo(AppRoute.PublicSettings) }, onSubmitCode = controller::submitPublicCode,
+            PublicShellKind.NOTES -> PublicNotesShell(controller, inputEpoch) { controller.goTo(AppRoute.PublicSettings) }
+            PublicShellKind.CALCULATOR -> CalculatorScreen(onOpenSettings = { controller.goTo(AppRoute.PublicSettings) }, onSubmitCode = controller::submitPublicCode, inputEpoch = inputEpoch,
                 showFirstWriteDisclosure = disclosureDue, onAcknowledgeDisclosure = controller::acknowledgeDisclosure)
             PublicShellKind.CAMERA -> AndroidPublicCameraScreen(
-                onSubmitCode = controller::submitPublicCode,
+                onSubmitCode = controller::submitPublicCode, inputEpoch = inputEpoch,
                 onOpenSettings = { controller.goTo(AppRoute.PublicSettings) },
                 showFirstWriteDisclosure = disclosureDue,
                 onAcknowledgeDisclosure = controller::acknowledgeDisclosure,
@@ -328,13 +328,16 @@ private fun PublicShellContent(controller: ChurController, route: AppRoute) {
 }
 
 @Composable
-private fun PublicNotesShell(controller: ChurController, onOpenSettings: () -> Unit) {
+private fun PublicNotesShell(controller: ChurController, inputEpoch: Long, onOpenSettings: () -> Unit) {
     val focus = LocalFocusManager.current
     val notes by controller.notesState.collectAsState()
     val trashedNotes by controller.trashedNotesState.collectAsState()
     val writeFailureId by controller.publicNoteWriteFailureId.collectAsState()
     val disclosureDue by controller.disclosureDue.collectAsState()
     var query by remember { mutableStateOf("") }
+    LaunchedEffect(inputEpoch) {
+        if (query.isNotEmpty() && query.all { it in '0'..'9' }) query = ""
+    }
     var editing by rememberOpenNote()
     val newNoteRequest by controller.publicNoteRequest.collectAsState()
     LaunchedEffect(newNoteRequest) { controller.takePublicNoteRequest()?.let { editing = OpenNote(it, isNew = true) } }

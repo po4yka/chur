@@ -52,7 +52,7 @@ public object IosPublicCamera {
 
 @Composable
 internal fun IosPublicCameraScreen(onOpenSettings: () -> Unit, showFirstWriteDisclosure: Boolean,
-    onAcknowledgeDisclosure: () -> Unit, onNavigationBusyChange: (Boolean) -> Unit = {}, onSubmitCode: (String) -> Boolean = { false }) {
+    onAcknowledgeDisclosure: () -> Unit, onNavigationBusyChange: (Boolean) -> Unit = {}, inputEpoch: Long = 0L, onSubmitCode: (String) -> Boolean = { false }) {
     val state by IosPublicCamera.state
     var video by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(emptyList<PublicCameraPhoto>()) }
@@ -78,7 +78,7 @@ internal fun IosPublicCameraScreen(onOpenSettings: () -> Unit, showFirstWriteDis
             if (load == null) continuation.resumeWith(Result.success(null))
             else load(id, 320) { path -> if (continuation.isActive) continuation.resumeWith(Result.success(path?.let(::readPublicCameraPreview))) }
         } },
-        onExport = { IosPublicCamera.export?.invoke(it) }, onSubmitCode = onSubmitCode,
+        onExport = { IosPublicCamera.export?.invoke(it) }, onSubmitCode = onSubmitCode, inputEpoch = inputEpoch,
         onGalleryChange = { if (it) IosPublicCamera.cancel?.invoke() else IosPublicCamera.start?.invoke() },
         livePreview = {
             val factory = IosPublicCamera.previewView

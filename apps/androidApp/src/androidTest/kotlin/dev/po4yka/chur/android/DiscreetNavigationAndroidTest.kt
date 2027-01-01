@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.app.AppRoute
@@ -58,6 +59,8 @@ class DiscreetNavigationAndroidTest {
         val root = File(activity.noBackupFilesDir, "discreet-navigation-${System.nanoTime()}").apply { mkdirs() }
         val vaultRoot = File(root, "vault").apply { mkdirs() }
         val controller = ChurController(vaultRoot.absolutePath, NoPrivacyCover, UnusedExports,
+            publicUtilities = dev.po4yka.chur.app.publicshell.publicUtilityStore(
+                File(root, "utilities").path, File(root, "settings").path),
             clock = { System.currentTimeMillis() })
         var view: ComposeView? = null
         try {
@@ -66,7 +69,7 @@ class DiscreetNavigationAndroidTest {
             runBlocking {
                 withContext(Dispatchers.Main) {
                     controller.start()
-                    controller.create("Synthetic navigation test password", offerRecovery = false)
+                    controller.create(PASSWORD, offerRecovery = false)
                 }
                 withTimeout(15_000) { controller.route.first { it == AppRoute.Vault } }
                 val generation = (controller.vaultState.value as VaultState.Unlocked).generation
@@ -97,10 +100,12 @@ class DiscreetNavigationAndroidTest {
             }
             for (shell in PublicShell.entries) {
                 f.click("Settings", AppRoute.PublicSettings)
-                f.click(shell.label, AppRoute.PublicSettings)
+                f.click(Disclosure.VAULT_ENTRY, AppRoute.Unlock)
+                f.authenticate()
+                f.main { controller.setPublicShell(shell) }
                 assertTrue("public screen preference must finish saving", f.await { controller.publicShell.value == shell })
-                assertEquals(shell, controller.publicShell.value)
-                f.click("Back", AppRoute.PublicShell)
+                assertEquals(shell, controller.preferredPublicShell.value)
+                f.lock()
                 f.assertPublic(shell)
                 f.capture("${shell.storedValue}-public.png")
 
@@ -120,6 +125,33 @@ class DiscreetNavigationAndroidTest {
                 f.click("Return to public screen", AppRoute.PublicShell)
                 f.assertPublic(shell)
                 assertEquals(shell, controller.publicShell.value)
+
+                f.click("Settings", AppRoute.PublicSettings)
+                f.click(Disclosure.VAULT_ENTRY, AppRoute.Unlock)
+                f.authenticate()
+                f.main { controller.beginDiscreetSetup(CODE) }
+                f.assertPublic(shell)
+                f.submit(shell)
+                f.rejectWrongPassword()
+                f.authenticate()
+                assertTrue(controller.publicUtilities.discreet.value)
+                f.lock()
+                f.assertPublic(shell)
+                f.interruptEntry(shell)
+                f.submit(shell)
+                f.click("Return to public screen", AppRoute.PublicShell)
+                f.assertPublic(shell)
+                f.submit(shell)
+                f.click("Use recovery phrase", AppRoute.Recover)
+                f.click("Return to public screen", AppRoute.PublicShell)
+                f.assertPublic(shell)
+                f.click("Settings", AppRoute.PublicSettings)
+                assertFalse(f.has(Disclosure.VAULT_ENTRY))
+                f.click("About", AppRoute.PublicSettings)
+                f.hold("Version " + dev.po4yka.chur.app.publicshell.PublicPresentation.version)
+                f.authenticate()
+                f.main { controller.disableDiscreetMode() }
+                f.lock()
             }
         } finally {
             instrumentation.runOnMainSync { view?.disposeComposition(); activity.finish() }
@@ -141,8 +173,8 @@ class DiscreetNavigationAndroidTest {
         }
         fun has(label: String) = nodes().any { label in it.labels }
         fun click(label: String, expected: AppRoute) {
-            assertTrue("missing route action: $label", await {
-                nodes().any { label in it.labels && SemanticsActions.OnClick in it.config }
+            assertTrue("missing or disabled route action: $label", await {
+                nodes().any { label in it.labels && SemanticsActions.OnClick in it.config && SemanticsProperties.Disabled !in it.config }
             })
             main {
                 val button = nodes().single { label in it.labels && SemanticsActions.OnClick in it.config }
@@ -151,9 +183,91 @@ class DiscreetNavigationAndroidTest {
                 assertEquals("$label must change route synchronously", expected, controller.route.value)
             }
         }
+        fun hold(label: String) {
+            assertTrue("missing long press: $label", await { nodes().any { label in it.labels && SemanticsActions.OnLongClick in it.config } })
+            main {
+                val target = nodes().single { label in it.labels && SemanticsActions.OnLongClick in it.config }
+                assertTrue(target.config[SemanticsActions.OnLongClick].action?.invoke() == true)
+            }
+        }
+        fun fill(label: String, value: String) {
+            assertTrue("missing field: $label", await { nodes().any { label in it.labels && SemanticsActions.SetText in it.config } })
+            main {
+                val field = nodes().single { label in it.labels && SemanticsActions.SetText in it.config }
+                assertTrue(field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(value)) == true)
+            }
+            instrumentation.waitForIdleSync()
+        }
+        private fun enterPassword(value: String) {
+            assertTrue(await { controller.route.value == AppRoute.Unlock })
+            fill("Password", value)
+            assertTrue(await { nodes().any { "Unlock" in it.labels && SemanticsProperties.Disabled !in it.config } })
+            main {
+                val unlock = nodes().single { "Unlock" in it.labels && SemanticsActions.OnClick in it.config }
+                assertTrue(unlock.config[SemanticsActions.OnClick].action?.invoke() == true)
+            }
+        }
+        fun rejectWrongPassword() {
+            enterPassword("wrong-$PASSWORD")
+            assertTrue("wrong password must fail visibly", await { has("Unable to unlock. Try again or use recovery.") })
+            assertEquals(AppRoute.Unlock, controller.route.value)
+            assertTrue(controller.vaultState.value is VaultState.Locked)
+            assertPrivateContentAbsent()
+        }
+        fun authenticate() {
+            enterPassword(PASSWORD)
+            assertTrue("password must open the library", await { controller.route.value == AppRoute.Vault && has("Library") })
+        }
+        fun lock() {
+            main { controller.lock() }
+            assertTrue(await { controller.vaultState.value is VaultState.Locked && controller.route.value == AppRoute.PublicShell })
+        }
+        private fun typeCode(shell: PublicShell) {
+            when (shell) {
+                PublicShell.NOTES -> fill("Search notes", CODE)
+                PublicShell.CALCULATOR -> for (digit in CODE) click(digit.toString(), AppRoute.PublicShell)
+                PublicShell.CAMERA -> {
+                    hold("Gallery")
+                    fill("Date (YYYYMMDD)", CODE)
+                }
+                PublicShell.PET -> {
+                    hold("Sleep")
+                    fill("Minutes", CODE)
+                }
+            }
+        }
+        fun interruptEntry(shell: PublicShell) {
+            typeCode(shell)
+            fun hasInput(value: String) = nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == value }
+            assertTrue("the complete input must render before interruption", await {
+                if (shell == PublicShell.CALCULATOR) has("Calculator result: 1234567") else hasInput(CODE)
+            })
+            assertEquals(AppRoute.PublicShell, controller.route.value)
+            main { controller.background(); controller.foreground() }
+            assertTrue("returning must clear unsubmitted digits", await {
+                when (shell) {
+                    PublicShell.NOTES -> has("Search notes") && hasInput("") && !hasInput(CODE)
+                    PublicShell.CALCULATOR -> has("Calculator result: 0")
+                    PublicShell.CAMERA -> !has("Date (YYYYMMDD)") && !hasInput(CODE)
+                    PublicShell.PET -> !has("Minutes") && !hasInput(CODE)
+                }
+            })
+            assertPublic(shell)
+        }
+        fun submit(shell: PublicShell) {
+            typeCode(shell)
+            click(when (shell) {
+                PublicShell.NOTES -> "Search"
+                PublicShell.CALCULATOR -> "Equals"
+                PublicShell.CAMERA -> "Find"
+                PublicShell.PET -> "Start"
+            }, AppRoute.Unlock)
+            assertTrue(await { has("Enter your password or PIN to open the vault.") })
+            assertPrivateContentAbsent()
+        }
         fun assertPublic(shell: PublicShell) {
             assertTrue("selected public shell must render after cancellation", await {
-                has(shell.label) && !has("Return to public screen") && !has("Recovery phrase") &&
+                has(if (shell == PublicShell.PET) "Chur companion" else shell.label) && !has("Return to public screen") && !has("Recovery phrase") &&
                     !has("Enter your password or PIN to open the vault.")
             })
             assertEquals(AppRoute.PublicShell, controller.route.value)
@@ -204,6 +318,8 @@ class DiscreetNavigationAndroidTest {
             error("No export in navigation test")
     }
     private companion object {
+        const val PASSWORD = "Synthetic navigation test password"
+        const val CODE = "01234567"
         const val PRIVATE_TITLE = "Synthetic private navigation title"
         const val PRIVATE_BODY = "Synthetic encrypted content must never enter a public shell"
     }

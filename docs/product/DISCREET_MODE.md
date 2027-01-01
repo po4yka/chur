@@ -158,7 +158,7 @@ The default launcher presentation uses the Chur name and silver mirror-charm ico
 
 Any alternate icon or launcher presentation must be user-selected, documented, reversible, and supported by platform APIs. The default store listing must accurately describe Chur as an encrypted private archive with optional discreet interfaces.
 
-Android switches among user-selected launcher activity aliases with public names and icons. iOS uses alternate icons and retains the installed app name. The About fallback remains available. OS settings, installed-package information, existing pinned shortcuts, and store records can retain product identity; this mode makes no concealment promise for them.
+Android switches among user-selected launcher activity aliases with public names and icons. iOS updates quick actions immediately. It changes the alternate icon after the vault locks and the public screen opens. This keeps the system icon alert out of the authenticated session. iOS retains the installed app name. The About fallback remains available. OS settings, installed-package information, existing pinned shortcuts, and store records can retain product identity; this mode makes no concealment promise for them.
 
 ## App switcher and recents
 

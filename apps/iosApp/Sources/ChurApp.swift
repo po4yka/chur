@@ -95,6 +95,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         ] : [(.importItems, "Import", "square.and.arrow.down"), (.search, "Search", "magnifyingglass"),
              (.lockAndHide, "Lock and hide", "lock.fill"), (.newPrivateNote, "New private note", "square.and.pencil")]
         app.shortcutItems = rows.map { UIApplicationShortcutItem(type: $0.0.rawValue, localizedTitle: NSLocalizedString($0.1, comment: ""), localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: $0.2), userInfo: nil) }
+        guard !controller.privacyCoverNeeded else { return }
         let icon: String? = enabled ? (shell == "calculator" ? "UtilityCalculator" : shell == "camera" ? "UtilityCamera" : shell == "pet" ? "UtilityPet" : "UtilityNotes") : nil
         if app.supportsAlternateIcons && app.alternateIconName != icon {
             app.setAlternateIconName(icon) { error in

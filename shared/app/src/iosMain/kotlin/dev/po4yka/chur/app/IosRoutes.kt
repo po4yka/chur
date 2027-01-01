@@ -146,6 +146,9 @@ private fun IosRoutesContent(controller: ChurController, route: AppRoute, vaultS
     val phrase by controller.recoveryPhrase.collectAsState()
     val formError by controller.formError.collectAsState()
     val unlocking by controller.unlocking.collectAsState()
+    if (route == AppRoute.PublicShell && (vaultState is VaultState.Locked || vaultState is VaultState.NoVault)) {
+        LaunchedEffect(controller) { controller.refreshPublicPresentation() }
+    }
     val maskRequest by IosLauncherActions.maskRequest.collectAsState()
     LaunchedEffect(route, maskRequest, phrase) {
         if (maskRequest > 0 && phrase == null && (route == AppRoute.PublicShell || route == AppRoute.AppUnlock)) {

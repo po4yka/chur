@@ -97,18 +97,8 @@ final class PrivateOnboardingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 15))
         field("Password", password)
         app.typeText("\n")
-        let iconAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if iconAlert.waitForExistence(timeout: 5) {
-            XCTAssertTrue(iconAlert.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'icon'")).firstMatch.exists)
-            iconAlert.buttons["OK"].tap()
-        }
-        if app.buttons["Sleep"].waitForExistence(timeout: 5) {
-            app.buttons["Sleep"].press(forDuration: 0.8)
-            field("Minutes", "01234567")
-            tap("Start")
-            field("Password", password)
-            app.typeText("\n")
-        }
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Sleep"].exists)
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Finish tutorial"].exists)
         app.tabBars.buttons["Settings"].tap()

@@ -796,12 +796,18 @@ class PublicShellPresentationTest {
             }
         }
         fun assertPetEyesVisible() {
+            var captured = false
             assertTrue("Both open eyes must be visible on the native face", await {
                 var frame: android.graphics.Bitmap? = null
                 main { frame = textures().singleOrNull()?.getBitmap(100, 100) }
                 val bitmap = frame ?: return@await false
                 try {
-                    hasIvory(bitmap, 31..38, 39..50) && hasIvory(bitmap, 40..49, 45..56)
+                    if (!captured) {
+                        File(requireNotNull(activity.getExternalFilesDir(null)), "pet-after-drag.png").outputStream().use {
+                            captured = bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                    }
+                    hasIvory(bitmap, 39..46, 39..50) && hasIvory(bitmap, 48..57, 44..55)
                 } finally { bitmap.recycle() }
             })
         }
@@ -809,10 +815,12 @@ class PublicShellPresentationTest {
             var count = 0
             for (y in yRange) for (x in xRange) {
                 val pixel = bitmap.getPixel(x, y)
-                if (android.graphics.Color.alpha(pixel) > 200 && android.graphics.Color.red(pixel) > 180 &&
-                    android.graphics.Color.green(pixel) > 180 && android.graphics.Color.blue(pixel) > 150) count++
+                val red = android.graphics.Color.red(pixel)
+                val blue = android.graphics.Color.blue(pixel)
+                if (android.graphics.Color.alpha(pixel) > 200 && red > 230 &&
+                    android.graphics.Color.green(pixel) > 220 && blue > 200 && red - blue >= 8) count++
             }
-            return count >= 3
+            return count >= 6
         }
         fun assertSolidPetBackground() {
             frames()

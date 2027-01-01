@@ -129,23 +129,50 @@ class BackNavigationTest {
     }
 
     @Test
-    fun unlockReturnsToTheSettingsEntry() {
+    fun unlockReturnsDirectlyToThePublicShell() {
         lockIfOpen()
-        assertEquals(AppRoute.PublicSettings, backFrom(AppRoute.Unlock))
+        assertEquals(AppRoute.PublicShell, backFrom(AppRoute.Unlock))
+        assertTrue(controller.vaultState.value !is VaultState.Unlocked)
+        assertTrue(await { find(label("Unlock")) == null })
     }
 
     @Test
     fun recoveryReturnsToItsUnlockScreen() {
         lockIfOpen()
         assertEquals(AppRoute.Unlock, backFrom(AppRoute.Recover))
-        assertEquals(AppRoute.AppUnlock, backFrom(AppRoute.AppRecover))
+    }
+
+    @Test
+    fun wholeAppRecoveryReturnsToItsLockedGate() = inTestVault {
+        val initial = controller.appLockEnabled.value
+        try {
+            if (!initial) instrumentation.runOnMainSync { controller.toggleAppLock() }
+            assertTrue(await { controller.appLockEnabled.value })
+            lockIfOpen()
+            assertEquals(AppRoute.AppUnlock, controller.route.value)
+            assertEquals(AppRoute.AppUnlock, backFrom(AppRoute.AppRecover))
+            assertTrue(await { find(label("Unlock")) != null })
+            assertTrue(find(label("Return to public screen")) == null)
+        } finally {
+            if (!initial && controller.appLockEnabled.value) {
+                inTestVault {
+                    instrumentation.runOnMainSync { controller.toggleAppLock() }
+                    assertTrue(await { !controller.appLockEnabled.value })
+                }
+            }
+        }
     }
 
     @Test
     fun creationAndRestoreWithoutASessionReturnToNotes() {
         lockIfOpen()
         assertEquals(AppRoute.PublicShell, backFrom(AppRoute.CreateVault))
-        assertEquals(AppRoute.PublicShell, backFrom(AppRoute.RestoreBackup))
+        if (controller.vaultState.value is VaultState.NoVault) {
+            assertEquals(AppRoute.CreateVault, backFrom(AppRoute.RestoreBackup))
+            assertEquals(AppRoute.PublicShell, backFrom(AppRoute.CreateVault))
+        } else {
+            assertEquals(AppRoute.PublicShell, backFrom(AppRoute.RestoreBackup))
+        }
     }
 
     @Test
@@ -277,7 +304,10 @@ class BackNavigationTest {
         assertTrue("the note is stored blank", await { madeNotes().singleOrNull()?.body == "" })
 
         tap(label("Untitled"))
-        assertTrue("the editor opens", await { find(label("Delete")) != null })
+        assertTrue("the saved note opens in the editor", await { find(label("Saved")) != null && findAll { it.isEditable }.size >= 2 })
+        tap(label("More"))
+        assertTrue("Trash must be reachable from More", scrollUntil(label("Trash")))
+        tap(label("More"))
         assertFalse("the autosave must not remove it", await(1_000) { madeNotes().isEmpty() })
         pressBack()
 
@@ -2014,7 +2044,11 @@ class BackNavigationTest {
 
     private fun typeNote(text: String) {
         var field: AccessibilityNodeInfo? = null
-        assertTrue("the note field", await { findAll { it.isEditable }.lastOrNull()?.also { field = it } != null })
+        assertTrue("both note fields must be ready", await {
+            val fields = findAll { it.isEditable && it.isEnabled }
+            field = fields.singleOrNull { it.isMultiLine } ?: fields.lastOrNull()
+            fields.size == 2 && field != null
+        })
         setText(field, text)
     }
 

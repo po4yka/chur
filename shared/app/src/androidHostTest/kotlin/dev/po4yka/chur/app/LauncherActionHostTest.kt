@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,36 +41,26 @@ class LauncherActionHostTest {
     }
 
     @Test
-    fun lock_blocks_followup_navigation_before_its_coroutine_can_run() = scenario {
+    fun lock_blocks_followup_navigation_before_its_coroutine_can_run() = scenario(serial = true) {
         create()
-        val paused = StandardTestDispatcher()
-        Dispatchers.setMain(paused)
-        try {
+        withContext(Dispatchers.Main) {
             controller.requestLauncherAction(LauncherAction.LOCK_AND_HIDE)
             assertEquals(AppRoute.PublicShell, controller.route.value)
             assertFalse(controller.requestLauncherAction(LauncherAction.SEARCH))
             assertNull(controller.launcherRequest.value)
-        } finally {
-            Dispatchers.setMain(Dispatchers.Unconfined)
-            paused.scheduler.runCurrent()
         }
         withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
     }
 
     @Test
-    fun lock_hides_a_recovery_phrase_before_any_asynchronous_native_cleanup() = scenario {
+    fun lock_hides_a_recovery_phrase_before_any_asynchronous_native_cleanup() = scenario(serial = true) {
         controller.create(PASSWORD, offerRecovery = true)
         withTimeout(10_000) { controller.recoveryPhrase.first { it != null } }
         assertNotNull(controller.recoveryPhrase.value)
-        val paused = StandardTestDispatcher()
-        Dispatchers.setMain(paused)
-        try {
+        withContext(Dispatchers.Main) {
             controller.requestLauncherAction(LauncherAction.LOCK_AND_HIDE)
             assertNull(controller.recoveryPhrase.value)
             assertEquals(AppRoute.PublicShell, controller.route.value)
-        } finally {
-            Dispatchers.setMain(Dispatchers.Unconfined)
-            paused.scheduler.runCurrent()
         }
         withTimeout(10_000) { controller.vaultState.first { it !is VaultState.Creating } }
     }
@@ -279,19 +269,14 @@ class LauncherActionHostTest {
     }
 
     @Test
-    fun a_public_shortcut_revokes_inflight_authentication_and_respects_the_whole_app_gate() = scenario {
+    fun a_public_shortcut_revokes_inflight_authentication_and_respects_the_whole_app_gate() = scenario(serial = true) {
         create()
         lock()
         controller.openVaultEntry()
-        val paused = StandardTestDispatcher()
-        Dispatchers.setMain(paused)
-        try {
+        withContext(Dispatchers.Main) {
             controller.unlock(PASSWORD)
             assertTrue(controller.requestLauncherAction(LauncherAction.PUBLIC_CALCULATOR))
             assertEquals(AppRoute.PublicShell, controller.route.value)
-        } finally {
-            Dispatchers.setMain(Dispatchers.Unconfined)
-            paused.scheduler.runCurrent()
         }
         waitForAttempt()
         withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
@@ -306,8 +291,8 @@ class LauncherActionHostTest {
         assertEquals(AppRoute.AppUnlock, controller.route.value)
     }
 
-    private fun scenario(start: Boolean = true, appLock: Boolean = false, test: suspend Fixture.() -> Unit) = runBlocking {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+    private fun scenario(start: Boolean = true, appLock: Boolean = false, serial: Boolean = false, test: suspend Fixture.() -> Unit) = runBlocking {
+        Dispatchers.setMain(if (serial) Dispatchers.Default.limitedParallelism(1) else Dispatchers.Unconfined)
         val root = File(System.getProperty("java.io.tmpdir"), "chur-launcher-${System.nanoTime()}")
         root.mkdirs()
         val fixture = Fixture(ChurController(

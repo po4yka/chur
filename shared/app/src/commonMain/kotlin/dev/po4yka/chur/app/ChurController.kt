@@ -248,9 +248,8 @@ class ChurController(
 
     fun submitPublicCode(code: String): Boolean {
         if (_route.value != AppRoute.PublicShell || !matchesPublicCode(code)) return false
-        val tested = trialDigest != null
-        openVaultEntry()
-        trialSubmitted = tested
+        trialSubmitted = trialDigest != null
+        showVaultEntry()
         return true
     }
 
@@ -752,6 +751,7 @@ class ChurController(
     }
 
     fun lock(reason: LockReason = LockReason.USER) {
+        if (trialSubmitted || reason == LockReason.PANIC) trialDigest = null
         trialSubmitted = false
         val drafts = if (reason == LockReason.PANIC) {
             repository.requestPanicLock()
@@ -977,13 +977,21 @@ class ChurController(
     }
 
     fun goTo(next: AppRoute) {
-        if (next == AppRoute.PublicShell || next == AppRoute.PublicSettings) trialSubmitted = false
+        if (next == AppRoute.PublicShell || next == AppRoute.PublicSettings) {
+            if (trialSubmitted) trialDigest = null
+            trialSubmitted = false
+        }
         if (next !in setOf(AppRoute.Unlock, AppRoute.AppUnlock, AppRoute.Recover, AppRoute.AppRecover)) clearLauncherAction()
         setRoute(next)
     }
 
     fun openVaultEntry() {
+        trialDigest = null
         trialSubmitted = false
+        showVaultEntry()
+    }
+
+    private fun showVaultEntry() {
         setRoute(if (repository.state.value is VaultState.NoVault) {
             AppRoute.CreateVault
         } else {

@@ -192,6 +192,15 @@ class PublicShellHostTest {
             assertTrue(store.discreet.value)
             assertTrue(store.matches("01234567"))
             assertFalse(files.values.any { "01234567" in it })
+            controller.beginDiscreetSetup("87654321")
+            withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }
+            assertTrue(controller.submitPublicCode("87654321"))
+            controller.panic()
+            assertFalse(controller.submitPublicCode("87654321"))
+            assertTrue(controller.submitPublicCode("01234567"))
+            controller.unlock("Public-shell-password")
+            withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
+            assertTrue(store.matches("01234567"))
             controller.disableDiscreetMode()
             controller.beginDiscreetSetup("87654321")
             withTimeout(10_000) { controller.vaultState.first { it is VaultState.Locked } }

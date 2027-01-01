@@ -103,10 +103,10 @@ This contract replaces the earlier requirement for a permanently visible private
 
 One user-selected eight-digit code applies to all four apps:
 
-- Calculator: enter the exact digits, then press equals.
+- Calculator: clear the current calculation, enter the exact digits, then press equals.
 - Notes: enter the exact digits in search, then submit the search.
 - Camera: hold the gallery thumbnail, enter the code in Date, then select Find. Other dates filter the public gallery by local capture day.
-- Chur: hold the moon to open the sleep timer. Enter the code in Minutes and select Start. Other eight-digit values show the normal duration error. A short tap changes sleep.
+- Chur: hold the moon or the sun to open the sleep timer. Enter the code in Minutes and select Start. Other eight-digit values show the normal duration error. A short tap changes sleep.
 
 Recognition occurs only on submission. A recognized code is not written to calculation history, saved UI state, analytics, or logs. Code configuration is versioned and stores a digest, outside public backup. It is a navigation preference, not a cryptographic credential.
 

@@ -158,7 +158,7 @@ private fun guideText(step: GuideStep, variant: GuideLessonVariant?): String = w
 
 @Composable
 private fun publicAppText(shell: PublicShell): String = when (shell) {
-    PublicShell.NOTES -> utilityText("Create a note, search, and use More to organize or import. Notes and attachments are not vault-encrypted.", "Создавайте заметки, ищите их, используйте More для организации и импорта. Заметки и вложения не зашифрованы хранилищем.")
+    PublicShell.NOTES -> utilityText("Create a note, search, and use More to organize or import. Notes and attachments are not vault-encrypted.", "Создавайте заметки, ищите их, используйте «Ещё» для организации и импорта. Заметки и вложения не зашифрованы хранилищем.")
     PublicShell.CALCULATOR -> utilityText("Use the keypad to calculate. Scientific mode has more functions. History lets you reuse or delete results.", "Вводите вычисления на клавиатуре. Научный режим добавляет функции. В истории можно повторить или удалить результат.")
     PublicShell.CAMERA -> utilityText("Choose Photo or Video, then capture. Open the gallery to view, export, or delete. Photos and videos are not vault-encrypted.", "Выберите фото или видео и начните съёмку. В галерее можно просмотреть, экспортировать или удалить файлы. Фото и видео не зашифрованы хранилищем.")
     PublicShell.PET -> ""

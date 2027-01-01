@@ -48,7 +48,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     val historyResult = remember { runCatching { store.history() } }
     var history by remember { mutableStateOf(historyResult.getOrDefault(emptyList())) }
     var showingHistory by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf(if (historyResult.isFailure) "History is unavailable. Its saved data has not been changed." else null) }
+    var message by remember { mutableStateOf(if (historyResult.isFailure) utilityText("History is unavailable. Its saved data has not been changed.", "История недоступна. Сохранённые данные не изменены.") else null) }
     var directEntry by remember { mutableStateOf("") }
     var pendingHistory by remember { mutableStateOf<Calculation?>(null) }
     var acceptedDisclosure by remember { mutableStateOf(false) }
@@ -124,7 +124,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
         Row(Modifier.fillMaxWidth().padding(horizontal = ChurSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
             Text(utilityText("History", "История"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             TextButton(enabled = history.isNotEmpty(), onClick = {
-                try { store.saveHistory(emptyList()); history = emptyList() } catch (_: Exception) { message = "History could not be cleared." }
+                try { store.saveHistory(emptyList()); history = emptyList() } catch (_: Exception) { message = utilityText("History could not be cleared.", "Не удалось очистить историю.") }
             }) { Text(utilityText("Clear", "Очистить")) }
         }
         if (history.isEmpty()) Text(utilityText("Your calculations will appear here.", "Здесь появятся ваши вычисления."), Modifier.padding(ChurSpacing.gutter))
@@ -141,7 +141,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                         }) { Text(utilityText("Use", "Вставить")) }
                         TextButton(onClick = {
                             val next = history.filterIndexed { i, _ -> i != index }
-                            try { store.saveHistory(next); history = next } catch (_: Exception) { message = "History could not be saved." }
+                            try { store.saveHistory(next); history = next } catch (_: Exception) { message = utilityText("History could not be saved.", "Не удалось сохранить историю.") }
                         }) { Text(utilityText("Delete", "Удалить")) }
                     }
                 }

@@ -23,6 +23,7 @@ import dev.po4yka.chur.app.theme.PrimaryAction
 fun DiscreetSettings(controller: ChurController) {
     val enabled by controller.publicUtilities.discreet.collectAsState()
     val shell by controller.preferredPublicShell.collectAsState()
+    val shellError by controller.publicShellError.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
@@ -45,11 +46,18 @@ fun DiscreetSettings(controller: ChurController) {
                         }
                     }
                 }
-                Text(utilityText("The transition code opens authentication. It does not replace your password. Enter it and press = in Calculator, submit it in Notes search, hold Gallery in Camera, enter it in Date and tap Find, or hold the moon in Chur, enter it in Minutes, and select Start. If you forget it, hold Version in Settings → About. Then authenticate normally.",
-                    "Код открывает авторизацию и не заменяет пароль. В калькуляторе введите код и нажмите =; в заметках отправьте код в поиске; в камере удерживайте галерею, введите код в поле даты и нажмите «Найти»; в игре удерживайте луну, введите код в поле «Минуты» и нажмите «Запустить». Если код забыт, удерживайте версию в Настройки → О приложении, затем пройдите обычную авторизацию."))
+                shellError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text(when (shell) {
+                    PublicShell.CALCULATOR -> utilityText("Press AC, enter the code, then press =.", "Нажмите AC, введите код и нажмите =.")
+                    PublicShell.NOTES -> utilityText("Enter the code in Search notes and tap Search.", "Введите код в поиске заметок и нажмите «Найти».")
+                    PublicShell.CAMERA -> utilityText("Hold Gallery, enter the code in Date and tap Find.", "Удерживайте галерею, введите код в поле даты и нажмите «Найти».")
+                    PublicShell.PET -> utilityText("Hold the moon or sun, enter the code in Minutes and tap Start.", "Удерживайте луну или солнце, введите код в поле «Минуты» и нажмите «Запустить».")
+                })
+                Text(utilityText("The code opens authentication. You still need your password. If you forget the code, hold Version in Settings → About.",
+                    "Код открывает экран входа. Для доступа нужен пароль. Если вы забыли код, удерживайте версию в разделе «Настройки → О приложении»."))
                 if (enabled) TextButton(onClick = {
-                    try { controller.disableDiscreetMode(); code = ""; repeated = ""; failure = null } catch (_: Exception) { failure = "Settings could not be saved." }
-                }) { Text(utilityText("Disable discreet mode", "Отключить незаметный режим")) }
+                    try { controller.disableDiscreetMode(); code = ""; repeated = ""; failure = null } catch (_: Exception) { failure = utilityText("Settings could not be saved.", "Не удалось сохранить настройки.") }
+                }) { Text(utilityText("Disable discreet mode", "Отключить скрытый режим")) }
                 OutlinedTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(8) },
                     label = { Text(utilityText("New 8-digit transition code", "Новый код: 8 цифр")) }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())

@@ -433,7 +433,10 @@ final class PublicCamera: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureFile
     }
     func retry() { queue.async { guard let file = self.failedSave else { self.publish(); return }; do { try self.album.commitMedia(file); self.failedSave = nil; self.publish("Saved") } catch { self.publish("File is still unavailable. Its temporary data has been retained.") } } }
     func list() -> [PublicCameraPhoto] {
-        (try? album.mediaEntries())?.map { PublicCameraPhoto(id: $0.id, label: DateFormatter.localizedString(from: $0.date, dateStyle: .medium, timeStyle: .short), video: $0.video) } ?? []
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyyMMdd"
+        return (try? album.mediaEntries())?.map { PublicCameraPhoto(id: $0.id, label: DateFormatter.localizedString(from: $0.date, dateStyle: .medium, timeStyle: .short), video: $0.video, day: day.string(from: $0.date)) } ?? []
     }
     func thumbnail(_ id: String, edge: Int, answer: @escaping (String?) -> KotlinUnit) {
         queue.async {

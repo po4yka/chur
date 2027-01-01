@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 
 data class PublicCameraLens(val id: String, val label: String)
 
-data class PublicCameraPhoto(val id: String, val label: String, val video: Boolean = false)
+data class PublicCameraPhoto(val id: String, val label: String, val video: Boolean = false, val day: String = "")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,14 +57,21 @@ fun CameraScreen(
     var gallery by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<List<String>>(emptyList()) }
-    var enteringCode by remember(inputEpoch) { mutableStateOf(false) }
+    var findingDate by remember(inputEpoch) { mutableStateOf(false) }
     var disclosure by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }
     var countdown by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    fun showGallery(value: Boolean) { gallery = value; selected = emptySet(); onGalleryChange(value) }
+    var galleryDay by remember { mutableStateOf<String?>(null) }
+    val visible = remember(photos, galleryDay) { if (galleryDay == null) photos else photos.filter { it.day == galleryDay } }
+    fun showGallery(value: Boolean, day: String? = null) {
+        galleryDay = day
+        gallery = value
+        selected = emptySet()
+        onGalleryChange(value)
+    }
     fun capture() {
         if (recording) { onCapture(); return }
         if (showFirstWriteDisclosure) { disclosure = true; return }
@@ -75,7 +82,13 @@ fun CameraScreen(
         title = { Text(utilityText("Data storage", "Хранение данных")) }, text = { Text(Disclosure.storage(PublicShell.CAMERA)) },
         confirmButton = { TextButton(onClick = { onAcknowledgeDisclosure(); disclosure = false }) { Text(utilityText("Got it", "Понятно")) } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text(utilityText("Cancel", "Отмена")) } })
-    if (enteringCode) AccessCodeDialog(onSubmitCode) { enteringCode = false }
+    if (findingDate) GalleryDateDialog(onSearch = { day ->
+        when {
+            onSubmitCode(day) -> true
+            photos.any { it.day == day } -> { showGallery(true, day); true }
+            else -> false
+        }
+    }, onClose = { findingDate = false })
     if (deleting.isNotEmpty()) AlertDialog(onDismissRequest = { deleting = emptyList() }, title = { Text(utilityText("Delete selected files?", "Удалить выбранные файлы?")) },
         text = { Text(utilityText("This cannot be undone. Export files you want to keep first.", "Это действие нельзя отменить. Сначала экспортируйте файлы, которые хотите сохранить.")) },
         confirmButton = { TextButton(enabled = !busy, onClick = { deleting.forEach(onDeletePhoto); deleting = emptyList(); selected = emptySet() }) { Text(utilityText("Delete", "Удалить")) } },
@@ -126,14 +139,19 @@ fun CameraScreen(
                     }
                 } else {
                     if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                        TextButton(onClick = { selected = photos.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
+                        TextButton(onClick = { selected = visible.map { it.id }.toSet() }) { Text(utilityText("Select all", "Выбрать все")) }
                         TextButton(enabled = !busy, onClick = { onExport(selected.toList()) }) { Text(utilityText("Export", "Экспорт")) }
                         TextButton(enabled = !busy, onClick = { deleting = selected.toList() }) { Text(utilityText("Delete", "Удалить")) }
                         TextButton(onClick = { selected = emptySet() }) { Text(utilityText("Done", "Готово")) }
                     }
-                    if (photos.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(utilityText("No photos or videos yet", "Пока нет фото и видео")) }
+                    galleryDay?.let { day ->
+                    TextButton(onClick = { showGallery(true) }) {
+                        Text(utilityText("All photos", "Все снимки") + " · " + day)
+                    }
+                }
+                if (visible.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(utilityText("No photos or videos yet", "Пока нет фото и видео")) }
                     LazyVerticalGrid(GridCells.Adaptive(112.dp), contentPadding = PaddingValues(ChurSpacing.one), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.one), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-                        items(photos, key = { it.id }) { photo ->
+                        items(visible, key = { it.id }) { photo ->
                             val bitmap by produceState<ImageBitmap?>(null, photo.id) { value = thumbnail(photo.id) }
                             Box(Modifier.aspectRatio(1f).semantics { contentDescription = photo.label }.background(MaterialTheme.colorScheme.surfaceVariant).combinedClickable(
                                 onClick = { if (selected.isEmpty()) onOpenPhoto(photo.id) else selected = if (photo.id in selected) selected - photo.id else selected + photo.id },
@@ -165,7 +183,7 @@ fun CameraScreen(
                             TextButton(onClick = { controls = !controls }) { Text(utilityText("Controls", "Настройки съёмки")) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).combinedClickable(enabled = !recording && countdown == 0, onClick = { showGallery(true) }, onLongClick = { enteringCode = true }, onLongClickLabel = utilityText("More options", "Другие действия")), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(56.dp).combinedClickable(enabled = !recording && countdown == 0, onClick = { showGallery(true) }, onLongClick = { findingDate = true }, onLongClickLabel = utilityText("Find by date", "Найти по дате")), contentAlignment = Alignment.Center) {
                                 val latest by produceState<ImageBitmap?>(null, photos.firstOrNull()?.id) {
                                     value = photos.firstOrNull()?.let { thumbnail(it.id) }
                                 }

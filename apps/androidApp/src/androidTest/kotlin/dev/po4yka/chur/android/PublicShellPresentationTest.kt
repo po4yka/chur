@@ -541,6 +541,33 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun gallery_date_search_filters_public_media_and_forgets_interrupted_input() {
+        val epoch = mutableStateOf(0L)
+        val photos = listOf(PublicCameraPhoto("a", "First photo", day = "20270101"), PublicCameraPhoto("b", "Other photo", day = "20270102"))
+        present(scale = 1f, content = {
+            CameraScreen(null, false, false, null, false, {}, {}, onOpenSettings = {}, photos = photos, inputEpoch = epoch.value)
+        }) { f ->
+            f.hold("Gallery")
+            assertTrue(f.await { f.has("Date (YYYYMMDD)") })
+            assertFalse(f.has("Access code"))
+            f.enterNoteText("01234567")
+            f.main { epoch.value++ }
+            assertTrue(f.await { !f.has("Date (YYYYMMDD)") })
+            f.hold("Gallery")
+            assertTrue(f.await { f.has("Date (YYYYMMDD)") })
+            f.enterNoteText("20270103")
+            f.confirm("Find")
+            assertTrue(f.await { f.has("No photos or videos on this date.") })
+            f.enterNoteText("20270101")
+            f.confirm("Find")
+            assertTrue(f.await { f.has("First photo") })
+            assertFalse(f.has("Other photo"))
+            f.click("All photos · 20270101")
+            assertTrue(f.await { f.has("Other photo") })
+        }
+    }
+
+    @Test
     fun camera_discloses_before_capture_and_confirms_gallery_deletion() {
         val selected = mutableStateOf<String?>(null)
         val acknowledged = mutableStateOf(false)

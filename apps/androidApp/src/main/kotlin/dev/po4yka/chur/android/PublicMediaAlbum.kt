@@ -65,10 +65,11 @@ internal class PublicMediaAlbum(context: Context) {
         return root.listFiles().orEmpty().firstOrNull { PENDING.matches(it.name) && it.isFile && !Files.isSymbolicLink(it.toPath()) }
     }
     fun list(): List<PublicCameraPhoto> {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
         validateRoot()
         return root.listFiles().orEmpty().filter { MEDIA.matches(it.name) && !Files.isSymbolicLink(it.toPath()) && it.isFile && it.length() > 0 }
             .sortedByDescending { it.lastModified() }.map {
-                PublicCameraPhoto(it.name, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.lastModified())), it.extension == "mp4")
+                PublicCameraPhoto(it.name, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.lastModified())), it.extension == "mp4", day.format(Date(it.lastModified())))
             }
     }
     fun file(id: String): File {

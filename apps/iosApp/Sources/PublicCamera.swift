@@ -515,7 +515,9 @@ final class PublicCamera: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureFile
             minZoom: Float(device?.minAvailableVideoZoomFactor ?? 1), maxZoom: Float(min(10, device?.maxAvailableVideoZoomFactor ?? 1)),
             exposure: device?.exposureTargetBias ?? 0, minExposure: device?.minExposureTargetBias ?? 0, maxExposure: device?.maxExposureTargetBias ?? 0,
             hasFlash: device?.hasFlash ?? false, flash: flash, sound: sound,
-            lenses: [PublicCameraLens(id: "", label: NSLocalizedString("Auto", comment: ""))] + lenses.map { PublicCameraLens(id: $0.uniqueID, label: $0.localizedName) }, selectedLens: selectedLens, busy: busy, message: message.map { NSLocalizedString($0, comment: "") })
+            lenses: [PublicCameraLens(id: "", label: NSLocalizedString("Auto", comment: ""))] + lenses.map { PublicCameraLens(id: $0.uniqueID, label: $0.localizedName) }, selectedLens: selectedLens, busy: busy,
+            permissionDenied: [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)),
+            retrySave: failedSave != nil, message: message.map { NSLocalizedString($0, comment: "") })
         DispatchQueue.main.async { IosPublicCamera.shared.didChange(status: status) }
     }
 }

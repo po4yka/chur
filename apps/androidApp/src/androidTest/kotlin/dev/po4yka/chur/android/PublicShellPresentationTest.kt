@@ -619,7 +619,29 @@ class PublicShellPresentationTest {
         }) { f ->
             assertTrue(f.await { f.has(status) && f.has("No sound") })
             f.assertVerticallySeparated(status, "No sound")
+            f.assertLabelFits(status)
+            f.assertLabelFits("Controls")
             f.capture("public-camera-microphone-denied-320-font2.png")
+        }
+    }
+
+    @Test
+    fun camera_settings_and_save_retry_do_not_cover_the_permission_message() {
+        val status = "Camera permission is off. Enable it in system Settings."
+        present(content = {
+            CameraScreen(null, false, false, status, false, {}, {}, onOpenSettings = {},
+                previewActions = {
+                    androidx.compose.material3.Button(onClick = {}) { androidx.compose.material3.Text("System settings") }
+                    androidx.compose.material3.Button(onClick = {}) { androidx.compose.material3.Text("Retry save") }
+                })
+        }) { f ->
+            assertTrue(f.await { f.has(status) && f.has("System settings") && f.has("Retry save") })
+            f.assertVerticallySeparated("System settings", "Retry save")
+            f.assertLabelFits("System settings")
+            f.reveal(status)
+            f.assertVerticallySeparated("Retry save", status)
+            f.assertLabelFits(status)
+            f.capture("public-camera-settings-320-font2.png")
         }
     }
 

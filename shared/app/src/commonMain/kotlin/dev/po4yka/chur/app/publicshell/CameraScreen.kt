@@ -40,6 +40,7 @@ fun CameraScreen(
     photos: List<PublicCameraPhoto> = emptyList(), selectedPhotoId: String? = null,
     onOpenPhoto: (String) -> Unit = {}, onClosePhoto: () -> Unit = {}, onDeletePhoto: (String) -> Unit = {},
     livePreview: (@Composable () -> Unit)? = null,
+    previewActions: (@Composable () -> Unit)? = null,
     videoContent: (@Composable () -> Unit)? = null,
     thumbnail: suspend (String) -> ImageBitmap? = { null },
     onExport: (List<String>) -> Unit = {},
@@ -116,7 +117,7 @@ fun CameraScreen(
             navigationIcon = { if (gallery) TextButton(onClick = { onClosePhoto(); showGallery(false) }) { Text(utilityText("Camera", "Камера")) } },
             actions = { IconButton(enabled = !recording && countdown == 0, onClick = onOpenSettings) { Icon(SettingsGlyph, utilityText("Settings", "Настройки")) } }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (gallery) message?.let { Text(it, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(ChurSpacing.three), color = MaterialTheme.colorScheme.onSurface) }
+            if (gallery) message?.let { Text(it, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(ChurSpacing.three), color = MaterialTheme.colorScheme.onSurface) }
             if (gallery) {
                 if (selectedPhoto != null) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
@@ -168,8 +169,11 @@ fun CameraScreen(
                     livePreview?.invoke() ?: preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     if (grid) Canvas(Modifier.fillMaxSize()) { for (part in 1..2) { drawLine(Color.White.copy(alpha = .5f), Offset(size.width * part / 3, 0f), Offset(size.width * part / 3, size.height)); drawLine(Color.White.copy(alpha = .5f), Offset(0f, size.height * part / 3), Offset(size.width, size.height * part / 3)) } }
                     if (countdown > 0) Text(countdown.toString(), style = MaterialTheme.typography.displayLarge, color = Color.White)
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                        message?.let { Text(it, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        previewActions?.let { actions ->
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { actions() }
+                        }
+                        message?.let { Text(it,
                             modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f)).padding(ChurSpacing.three), color = Color.White) }
                         if (videoMode && !sound) Text(utilityText("No sound", "Без звука"), Modifier.background(Color.Black.copy(alpha = .65f)).padding(ChurSpacing.two), color = Color.White)
                     }
@@ -177,7 +181,7 @@ fun CameraScreen(
                 }
                 ChurPage(Modifier.background(MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(vertical = ChurSpacing.two), verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterHorizontally)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two, Alignment.CenterHorizontally)) {
                             TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(false) }) { Text(if (!videoMode) "● " + utilityText("Photo", "Фото") else utilityText("Photo", "Фото")) }
                             TextButton(enabled = !recording && !busy && countdown == 0, onClick = { onVideoMode(true) }) { Text(if (videoMode) "● " + utilityText("Video", "Видео") else utilityText("Video", "Видео")) }
                             TextButton(onClick = { controls = !controls }) { Text(utilityText("Controls", "Настройки съёмки")) }
@@ -188,7 +192,7 @@ fun CameraScreen(
                                     value = photos.firstOrNull()?.let { thumbnail(it.id) }
                                 }
                                 latest?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                                Icon(AlbumsGlyph, utilityText("Gallery", "Галерея"), Modifier.size(32.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .8f)).padding(ChurSpacing.one))
+                                Icon(AlbumsGlyph, utilityText("Gallery", "Галерея"), Modifier.size(32.dp).background(MaterialTheme.colorScheme.surface).padding(ChurSpacing.one), tint = MaterialTheme.colorScheme.onSurface)
                             }
                             Button(enabled = (recording || (captureReady && !busy)) && countdown == 0, onClick = ::capture, modifier = Modifier.size(72.dp).semantics { contentDescription = if (recording) utilityText("Stop recording", "Остановить запись") else if (videoMode) utilityText("Record video", "Записать видео") else utilityText("Take photo", "Снять фото") }, contentPadding = PaddingValues(0.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = if (videoMode) Color(0xFFC43E3E) else MaterialTheme.colorScheme.primary)) {

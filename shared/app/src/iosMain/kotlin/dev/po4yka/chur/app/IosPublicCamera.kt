@@ -24,7 +24,7 @@ public data class IosCameraStatus(val ready: Boolean = false, val recording: Boo
     val exposure: Float = 0f, val minExposure: Float = 0f, val maxExposure: Float = 0f,
     val hasFlash: Boolean = false, val flash: Boolean = false, val sound: Boolean = true,
     val lenses: List<PublicCameraLens> = emptyList(), val selectedLens: String = "",
-    val busy: Boolean = false, val message: String? = null)
+    val busy: Boolean = false, val permissionDenied: Boolean = false, val retrySave: Boolean = false, val message: String? = null)
 
 public object IosPublicCamera {
     public var previewView: (() -> UIView)? = null
@@ -83,15 +83,18 @@ internal fun IosPublicCameraScreen(onOpenSettings: () -> Unit, showFirstWriteDis
         livePreview = {
             val factory = IosPublicCamera.previewView
             if (factory != null) UIKitView(factory = factory, modifier = Modifier.fillMaxSize(), properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative))
-            if (!state.ready) Column {
-                Button(onClick = { IosPublicCamera.start?.invoke() }) { Text(utilityText("Allow camera", "Разрешить камеру")) }
-                TextButton(onClick = {
+        },
+        previewActions = {
+            if (state.permissionDenied) {
+                Button(onClick = {
                     platform.Foundation.NSURL.URLWithString(platform.UIKit.UIApplicationOpenSettingsURLString)?.let {
                         platform.UIKit.UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any>(), null)
                     }
                 }) { Text(utilityText("System settings", "Настройки системы")) }
+            } else if (!state.ready && !state.busy) {
+                Button(onClick = { IosPublicCamera.start?.invoke() }) { Text(utilityText("Start camera", "Запустить камеру")) }
             }
-            if (state.message != null) TextButton(onClick = { IosPublicCamera.retry?.invoke() }) { Text(utilityText("Retry", "Повторить")) }
+            if (state.retrySave) Button(onClick = { IosPublicCamera.retry?.invoke() }) { Text(utilityText("Retry save", "Повторить сохранение")) }
         },
         videoContent = { selected?.let { id -> key(id) {
             val view = remember(id) { IosPublicCamera.playbackView?.invoke(id) }

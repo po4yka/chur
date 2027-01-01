@@ -19,7 +19,6 @@ import androidx.camera.view.video.AudioConfig
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -199,11 +198,13 @@ internal fun AndroidPublicCameraScreen(
         onGalleryChange = { gallery = it; if (it) { camera.unbind(); ready = false } },
         livePreview = {
             if (allowed) AndroidView(factory = { PreviewView(it).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; controller = camera } }, modifier = Modifier.fillMaxSize())
-            else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        },
+        previewActions = {
+            if (!allowed) {
                 Button(onClick = { permissionLease = onBeginCapture(); permission.launch(Manifest.permission.CAMERA) }) { Text(utilityText("Allow camera", "Разрешить камеру")) }
-                TextButton(onClick = { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Text(utilityText("System settings", "Настройки системы")) }
+                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = androidx.compose.ui.graphics.Color.White), onClick = { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Text(utilityText("System settings", "Настройки системы")) }
             }
-            if (pendingSave != null) TextButton(onClick = { pendingSave?.let { complete(it, interrupted = true) } }) { Text(utilityText("Retry save", "Повторить сохранение")) }
+            if (pendingSave != null) Button(onClick = { pendingSave?.let { complete(it, interrupted = true) } }) { Text(utilityText("Retry save", "Повторить сохранение")) }
         },
         videoContent = {
             val file = selected?.let { runCatching { album?.file(it) }.getOrNull() }

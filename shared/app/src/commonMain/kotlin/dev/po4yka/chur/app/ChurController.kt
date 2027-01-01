@@ -756,6 +756,10 @@ class ChurController(
     }
 
     fun lock(reason: LockReason = LockReason.USER) {
+        val cancellingEntry = _route.value == AppRoute.Unlock || _route.value == AppRoute.Recover
+        if ((_route.value == AppRoute.Vault || (reason == LockReason.PANIC && !cancellingEntry)) && _publicShell.value != _preferredPublicShell.value) {
+            selectPublicShell(_preferredPublicShell.value)
+        }
         if (trialSubmitted || reason == LockReason.PANIC) trialDigest = null
         trialSubmitted = false
         val drafts = if (reason == LockReason.PANIC) {

@@ -259,6 +259,26 @@ class LauncherActionHostTest {
     }
 
     @Test
+    fun cancel_returns_to_the_shortcut_but_lock_and_panic_restore_the_preference() = scenario {
+        create()
+        lock()
+        val preferred = controller.preferredPublicShell.value
+        val shortcut = if (preferred == PublicShell.CAMERA) LauncherAction.PUBLIC_CALCULATOR else LauncherAction.PUBLIC_CAMERA
+        assertTrue(controller.requestLauncherAction(shortcut))
+        controller.openVaultEntry()
+        controller.panic()
+        assertEquals(if (preferred == PublicShell.CAMERA) PublicShell.CALCULATOR else PublicShell.CAMERA, controller.publicShell.value)
+        controller.openVaultEntry()
+        controller.unlock(PASSWORD)
+        withTimeout(10_000) { controller.route.first { it == AppRoute.Vault } }
+        lock()
+        assertEquals(preferred, controller.publicShell.value)
+        assertTrue(controller.requestLauncherAction(shortcut))
+        controller.panic()
+        assertEquals(preferred, controller.publicShell.value)
+    }
+
+    @Test
     fun a_public_shortcut_revokes_inflight_authentication_and_respects_the_whole_app_gate() = scenario {
         create()
         lock()

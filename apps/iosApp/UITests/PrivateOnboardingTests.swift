@@ -160,6 +160,11 @@ final class PrivateOnboardingTests: XCTestCase {
             app.terminate()
             app.launch()
             enterFrom(shell)
+            let recovery = app.buttons["Use recovery phrase"].firstMatch
+            settle(recovery)
+            let passwordField = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Password'")).firstMatch
+            XCTAssertTrue(passwordField.exists)
+            XCTAssertLessThanOrEqual(recovery.frame.maxY, passwordField.frame.minY)
             tap("Use recovery phrase")
             XCTAssertTrue(app.staticTexts["Recovery phrase"].waitForExistence(timeout: 10))
             tap("Return to public screen")

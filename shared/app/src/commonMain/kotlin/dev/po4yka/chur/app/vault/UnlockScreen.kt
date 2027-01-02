@@ -2,6 +2,7 @@ package dev.po4yka.chur.app.vault
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -81,14 +82,19 @@ fun UnlockScreen(
                     color = colors.inkMuted,
                 )
             }
-            TextButton(
-                onClick = {
-                    usePin = !usePin
-                    password = ""
-                },
-                enabled = !busy,
-            ) {
-                Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(
+                    onClick = {
+                        usePin = !usePin
+                        password = ""
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(if (usePin) utilityText("Use a password instead", "Использовать пароль") else utilityText("Use a PIN instead", "Использовать ПИН-код"))
+                }
+                TextButton(onClick = onUseRecovery, enabled = !busy) {
+                    Text(utilityText("Use recovery phrase", "Ввести фразу восстановления"))
+                }
             }
             OutlinedTextField(
                 colors = churOutlinedTextFieldColors(),
@@ -119,9 +125,6 @@ fun UnlockScreen(
                 TextButton(onClick = onUseDevice, enabled = !busy) {
                     Text(utilityText("Use device authentication", "Использовать защиту устройства"))
                 }
-            }
-            TextButton(onClick = onUseRecovery, enabled = !busy) {
-                Text(utilityText("Use recovery phrase", "Ввести фразу восстановления"))
             }
         }
     }

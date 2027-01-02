@@ -333,6 +333,28 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun notes_grid_sorts_within_pinned_groups() {
+        val notes = listOf(
+            dev.po4yka.chur.notes.Note("a", "Saturday", "- [x] Museum\n- [ ] Bookshop", 1, pinned = true),
+            dev.po4yka.chur.notes.Note("b", "Zinnia", "Water twice a week", 3, folder = "Garden"),
+            dev.po4yka.chur.notes.Note("c", "Aster", "Plant in the spring", 2, tags = listOf("flowers")),
+        )
+        present(width = 390, height = 844, scale = 1f, content = {
+            NotesScreen(notes, "", {}, onOpen = {}, onCreate = {}, onOpenSettings = {})
+        }) { f ->
+            assertTrue(f.await { f.has("Aster") })
+            f.click("Grid view")
+            f.click("Sort notes")
+            f.click("Title")
+            assertTrue(f.await { f.bounds("Aster").left < f.bounds("Zinnia").left })
+            assertTrue(f.bounds("Saturday").top < f.bounds("Aster").top)
+            f.capture("notes-grid.png")
+            f.click("List view")
+            assertTrue(f.await { f.bounds("Aster").top < f.bounds("Zinnia").top })
+        }
+    }
+
+    @Test
     fun selecting_all_notes_only_applies_the_bulk_action_to_search_results() {
         val orchid = dev.po4yka.chur.notes.Note("a", "Orchid", "", 1)
         val pine = dev.po4yka.chur.notes.Note("b", "Pine", "", 2)

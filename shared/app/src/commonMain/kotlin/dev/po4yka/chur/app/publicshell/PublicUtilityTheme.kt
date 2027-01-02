@@ -31,3 +31,6 @@ fun PublicUtilityTheme(store: PublicUtilityStore, content: @Composable () -> Uni
         }
     }
 }
+
+internal expect val appleUtilities: Boolean
+internal expect fun noteDateFormatter(): (Long) -> String

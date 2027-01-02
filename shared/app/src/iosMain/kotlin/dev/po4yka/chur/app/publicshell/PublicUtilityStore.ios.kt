@@ -5,6 +5,16 @@ import kotlinx.cinterop.*
 import platform.CoreCrypto.CC_SHA256
 import platform.Foundation.*
 
+internal actual val appleUtilities = true
+
+internal actual fun noteDateFormatter(): (Long) -> String {
+    val formatter = NSDateFormatter().apply {
+        dateStyle = NSDateFormatterShortStyle
+        doesRelativeDateFormatting = true
+    }
+    return { formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(it / 1000.0)) }
+}
+
 internal actual fun publicDecimalSeparator(): String = NSNumberFormatter().decimalSeparator ?: "."
 
 internal actual fun publicCodeDigest(value: String): String {

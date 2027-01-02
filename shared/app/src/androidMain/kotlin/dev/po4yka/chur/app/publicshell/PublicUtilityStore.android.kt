@@ -6,6 +6,13 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
+internal actual val appleUtilities = false
+
+internal actual fun noteDateFormatter(): (Long) -> String {
+    val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT)
+    return { formatter.format(java.util.Date(it)) }
+}
+
 internal actual fun publicDecimalSeparator(): String = java.text.DecimalFormatSymbols.getInstance().decimalSeparator.toString()
 
 internal actual fun publicCodeDigest(value: String): String = MessageDigest.getInstance("SHA-256")

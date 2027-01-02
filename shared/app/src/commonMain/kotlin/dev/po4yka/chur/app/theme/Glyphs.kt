@@ -222,3 +222,34 @@ internal val HandGlyph = glyph("Offer hand") {
         curveTo(3f, 10f, 5f, 9f, 6.5f, 11f); lineTo(8f, 13f)
     }
 }
+
+internal val GridGlyph = glyph("Grid") {
+    stroke {
+        for (x in listOf(4f, 14f)) for (y in listOf(4f, 14f)) {
+            moveTo(x, y); horizontalLineTo(x + 6); verticalLineTo(y + 6); horizontalLineTo(x); close()
+        }
+    }
+}
+
+internal val RowsGlyph = glyph("Rows") {
+    stroke {
+        for (y in listOf(5f, 12f, 19f)) {
+            moveTo(4f, y); horizontalLineTo(5f); moveTo(9f, y); horizontalLineTo(20f)
+        }
+    }
+}
+
+internal val ComposeGlyph = glyph("Compose") {
+    stroke {
+        moveTo(11f, 4f); horizontalLineTo(4f); verticalLineTo(20f); horizontalLineTo(20f); verticalLineTo(13f)
+        moveTo(9f, 15f); lineTo(10f, 11f); lineTo(19f, 2f); lineTo(22f, 5f); lineTo(13f, 14f); close()
+    }
+}
+
+internal val SortGlyph = glyph("Sort") {
+    stroke {
+        moveTo(3f, 6f); horizontalLineTo(21f)
+        moveTo(3f, 12f); horizontalLineTo(15f)
+        moveTo(3f, 18f); horizontalLineTo(9f)
+    }
+}

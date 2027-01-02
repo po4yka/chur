@@ -3,6 +3,27 @@ package dev.po4yka.chur.app.notes
 import dev.po4yka.chur.app.PublicShell
 import dev.po4yka.chur.app.ExcludeWindowFromCapture
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import dev.po4yka.chur.app.publicshell.appleUtilities
+import dev.po4yka.chur.app.publicshell.noteDateFormatter
+import dev.po4yka.chur.app.theme.GridGlyph
+import dev.po4yka.chur.app.theme.RowsGlyph
+import dev.po4yka.chur.app.theme.ComposeGlyph
+import dev.po4yka.chur.app.theme.SortGlyph
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -73,8 +94,6 @@ import dev.po4yka.chur.app.theme.PlusGlyph
 import dev.po4yka.chur.app.theme.SettingsGlyph
 import dev.po4yka.chur.app.theme.SearchGlyph
 import dev.po4yka.chur.app.theme.LocalChurColors
-import dev.po4yka.chur.app.theme.PrimaryAction
-import dev.po4yka.chur.app.theme.churOutlinedTextFieldColors
 import dev.po4yka.chur.notes.Note
 import dev.po4yka.chur.notes.NoteFormat
 import dev.po4yka.chur.notes.NoteAttachment
@@ -86,6 +105,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+
+private enum class NoteSort(val english: String, val russian: String) {
+    RECENT("Recently edited", "Сначала новые"), OLDEST("Oldest first", "Сначала старые"), TITLE("Title", "По названию");
+    val label get() = utilityText(english, russian)
+}
+
+@Composable
+private fun notesCanvas(): Color = when {
+    appleUtilities -> if (LocalChurColors.current.dark) Color.Black else Color(0xFFF2F2F7)
+    LocalChurColors.current.dark -> Color(0xFF1B1B1F)
+    else -> Color(0xFFFCFCFF)
+}
+
+@Composable
+internal fun notesAccent(): Color = when {
+    appleUtilities -> if (LocalChurColors.current.dark) Color(0xFFFFD426) else Color(0xFF946600)
+    LocalChurColors.current.dark -> Color(0xFFB3CAFF)
+    else -> Color(0xFF315DA8)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +147,12 @@ fun NotesScreen(
     systemBack: @Composable (onBack: () -> Unit) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    var gallery by rememberSaveable { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    var order by rememberSaveable { mutableStateOf(NoteSort.RECENT.name) }
+    val date = remember(androidx.compose.ui.text.intl.Locale.current) { noteDateFormatter() }
+    val canvas = notesCanvas()
+    val accent = notesAccent()
     var tools by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(setOf<String>()) }
@@ -182,17 +226,22 @@ fun NotesScreen(
     }
     val colors = LocalChurColors.current
     Scaffold(
-        containerColor = colors.canvas,
+        containerColor = canvas,
         topBar = {
             TopAppBar(
-                title = { Text(if (trash) utilityText("Trash", "Корзина") else utilityText("Notes", "Заметки")) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas, actionIconContentColor = accent),
+                title = {
+                    Text(if (trash) utilityText("Trash", "Корзина") else utilityText("Notes", "Заметки"),
+                        style = if (appleUtilities) MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
+                            else MaterialTheme.typography.titleLarge)
+                },
                 navigationIcon = {
                     if (trash) IconButton(onClick = { trash = false }) {
                         Icon(BackGlyph, contentDescription = utilityText("Back", "Назад"))
                     }
                 },
                 actions = {
-                    TextButton(onClick = { tools = !tools }) { Text(utilityText("More", "Ещё")) }
+                    TextButton(onClick = { tools = !tools }) { Text(utilityText("More", "Ещё"), color = accent) }
                     IconButton(onClick = onOpenSettings) {
                         Icon(SettingsGlyph, contentDescription = utilityText("Settings", "Настройки"))
                     }
@@ -200,9 +249,12 @@ fun NotesScreen(
             )
         },
         floatingActionButton = {
-            if (!trash && notes.isNotEmpty()) {
-                FloatingActionButton(onClick = onCreate) {
-                    Icon(PlusGlyph, contentDescription = utilityText("New note", "Новая заметка"))
+            if (!trash && !selecting) {
+                FloatingActionButton(onClick = onCreate,
+                    containerColor = if (appleUtilities) Color(0xFFFFD336) else if (colors.dark) Color(0xFF304A75) else Color(0xFFD6E4FF),
+                    contentColor = if (appleUtilities) Color.Black else colors.ink,
+                    shape = RoundedCornerShape(if (appleUtilities) 50 else 32)) {
+                    Icon(if (appleUtilities) ComposeGlyph else PlusGlyph, contentDescription = utilityText("New note", "Новая заметка"))
                 }
             }
         },
@@ -211,7 +263,15 @@ fun NotesScreen(
             val headerHeight = maxHeight / 2
             Column(modifier = Modifier.fillMaxSize()) {
                 val source = if (trash) trashedNotes else notes
-                val visible = NoteOrganization.filter(Notes.search(source, query), folder.takeIf { it.isNotEmpty() }, tag.takeIf { it.isNotEmpty() })
+                val visible = remember(source, query, folder, tag, order) {
+                    val filtered = NoteOrganization.filter(Notes.search(source, query), folder.takeIf { it.isNotEmpty() }, tag.takeIf { it.isNotEmpty() })
+                    val pinnedFirst = compareByDescending<Note> { it.pinned }
+                    when (NoteSort.valueOf(order)) {
+                        NoteSort.RECENT -> filtered
+                        NoteSort.OLDEST -> filtered.sortedWith(pinnedFirst.thenBy { it.updatedMs })
+                        NoteSort.TITLE -> filtered.sortedWith(pinnedFirst.thenBy { it.displayTitle.lowercase() })
+                    }
+                }
                 Column(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
                     if (importFailed) Text(utilityText("The Markdown file could not be imported. Use UTF-8 text up to 256 KiB.", "Не удалось импортировать файл Markdown. Выберите текстовый файл в кодировке UTF-8 размером до 256 КиБ."), color = colors.error)
@@ -226,11 +286,33 @@ fun NotesScreen(
                             IconButton(onClick = submit) { Icon(SearchGlyph, utilityText("Search", "Найти")) }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = churOutlinedTextFieldColors())
+                        shape = RoundedCornerShape(if (appleUtilities) 14.dp else 32.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = if (colors.dark) Color(0xFF303136) else Color(0xFFE9ECF3),
+                            focusedContainerColor = if (colors.dark) Color(0xFF303136) else Color(0xFFE9ECF3),
+                            focusedLabelColor = accent, focusedBorderColor = accent, cursorColor = accent,
+                            unfocusedBorderColor = Color.Transparent))
                     if (showFirstWriteDisclosure) {
                         FirstWriteDisclosure(onAcknowledge = onAcknowledgeDisclosure)
                     }
-                    TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }) { Text(utilityText("Folders and tags", "Папки и теги")) }
+                    if (!selecting) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !packageBusy && !filters, onClick = { filters = true }, modifier = Modifier.weight(1f)) {
+                            Text(utilityText("Folders and tags", "Папки и теги"), color = accent, modifier = Modifier.fillMaxWidth())
+                        }
+                        Box {
+                            IconButton(onClick = { sorting = true }) { Icon(SortGlyph, utilityText("Sort notes", "Сортировка"), tint = accent) }
+                            DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
+                                NoteSort.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.label) }, trailingIcon = { if (order == option.name) Text("✓") },
+                                        onClick = { order = option.name; sorting = false })
+                                }
+                            }
+                        }
+                        if (!trash) IconButton(onClick = { gallery = !gallery }) {
+                            Icon(if (gallery) RowsGlyph else GridGlyph,
+                                if (gallery) utilityText("List view", "Список") else utilityText("Grid view", "Сетка"), tint = accent)
+                        }
+                    }
                     NoteFilterSummary(folder, tag, !packageBusy && !filters) { folder = ""; tag = "" }
                     if (selecting && !trash) {
                         val selectedNotes = visible.filter { it.id in selection }
@@ -265,33 +347,41 @@ fun NotesScreen(
                         if (trash) Text(utilityText("Trash is empty or no notes match these filters.", "Корзина пуста или нет заметок по этим фильтрам."), modifier = Modifier.padding(ChurSpacing.gutter))
                         else EmptyNotes(hasQuery = true)
                     } else {
-                        LazyColumn(
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                vertical = ChurSpacing.two,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
-                        ) {
-                            items(visible, key = { it.id }) { note ->
-                                if (!trash) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (selecting) Checkbox(note.id in selection, onCheckedChange = { selected -> selection = if (selected) selection + note.id else selection - note.id })
-                                    Box(Modifier.weight(1f)) { NoteRow(note = note, onClick = {
-                                        if (selecting) selection = if (note.id in selection) selection - note.id else selection + note.id else onOpen(note)
-                                    }, onLongClick = { selecting = true; selection = selection + note.id }) }
+                        val columns = if (gallery && !trash && !selecting && LocalDensity.current.fontScale <= 1.4f) 2 else 1
+                        val split = visible.indexOfFirst { !it.pinned }.let { if (it < 0) visible.size else it }
+                        LazyVerticalGrid(columns = GridCells.Fixed(columns),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (pinned in listOf(true, false)) {
+                                val group = if (pinned) visible.subList(0, split) else visible.subList(split, visible.size)
+                                if (group.isEmpty()) continue
+                                if (!trash && split > 0) item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(if (pinned) utilityText("Pinned", "Закреплённые") else utilityText("Other notes", "Другие заметки"),
+                                        style = MaterialTheme.typography.titleSmall, color = colors.inkMuted, modifier = Modifier.padding(6.dp))
                                 }
-                                else Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-                                    Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(note.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                                        TextButton(enabled = !packageBusy, onClick = {
-                                            packageBusy = true
-                                            scope.launch { try { onRestore(note.id); packageFailed = false
-                                            } catch (cancelled: CancellationException) { throw cancelled
-                                            } catch (_: Exception) { packageFailed = true
-                                            } finally { packageBusy = false } }
-                                        }) { Text(utilityText("Restore note", "Восстановить")) }
-                                        TextButton(enabled = !packageBusy, onClick = { pendingPurge = note }) { Text(utilityText("Delete permanently", "Удалить навсегда")) }
+                                items(group, key = { it.id }) { note ->
+                                    if (!trash) Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (selecting) Checkbox(note.id in selection, onCheckedChange = { selected -> selection = if (selected) selection + note.id else selection - note.id })
+                                        Box(Modifier.weight(1f)) { NoteRow(note = note, date = date(note.updatedMs), gallery = columns > 1, onClick = {
+                                            if (selecting) selection = if (note.id in selection) selection - note.id else selection + note.id else onOpen(note)
+                                        }, onLongClick = { selecting = true; selection = selection + note.id }) }
                                     }
-                                } }
+                                    else Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
+                                        Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(note.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
+                                            TextButton(enabled = !packageBusy, onClick = {
+                                                packageBusy = true
+                                                scope.launch { try { onRestore(note.id); packageFailed = false
+                                                } catch (cancelled: CancellationException) { throw cancelled
+                                                } catch (_: Exception) { packageFailed = true
+                                                } finally { packageBusy = false } }
+                                            }) { Text(utilityText("Restore note", "Восстановить")) }
+                                            TextButton(enabled = !packageBusy, onClick = { pendingPurge = note }) { Text(utilityText("Delete permanently", "Удалить навсегда")) }
+                                        }
+                                    } }
+                                }
                             }
                         }
                     }
@@ -367,29 +457,40 @@ private fun NoteTrashConfirmation(
 }
 
 @Composable
-private fun NoteRow(note: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun NoteRow(note: Note, date: String, gallery: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = LocalChurColors.current
-    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = utilityText("Select note", "Выбрать заметку"))) {
-        Column(modifier = Modifier.padding(LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
-            Text(
-                text = note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (note.preview.isNotBlank()) {
-                Text(
-                    text = note.preview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    val preview = remember(note.body, note.title, gallery, note.format) {
+        val lines = note.body.lineSequence().filter { it.isNotBlank() }.drop(if (note.title.isBlank()) 1 else 0)
+        lines.take(if (gallery) 6 else 2).joinToString("\n") { line ->
+            val text = line.take(160)
+            if (note.format == NoteFormat.PLAIN_TEXT) text else when {
+                text.startsWith("- [ ] ") -> "○ " + text.drop(6)
+                text.startsWith("- [x] ", ignoreCase = true) -> "✓ " + text.drop(6)
+                else -> text
             }
-            if (note.pinned) Text(utilityText("Pinned", "Закреплено"), style = MaterialTheme.typography.labelSmall)
-            note.folder?.let { Text(utilityText("Folder: $it", "Папка: $it"), style = MaterialTheme.typography.labelSmall) }
-            if (note.tags.isNotEmpty()) Text(note.tags.joinToString(" · ") { "#$it" }, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (note.attachments.isNotEmpty()) Text(utilityText("${note.attachments.size} attachments", "Вложений: ${note.attachments.size}"), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick,
+        onLongClickLabel = utilityText("Select note", "Выбрать заметку")),
+        colors = CardDefaults.cardColors(containerColor = if (appleUtilities) {
+            if (colors.dark) Color(0xFF1C1C1E) else Color.White
+        } else notesCanvas()),
+        border = if (appleUtilities) null else BorderStroke(1.dp, colors.ink.copy(alpha = .23f)),
+        shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(if (gallery) 12.dp else LocalCardPadding.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(note.displayTitle.ifBlank { utilityText("Untitled", "Без названия") },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodyMedium, color = colors.inkMuted,
+                maxLines = if (gallery) 6 else 2, overflow = TextOverflow.Ellipsis)
+            val meta = buildList {
+                add(date)
+                note.folder?.let { add(it) }
+                if (note.attachments.isNotEmpty()) add(utilityText("${note.attachments.size} attachments", "Вложений: ${note.attachments.size}"))
+            }
+            Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.labelMedium, color = colors.inkMuted,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (note.tags.isNotEmpty()) Text(note.tags.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.labelMedium,
+                color = notesAccent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -403,6 +504,7 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.two),
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = ChurSpacing.gutterExpanded),
         ) {
+            Icon(if (hasQuery) SearchGlyph else ComposeGlyph, null, Modifier.size(64.dp), tint = notesAccent())
             Text(
                 text = if (hasQuery) utilityText("No notes match", "Заметки не найдены") else utilityText("No notes yet", "Пока нет заметок"),
                 style = MaterialTheme.typography.titleMedium,
@@ -416,7 +518,7 @@ private fun EmptyNotes(hasQuery: Boolean, onCreate: (() -> Unit)? = null) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkMuted,
             )
-            onCreate?.let { PrimaryAction(onClick = it) { Text(utilityText("Create note", "Создать заметку")) } }
+            onCreate?.let { TextButton(onClick = it) { Text(utilityText("Create note", "Создать заметку"), color = notesAccent()) } }
         }
     }
 }
@@ -592,10 +694,11 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
     }
     val colors = LocalChurColors.current
     Scaffold(
-        containerColor = colors.canvas,
+        containerColor = notesCanvas(),
         topBar = {
             TopAppBar(
-                title = { Text(utilityText("Note", "Заметка")) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = notesCanvas(), navigationIconContentColor = notesAccent()),
+                title = { Text(utilityText("Note", "Заметка"), style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(enabled = !attachmentBusy, onClick = requestBack) {
                         Icon(BackGlyph, contentDescription = utilityText("Back", "Назад"))
@@ -622,7 +725,9 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                     singleLine = true,
                     label = { Text(utilityText("Title", "Заголовок")) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = churOutlinedTextFieldColors(),
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                        cursorColor = notesAccent(), focusedLabelColor = notesAccent()),
                 )
                 val clean = samePublicNoteContent(current, savedNote)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -635,7 +740,8 @@ fun NoteEditorScreen(open: OpenNote, onSave: (Note) -> Unit, onRemove: (String) 
                             utilityText("Draft", "Черновик")
                         else -> utilityText("Saving…", "Сохранение…")
                     }
-                    Text(status, modifier = Modifier.weight(1f))
+                    Text(status, modifier = Modifier.weight(1f).padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium,
+                        color = if (writeFailed) colors.error else colors.inkMuted)
                     if (writeFailed) TextButton(onClick = { currentDraftNote()?.let(onSave) }) { Text(utilityText("Retry", "Повторить")) }
                 }
                 if (exportFailed) Text(utilityText("The file could not be exported. Try again.", "Не удалось экспортировать файл. Повторите попытку."), color = colors.error)

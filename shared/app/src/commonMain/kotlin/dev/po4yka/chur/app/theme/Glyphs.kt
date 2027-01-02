@@ -223,6 +223,15 @@ internal val HandGlyph = glyph("Offer hand") {
     }
 }
 
+internal val HistoryGlyph = glyph("History") {
+    stroke {
+        moveTo(3f, 10f); curveTo(5f, 0f, 21f, 1f, 21f, 12f)
+        curveTo(21f, 22f, 7f, 24f, 3.5f, 15.5f)
+        moveTo(3f, 5f); lineTo(3f, 10f); lineTo(8f, 10f)
+        moveTo(12f, 7f); lineTo(12f, 12f); lineTo(16f, 14f)
+    }
+}
+
 internal val GridGlyph = glyph("Grid") {
     stroke {
         for (x in listOf(4f, 14f)) for (y in listOf(4f, 14f)) {

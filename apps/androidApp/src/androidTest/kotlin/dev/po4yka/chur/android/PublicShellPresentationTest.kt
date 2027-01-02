@@ -941,10 +941,15 @@ class PublicShellPresentationTest {
                     val mainWindow = window === activity.window.decorView
                     val position = IntArray(2); view.getLocationInWindow(position)
                     val low = if (mainWindow) position[1] + view.height - 1f else window.height - 1f
-                    val high = if (!mainWindow) 0f else position[1] +
-                        if (label in listOf("Settings", "Back", "Calculator", "More")) 0f
-                        else 64 * view.resources.displayMetrics.density
+                    val toolbar = label in listOf("Settings", "Back", "Calculator", "More", "History")
+                    val barHeight = 64 * view.resources.displayMetrics.density
+                    val high = if (!mainWindow) 0f else position[1] + if (toolbar) 0f else barHeight
                     visible = top >= high && bottom <= low && bottom > top
+                    if (mainWindow && label in listOf("History")) {
+                        val settings = requireNotNull(find("Settings")).boundsInWindow
+                        assertTrue("Toolbar control must align with Settings", settings.center.y in top..bottom)
+                        assertTrue("Toolbar controls must not overlap", node.boundsInWindow.right <= settings.left)
+                    }
                     if (!visible) {
                         val scroll = nodes().firstOrNull { SemanticsActions.ScrollBy in it.config &&
                             it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }

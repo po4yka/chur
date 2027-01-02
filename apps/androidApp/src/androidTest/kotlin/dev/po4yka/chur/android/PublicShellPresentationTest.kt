@@ -500,7 +500,7 @@ class PublicShellPresentationTest {
     }
 
     @Test
-    fun memory_recall_works_as_an_operand() {
+    fun memory_recall_works_as_an_operand_and_conversions_do_not_auto_submit() {
         var submissions = 0
         present(width = 390, height = 844, scale = 1f, content = {
             CalculatorScreen(onOpenSettings = {}, onSubmitCode = { submissions++; false })
@@ -511,6 +511,13 @@ class PublicShellPresentationTest {
             f.assertLabelFits("M+", 1f)
             f.assertVerticallySeparated("M+", "Percent")
             f.capture("calculator-memory.png")
+            f.click("Clear all")
+            f.click("1")
+            f.click("Convert")
+            f.click("Swap")
+            assertTrue(f.await { f.has("1.609344 km") })
+            f.click("Use result")
+            assertTrue(f.await { f.has("Calculator result: 1.609344") })
             assertEquals(1, submissions)
         }
     }

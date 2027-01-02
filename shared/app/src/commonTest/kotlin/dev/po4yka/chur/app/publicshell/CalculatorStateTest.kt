@@ -21,6 +21,18 @@ class CalculatorStateTest {
     }
 
     @Test
+    fun conversions_apply_offsets_in_both_directions_and_reject_overflow() {
+        val (c, f, k) = Quantity.TEMPERATURE.units
+        assertEquals("32", c.convert(0.0, f))
+        assertEquals("100", f.convert(212.0, c))
+        assertEquals("273.15", f.convert(32.0, k))
+        assertEquals("-40", k.convert(233.15, f))
+        val (km, mi) = Quantity.LENGTH.units
+        assertEquals("1.609344", mi.convert(1.0, km))
+        assertNull(mi.convert(1e99, km))
+    }
+
+    @Test
     fun decimal_arithmetic_rounds_the_binary_tail_and_repeated_equals_reuses_the_operand() {
         val sum = calculate("0.1", CalculatorKey.ADD, "0.2")
         assertEquals("0.3", sum.display)

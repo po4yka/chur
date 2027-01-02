@@ -51,6 +51,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     val ink = if (dark || apple) Color.White else Color(0xFF191C21)
     val accent = if (apple) Color(0xFFFFA00A) else if (dark) Color(0xFFADC6FF) else Color(0xFF245AA9)
     var memory by remember(inputEpoch) { mutableStateOf<String?>(null) }
+    var converting by remember(inputEpoch) { mutableStateOf(false) }
     var equation by remember(inputEpoch) { mutableStateOf("") }
     val keyboardFocus = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
@@ -192,6 +193,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     }
     val result = if (scientific) scientificResult else basic.display
     val error = if (scientific) scientificError else basic.error
+    if (converting) UnitConversion(result, onDismiss = { converting = false }) { useNumber(it); converting = false }
     val palette = MaterialTheme.colorScheme.copy(primary = accent, onSurface = ink, surface = surface,
         onSurfaceVariant = ink.copy(alpha = .72f), outline = ink.copy(alpha = .42f),
         error = if (dark || apple) Color(0xFFFFB4AA) else Color(0xFFB3261E))
@@ -237,6 +239,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                                 TextButton(onClick = { functions = true }, modifier = Modifier.semantics { contentDescription = utilityText("Functions", "Функции") }) { Text("ƒx") }
                                 TextButton(onClick = { degrees = !degrees }) { Text(if (degrees) "DEG" else "RAD") }
                             }
+                            TextButton(enabled = error == null, onClick = { converting = true }) { Text(utilityText("Convert", "Единицы")) }
                             TextButton(enabled = error == null, onClick = { clipboard.setText(AnnotatedString(result)) }) { Text(utilityText("Copy", "Копировать")) }
                             TextButton(onClick = {
                                 val text = clipboard.getText()?.text.orEmpty().trim()

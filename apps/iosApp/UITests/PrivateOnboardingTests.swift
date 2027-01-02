@@ -157,6 +157,20 @@ final class PrivateOnboardingTests: XCTestCase {
             tap("Return to public screen")
             XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["Unlock"].exists)
+            if shell == "Chur" {
+                tap("Change scene")
+                XCTAssertTrue(app.buttons["Sleep"].isHittable)
+            } else if shell == "Notes" {
+                tap("Grid view")
+                XCTAssertTrue(app.buttons["List view"].isHittable)
+            } else if shell == "Calculator" {
+                XCTAssertTrue(app.buttons["Convert"].isHittable)
+                XCTAssertTrue(app.buttons["M+"].isHittable)
+            }
+            let publicScreen = XCTAttachment(screenshot: app.screenshot())
+            publicScreen.name = "public-" + shell
+            publicScreen.lifetime = .keepAlways
+            add(publicScreen)
             app.terminate()
             app.launch()
             enterFrom(shell)

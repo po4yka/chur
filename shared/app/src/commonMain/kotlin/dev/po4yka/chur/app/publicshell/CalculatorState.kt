@@ -23,6 +23,9 @@ data class CalculatorState private constructor(
     val pendingExpression: String
         get() = if (stored != null && operation != null) "$stored ${operation.symbol}" else ""
 
+    internal val preview: String?
+        get() = if (!waiting && stored != null && operation != null) calculate(stored, operation, display) else null
+
     fun replaceOperand(text: String): CalculatorState? =
         fromNumber(text)?.copy(stored = stored, operation = operation, storedPercentEntry = storedPercentEntry)
 

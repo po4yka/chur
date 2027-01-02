@@ -35,7 +35,7 @@ Public-shell requirements:
 
 ### Calculator
 
-The basic calculator preserves immediate execution, percentages, repeated equals, and a limit of 12 significant digits. Scientific mode has a separate expression draft and mathematical precedence, parentheses, powers, roots, logarithms, trigonometry, constants, and DEG/RAD. Domain errors and overflow are recoverable. Copy, number paste, hardware keyboard input, and a local decimal separator are supported. Public history retains at most 500 calculations, with reuse and deletion. Input drafts are not saved across process death. A recognized transition code is consumed before calculation or history storage.
+The basic calculator preserves immediate execution, percentages, repeated equals, and a limit of 12 significant digits. A preview shows the result after entry of the second operand, without submission or a history write. Scientific mode has a separate expression draft and mathematical precedence, parentheses, powers, roots, logarithms, trigonometry, constants, and DEG/RAD. Domain errors and overflow are recoverable. Copy, number paste, hardware keyboard input, and a local decimal separator are supported. Public history retains at most 500 calculations, with reuse and deletion. Input drafts are not saved across process death. A recognized transition code is consumed before calculation or history storage.
 
 ### Notes
 

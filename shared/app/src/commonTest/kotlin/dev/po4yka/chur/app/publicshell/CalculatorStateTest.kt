@@ -8,6 +8,19 @@ import kotlin.test.assertTrue
 
 class CalculatorStateTest {
     @Test
+    fun preview_needs_two_operands_and_never_commits_the_calculation() {
+        val start = CalculatorState().press(CalculatorKey.SIX).press(CalculatorKey.DIVIDE)
+        assertNull(start.preview)
+        assertNull(start.press(CalculatorKey.ZERO).preview)
+        val division = start.press(CalculatorKey.TWO)
+        assertEquals("3", division.preview)
+        assertEquals("2", division.display)
+        assertEquals("6 ÷", division.pendingExpression)
+        assertEquals("3", division.press(CalculatorKey.EQUALS).display)
+        assertNull(division.press(CalculatorKey.EQUALS).preview)
+    }
+
+    @Test
     fun decimal_arithmetic_rounds_the_binary_tail_and_repeated_equals_reuses_the_operand() {
         val sum = calculate("0.1", CalculatorKey.ADD, "0.2")
         assertEquals("0.3", sum.display)

@@ -254,7 +254,10 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }))
                         else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), reverseScrolling = true),
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Spacer(Modifier.width(1.dp))
+                            val preview = basic.preview
+                            if (preview != null) Text("≈ ${preview.replace(".", decimal)}", color = accent,
+                                modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.titleLarge)
+                            else Spacer(Modifier.width(1.dp))
                             Text(basic.pendingExpression.ifEmpty { equation }.replace(".", decimal).ifEmpty { " " },
                                 color = ink.copy(alpha = .65f), style = MaterialTheme.typography.titleLarge)
                         }

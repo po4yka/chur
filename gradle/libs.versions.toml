@@ -9,7 +9,7 @@ composeMaterial3 = "1.13.0"
 
 androidMinSdk = "29"
 androidCompileSdk = "37"
-androidCompileSdkMinor = "1"
+androidCompileSdkMinor = "2"
 androidTargetSdk = "37"
 
 ndk = "30.0.16248370"
@@ -29,7 +29,7 @@ androidxMedia3 = "1.11.2"
 androidxSecurityState = "1.1.0"
 androidTesseract = "4.9.0"
 haze = "2.3.0"
-markdownRenderer = "0.46.0"
+markdownRenderer = "0.47.0"
 
 [libraries]
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }

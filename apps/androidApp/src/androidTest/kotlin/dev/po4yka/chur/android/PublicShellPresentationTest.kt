@@ -351,6 +351,9 @@ class PublicShellPresentationTest {
             f.capture("notes-grid.png")
             f.click("List view")
             assertTrue(f.await { f.bounds("Aster").top < f.bounds("Zinnia").top })
+            f.click("Folders and tags")
+            f.click("Filter by tag flowers")
+            assertTrue(f.await { f.has("Aster") && !f.has("Zinnia") })
         }
     }
 

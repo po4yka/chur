@@ -17,6 +17,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import dev.po4yka.chur.app.publicshell.appleUtilities
 import dev.po4yka.chur.app.publicshell.noteDateFormatter
@@ -168,6 +170,22 @@ fun NotesScreen(
     if (filters) AlertDialog(onDismissRequest = { filters = false },
         title = { ExcludeWindowFromCapture(); Text(utilityText("Folders and tags", "Папки и теги")) },
         text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            val source = if (trash) trashedNotes else notes
+            val folders = source.mapNotNull { it.folder }.distinct().sorted()
+            val tags = source.flatMap { it.tags }.distinct().sorted()
+            if (folders.isNotEmpty() || tags.isNotEmpty()) {
+                FlowRow {
+                    folders.take(16).forEach { name ->
+                        TextButton(enabled = !packageBusy, onClick = { folder = name; filters = false }) { Text(name) }
+                    }
+                    tags.take(16).forEach { name ->
+                        TextButton(enabled = !packageBusy, onClick = { tag = name; filters = false },
+                            modifier = Modifier.semantics { contentDescription = utilityText("Filter by tag $name", "Показать по тегу $name") }) {
+                            Text("#$name")
+                        }
+                    }
+                }
+            }
             NoteFilterFields(folder, tag, !packageBusy, onApply = { f, t -> folder = f; tag = t; filters = false })
         } },
         confirmButton = { TextButton(onClick = { filters = false }) { Text(utilityText("Close", "Закрыть")) } })

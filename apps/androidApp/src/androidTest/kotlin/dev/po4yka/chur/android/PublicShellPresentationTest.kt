@@ -500,6 +500,22 @@ class PublicShellPresentationTest {
     }
 
     @Test
+    fun memory_recall_works_as_an_operand() {
+        var submissions = 0
+        present(width = 390, height = 844, scale = 1f, content = {
+            CalculatorScreen(onOpenSettings = {}, onSubmitCode = { submissions++; false })
+        }) { f ->
+            for (key in listOf("9", "M+", "Clear all", "4", "M−", "Clear all", "2", "Add", "MR", "Equals")) f.click(key)
+            assertTrue(f.has("Calculator result: 7"))
+            f.assertLabelFits("MR", 1f)
+            f.assertLabelFits("M+", 1f)
+            f.assertVerticallySeparated("M+", "Percent")
+            f.capture("calculator-memory.png")
+            assertEquals(1, submissions)
+        }
+    }
+
+    @Test
     fun scientific_clear_resets_the_expression_display_and_copied_result() {
         present(scale = 1f, content = { CalculatorScreen(onOpenSettings = {}) }) { f ->
             for (key in listOf("Scientific", "2", "Add", "3", "Equals")) f.click(key)

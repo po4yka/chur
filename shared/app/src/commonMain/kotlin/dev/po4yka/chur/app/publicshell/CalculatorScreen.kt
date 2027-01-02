@@ -50,6 +50,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
     }
     val ink = if (dark || apple) Color.White else Color(0xFF191C21)
     val accent = if (apple) Color(0xFFFFA00A) else if (dark) Color(0xFFADC6FF) else Color(0xFF245AA9)
+    var memory by remember(inputEpoch) { mutableStateOf<String?>(null) }
     var equation by remember(inputEpoch) { mutableStateOf("") }
     val keyboardFocus = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
@@ -97,7 +98,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
             basic.pendingExpression.isEmpty() && basic.error == null && basic.display == it.trimStart('0').ifEmpty { "0" }
         }.orEmpty()
         if (onSubmitCode(candidate)) {
-            equation = ""; directEntry = ""; expression = ""; scientificResult = "0"; scientificError = null; basic = CalculatorState(); showingHistory = false
+            memory = null; equation = ""; directEntry = ""; expression = ""; scientificResult = "0"; scientificError = null; basic = CalculatorState(); showingHistory = false
             return
         }
         if (!scientific) directEntry = ""
@@ -223,7 +224,7 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                 val gap = if (compact) 4.dp else if (apple) 12.dp else 8.dp
                 val split = grid.width >= 520.dp && maxHeight < 480.dp
                 val keyWidth = ((if (split) grid.width / 2 - 8.dp else minOf(grid.width, 480.dp)) - gap * 3) / 4
-                val overhead = (if (scientific) 122.dp else 80.dp) + (if (compact) 56.dp else 88.dp)
+                val overhead = (if (scientific) 170.dp else 128.dp) + (if (compact) 56.dp else 88.dp)
                 val keyHeight = ((maxHeight - (if (split) 0.dp else overhead) - gap * 6) / 5)
                     .coerceIn(ChurSize.target, if (apple) maxOf(ChurSize.target, keyWidth) else 108.dp)
                 val display: @Composable (Modifier) -> Unit = { area ->
@@ -275,6 +276,26 @@ fun CalculatorScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, 
                                 Text(readout, style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum",
                                     fontWeight = if (apple) FontWeight.Light else FontWeight.Normal,
                                     fontSize = size.sp, lineHeight = (size * 1.12f).sp), maxLines = 1)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            for (action in listOf("MC", "MR", "M+", "M−")) {
+                                val stored = memory
+                                TextButton(enabled = if (action == "MC" || action == "MR") stored != null else error == null,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = if (stored != null) accent else ink.copy(alpha = .7f),
+                                        disabledContentColor = ink.copy(alpha = .4f)),
+                                    onClick = {
+                                        when (action) {
+                                            "MC" -> memory = null
+                                            "MR" -> stored?.let(::useNumber)
+                                            else -> {
+                                                val sum = (stored?.toDouble() ?: 0.0) + result.toDouble() * (if (action == "M+") 1 else -1)
+                                                val next = CalculatorState.format(sum)
+                                                if (next != null) { memory = next; message = null }
+                                                else message = CalculatorError.OUT_OF_RANGE.localized()
+                                            }
+                                        }
+                                    }) { Text(action) }
                             }
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) }

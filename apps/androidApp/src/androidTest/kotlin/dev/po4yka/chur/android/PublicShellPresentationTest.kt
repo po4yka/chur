@@ -291,12 +291,18 @@ class PublicShellPresentationTest {
 
     @Test
     fun chur_approaches_a_still_hand_and_the_accessible_offer() {
-        present(width = 360, scale = 1f, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
+        present(width = 360, scale = 1f, nativeSurface = true, content = { dev.po4yka.chur.app.publicshell.PetScreen({}, { false }) }) { f ->
             assertTrue(f.await { f.has("Chur companion") })
+            assertTrue(f.await { f.textureCount() == 1 })
+            val rendered = java.util.concurrent.atomic.AtomicInteger()
+            f.observeTextureFrames(rendered)
+            assertTrue("The pet must render before the first tap", f.await { rendered.get() > 2 })
+            f.assertPetVisible()
             val before = f.bounds("Chur companion")
             val height = before.height
             f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = height * .6f)
-            assertTrue(f.await { f.state("Chur companion") == "Responding to your call" })
+            val responded = f.await { f.state("Chur companion") == "Responding to your call" }
+            assertTrue("No response at $before, now ${f.bounds("Chur companion")}, ${rendered.get()} frames", responded)
             assertEquals(before.top, f.bounds("Chur companion").top, 1f)
             f.gesture("Chur companion", 0f, 0f, 80, startOffsetY = height * 1.3f)
             val sceneBottom = f.bounds("Treat").top - 8 * f.view.resources.displayMetrics.density
@@ -853,6 +859,8 @@ class PublicShellPresentationTest {
             return requireNotNull(result)
         }
         fun gesture(label: String, dx: Float, dy: Float, duration: Long, startOffsetY: Float = 0f) {
+            assertTrue("The gesture needs the activity window", await { view.hasWindowFocus() })
+            frames()
             val origin = bounds(label).center + androidx.compose.ui.geometry.Offset(0f, startOffsetY)
             val started = SystemClock.uptimeMillis()
             fun send(action: Int, x: Float, y: Float) {
@@ -860,11 +868,21 @@ class PublicShellPresentationTest {
                 try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
             }
             send(android.view.MotionEvent.ACTION_DOWN, origin.x, origin.y)
-            repeat(10) { i ->
+            val stationary = dx == 0f && dy == 0f
+            if (stationary) {
+                val remaining = started + duration - SystemClock.uptimeMillis()
+                if (remaining > 0) SystemClock.sleep(remaining)
+            } else repeat(10) { i ->
                 SystemClock.sleep(duration / 10)
                 send(android.view.MotionEvent.ACTION_MOVE, origin.x + dx * (i + 1) / 10, origin.y + dy * (i + 1) / 10)
             }
+            val held = SystemClock.uptimeMillis() - started
             send(android.view.MotionEvent.ACTION_UP, origin.x + dx, origin.y + dy)
+            if (stationary) {
+                val threshold = android.view.ViewConfiguration.getLongPressTimeout()
+                assertTrue("Expected a ${duration}ms stationary gesture, delivered ${held}ms", held >= duration &&
+                    (held >= threshold) == (duration >= threshold))
+            }
             frames()
         }
         private fun textures(): List<android.view.TextureView> {

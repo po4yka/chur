@@ -8,7 +8,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 
-internal enum class VisitKind { CALL, EXPLORE, HAND, ACCESSIBLE_HAND }
+internal enum class VisitKind { STAR, CALL, EXPLORE, HAND, ACCESSIBLE_HAND }
 internal data class PetVisit(val point: Offset, val kind: VisitKind)
 
 internal fun Modifier.petSceneGesture(enabled: Boolean, epoch: Long, onTouch: (Boolean) -> Unit,

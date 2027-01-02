@@ -1,7 +1,10 @@
 package dev.po4yka.chur.app.publicshell
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -11,9 +14,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -34,6 +42,18 @@ private fun DrawScope.star(at: Offset, radius: Float, color: Color) {
     }
     shape.close()
     drawPath(shape, color)
+}
+
+@Composable
+internal fun StarTarget(point: Offset, number: Int, onCatch: () -> Unit) {
+    val label = utilityText("Catch star $number", "Поймать звезду $number")
+    Canvas(Modifier.absoluteOffset {
+        IntOffset((point.x - 28.dp.toPx()).roundToInt(), (point.y - 28.dp.toPx()).roundToInt())
+    }.size(56.dp).clickable(role = Role.Button, onClick = onCatch).semantics { contentDescription = label }) {
+        drawCircle(Color(0xFF2B2050))
+        drawCircle(Color(0xFFFFA326), size.width * .45f)
+        star(center, size.width * .36f, Color(0xFFFFF9CE))
+    }
 }
 
 @Composable

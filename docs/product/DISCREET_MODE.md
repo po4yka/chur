@@ -57,8 +57,9 @@ Chur is a local pet scene with greeting, dragging, treats, a movable toy, and
 sleep. A firefly invites an idle pet to play. The pet can approach an offered
 hand and responds to treats according to its recent activity. It has no
 progression, needs, or penalties. A scene control cycles through the plain
-background, forest, bay, and northern lights. The choice is temporary.
-After the public storage disclosure, it can
+background, forest, bay, and northern lights. In the optional star game, tap
+five stars to guide Chur. There is no time limit or saved score. Neither the
+scene nor the game writes to storage. After the public storage disclosure, it can
 keep one record with the current sleep state, the end time of a timed nap, and
 the latest visit day in UTC. A return after seven or more days can trigger a
 greeting. Play and gestures are transient.

@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.po4yka.chur.app.PublicShell
+import dev.po4yka.chur.app.publicshell.PublicUtilityStore
+import dev.po4yka.chur.app.publicshell.LocalPublicUtilities
 import dev.po4yka.chur.app.notes.NoteEditorScreen
 import dev.po4yka.chur.app.notes.OpenNote
 import dev.po4yka.chur.app.notes.NotesScreen
@@ -160,6 +162,34 @@ class PublicShellPresentationTest {
             val targetY = f.bounds("Put toy away").top - petHeight / 2
             f.gesture("Chur companion", 0f, targetY - f.bounds("Chur companion").center.y, 200)
             assertTrue(f.await { f.bounds("Chur companion").center.y > oldBottom })
+        }
+    }
+
+    @Test
+    fun star_game_changes_scenery_and_returns_to_care_without_writing_progress() {
+        val files = mutableMapOf<String, String>()
+        val store = PublicUtilityStore({ files[it] }, { key, value -> files[key] = value })
+        present(width = 390, height = 844, scale = 1f, nativeSurface = true, content = {
+            CompositionLocalProvider(LocalPublicUtilities provides store) {
+                dev.po4yka.chur.app.publicshell.PetScreen({}, { false }, showFirstWriteDisclosure = true)
+            }
+        }) { f ->
+            assertTrue(f.await { f.has("Chur companion") })
+            f.assertPetVisible()
+            f.click("★  Catch stars")
+            for (star in 1..5) {
+                assertTrue(f.await { f.has("Catch star $star") })
+                if (star == 1) f.capture("pet-forest.png")
+                f.click("Catch star $star")
+            }
+            assertTrue(f.await { f.has("★  Catch stars") })
+            for (scene in listOf("Sunset bay", "Northern lights", "Home")) {
+                f.click("Change scene")
+                assertEquals(scene, f.state("Change scene"))
+                f.capture("pet-${scene.replace(' ', '-')}.png")
+            }
+            f.click("Treat")
+            assertTrue(files.isEmpty())
         }
     }
 
@@ -964,11 +994,11 @@ class PublicShellPresentationTest {
                     val mainWindow = window === activity.window.decorView
                     val position = IntArray(2); view.getLocationInWindow(position)
                     val low = if (mainWindow) position[1] + view.height - 1f else window.height - 1f
-                    val toolbar = label in listOf("Settings", "Back", "Calculator", "More", "History")
+                    val toolbar = label in listOf("Settings", "Back", "Calculator", "More", "History", "Change scene", "★  Catch stars")
                     val barHeight = 64 * view.resources.displayMetrics.density
                     val high = if (!mainWindow) 0f else position[1] + if (toolbar) 0f else barHeight
                     visible = top >= high && bottom <= low && bottom > top
-                    if (mainWindow && label in listOf("History")) {
+                    if (mainWindow && label in listOf("History", "Change scene", "★  Catch stars")) {
                         val settings = requireNotNull(find("Settings")).boundsInWindow
                         assertTrue("Toolbar control must align with Settings", settings.center.y in top..bottom)
                         assertTrue("Toolbar controls must not overlap", node.boundsInWindow.right <= settings.left)

@@ -83,6 +83,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
             interaction = initial.interaction.copy(render = initial.interaction.render.copy(clip = "sleep_loop"))) else initial)
     }
     var landscape by remember { mutableStateOf(Landscape.HOME) }
+    var star by remember(inputEpoch) { mutableIntStateOf(0) }
     var joy by remember { mutableFloatStateOf(1f) }
     var celebration by remember { mutableIntStateOf(0) }
     LaunchedEffect(celebration, reduced) {
@@ -130,7 +131,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
     }
     fun releaseHand() { visit = null; pet = pet.releaseHand() }
     fun event(step: GuideStep) { guide?.event(step, guideToken) }
-    fun act(action: PetAction) { visit = null; pet = pet.act(action) }
+    fun act(action: PetAction) { star = 0; visit = null; pet = pet.act(action) }
     fun updateRest(next: PetRest, save: Boolean) {
         rest = next
         if (save) {
@@ -248,6 +249,16 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
             glide(end, speed, playful = mood == PetDisposition.PLAYFUL && !nuzzle)
         }
         when (request.kind) {
+            VisitKind.STAR -> {
+                delay(180)
+                if (star == 5) {
+                    act(PetAction.GREET)
+                    celebration++
+                } else {
+                    visit = null
+                    star++
+                }
+            }
             VisitKind.HAND -> Unit
             VisitKind.ACCESSIBLE_HAND -> { delay(1_600); releaseHand() }
             else -> {
@@ -269,7 +280,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         event(GuideStep.PET_TREAT)
     }
     val idle by remember { derivedStateOf { pet.activity == PetActivity.REST && !pet.interaction.pressed } }
-    val mayOffer = idle && room && !busy && guideToken == null && focused && visit == null && !sceneTouched
+    val mayOffer = star == 0 && idle && room && !busy && guideToken == null && focused && visit == null && !sceneTouched
     LaunchedEffect(mayOffer, offered, reduced, sceneSize, justPlaced) {
         if (!mayOffer || offered || reduced) return@LaunchedEffect
         delay(if (justPlaced) Random.nextLong(16_000, 21_000) else Random.nextLong(5_000, 9_000))
@@ -352,7 +363,20 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                         modifier = Modifier.semantics { stateDescription = landscape.label }) {
                         Icon(AlbumsGlyph, utilityText("Change scene", "Сменить пейзаж"), tint = Color(0xFF83E6D3))
                     }
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        TextButton(enabled = room && !sleeping && (star > 0 || activity == PetActivity.REST),
+                            onClick = {
+                                releaseHand()
+                                if (star == 0) {
+                                    if (landscape == Landscape.HOME) landscape = Landscape.FOREST
+                                    star = 1
+                                } else star = 0
+                            }) {
+                            Text(if (star == 0) utilityText("★  Catch stars", "★  Лови звёзды") else utilityText("Stop  ·  $star/5", "Стоп  ·  $star/5"),
+                                color = if (sleeping) Color.Gray else Color(0xFFFFDC78), maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                 } else Spacer(Modifier.weight(1f))
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(ChurSize.target)) {
                     Icon(SettingsGlyph, utilityText("Settings", "Настройки"), Modifier.size(20.dp))
@@ -479,6 +503,19 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                 }
                 if (room && joy < 1f) Canvas(Modifier.fillMaxSize()) {
                     drawPetJoy(Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2), joy)
+                }
+                if (star > 0 && room && visit?.kind != VisitKind.STAR && activity == PetActivity.REST) {
+                    val fraction = when (star) {
+                        1 -> Offset(.15f, .22f)
+                        2 -> Offset(.86f, .68f)
+                        3 -> Offset(.65f, .07f)
+                        4 -> Offset(.08f, .89f)
+                        else -> Offset(.53f, .47f)
+                    }
+                    val inset = with(density) { 28.dp.toPx() }
+                    val point = Offset(inset + (sceneSize.width - inset * 2) * fraction.x,
+                        inset + (sceneSize.height - inset * 2) * fraction.y)
+                    StarTarget(point, star) { startVisit(point, VisitKind.STAR) }
                 }
                 if (offered && mayOffer) {
                     FireflyTarget(toy, onPlay = ::playWithFirefly)

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -80,6 +81,14 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         val initial = PetState()
         mutableStateOf(if (rest.sleeping) initial.copy(activity = PetActivity.SLEEP,
             interaction = initial.interaction.copy(render = initial.interaction.render.copy(clip = "sleep_loop"))) else initial)
+    }
+    var landscape by remember { mutableStateOf(Landscape.HOME) }
+    var joy by remember { mutableFloatStateOf(1f) }
+    var celebration by remember { mutableIntStateOf(0) }
+    LaunchedEffect(celebration, reduced) {
+        if (celebration == 0) return@LaunchedEffect
+        if (reduced) { joy = .3f; delay(850); joy = 1f }
+        else animate(0f, 1f, animationSpec = tween(1000)) { value, _ -> joy = value }
     }
     var room by remember { mutableStateOf(false) }
     var placed by remember { mutableStateOf(false) }
@@ -256,6 +265,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
         if (!reduced) animate(0f, 1f, animationSpec = tween(disposition.treatDurationMs, easing = LinearEasing)) { value, _ -> treat = value }
         else { treat = .5f; delay(disposition.treatDurationMs.toLong()) }
         pet = pet.settleTreat()
+        celebration++
         event(GuideStep.PET_TREAT)
     }
     val idle by remember { derivedStateOf { pet.activity == PetActivity.REST && !pet.interaction.pressed } }
@@ -336,8 +346,17 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
     }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            IconButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.End).padding(end = ChurSpacing.two).size(ChurSize.target)) {
-                Icon(SettingsGlyph, utilityText("Settings", "Настройки"), Modifier.size(20.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (guideToken == null) {
+                    IconButton(onClick = { landscape = landscape.next },
+                        modifier = Modifier.semantics { stateDescription = landscape.label }) {
+                        Icon(AlbumsGlyph, utilityText("Change scene", "Сменить пейзаж"), tint = Color(0xFF83E6D3))
+                    }
+                    Spacer(Modifier.weight(1f))
+                } else Spacer(Modifier.weight(1f))
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(ChurSize.target)) {
+                    Icon(SettingsGlyph, utilityText("Settings", "Настройки"), Modifier.size(20.dp))
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged {
                 sceneSize = it
@@ -377,6 +396,7 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                     }
                 }
             }) {
+                PetLandscape(landscape)
                 if (room) Box(Modifier.absoluteOffset { IntOffset(pet.interaction.x.roundToInt(), pet.treatY(treat, sizePx).roundToInt()) }
                     .size(size).guideTarget("pet").onGloballyPositioned { coordinates[0] = it }
                     .semantics {
@@ -457,6 +477,9 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                     if (activity == PetActivity.TOY) drawFirefly(toy)
                     else drawCircle(Color(0xFFFFC45C), 9.dp.toPx(), start + (end - start) * flight)
                 }
+                if (room && joy < 1f) Canvas(Modifier.fillMaxSize()) {
+                    drawPetJoy(Offset(pet.interaction.x + sizePx / 2, pet.interaction.y + sizePx / 2), joy)
+                }
                 if (offered && mayOffer) {
                     FireflyTarget(toy, onPlay = ::playWithFirefly)
                 }
@@ -467,25 +490,28 @@ private fun PetScene(onOpenSettings: () -> Unit, onSubmitCode: (String) -> Boole
                 Modifier.padding(horizontal = ChurSpacing.gutter), color = MaterialTheme.colorScheme.error)
             Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(vertical = ChurSpacing.two),
                 horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("treat").size(ChurSize.target),
+                IconButton(enabled = !sleeping, colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xFFFFBE85), contentColor = Color(0xFF50250F)),
+                    modifier = Modifier.guideTarget("treat").size(ChurSize.target),
                     onClick = { act(PetAction.TREAT); treatSerial++ }) {
                     Icon(TreatGlyph, utilityText("Treat", "Угостить"))
                 }
-                IconButton(enabled = !sleeping, modifier = Modifier.guideTarget("toy").size(ChurSize.target), onClick = ::playWithFirefly) {
+                IconButton(enabled = !sleeping, colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xFF8DEAD8), contentColor = Color(0xFF123E43)),
+                    modifier = Modifier.guideTarget("toy").size(ChurSize.target), onClick = ::playWithFirefly) {
                     when {
                         activity == PetActivity.TOY -> Icon(PutToyAwayGlyph, utilityText("Put toy away", "Убрать игрушку"))
                         offered && mayOffer -> Icon(PlayGlyph, utilityText("Play", "Поиграть"))
                         else -> Icon(BallGlyph, utilityText("Toy", "Игрушка"))
                     }
                 }
-                Box(Modifier.guideTarget("sleep").size(ChurSize.target).clip(CircleShape)
+                Box(Modifier.guideTarget("sleep").size(ChurSize.target).clip(CircleShape).background(Color(0xFFC3B5FF))
                     .combinedClickable(role = Role.Button, onClick = { setSleep(!sleeping) },
                         onLongClickLabel = timerLabel, onLongClick = { timerOpen = true })
                     .semantics { customActions = listOf(CustomAccessibilityAction(timerLabel) { timerOpen = true; true }) },
                     contentAlignment = Alignment.Center) {
-                    Icon(if (sleeping) SunGlyph else MoonGlyph, sleepLabel)
+                    Icon(if (sleeping) SunGlyph else MoonGlyph, sleepLabel, tint = Color(0xFF332756))
                 }
-                IconButton(enabled = room && activity == PetActivity.REST, onClick = ::offerBesidePet, modifier = Modifier.size(ChurSize.target)) {
+                IconButton(enabled = room && activity == PetActivity.REST,
+                    colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xFFFFA9C8), contentColor = Color(0xFF50223D)), onClick = ::offerBesidePet, modifier = Modifier.size(ChurSize.target)) {
                     Icon(HandGlyph, handLabel)
                 }
             }

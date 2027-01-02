@@ -56,7 +56,9 @@ Every public screen has a visible Settings control. Settings is a separate route
 Chur is a local pet scene with greeting, dragging, treats, a movable toy, and
 sleep. A firefly invites an idle pet to play. The pet can approach an offered
 hand and responds to treats according to its recent activity. It has no
-progression, needs, or penalties. After the public storage disclosure, it can
+progression, needs, or penalties. A scene control cycles through the plain
+background, forest, bay, and northern lights. The choice is temporary.
+After the public storage disclosure, it can
 keep one record with the current sleep state, the end time of a timed nap, and
 the latest visit day in UTC. A return after seven or more days can trigger a
 greeting. Play and gestures are transient.

@@ -1344,8 +1344,9 @@ Journal remains an unimplemented exploration, not a selectable shell.
 
 ### 19.4 Chur
 
-Use one solid charcoal background from the status bar to the bottom edge in both
-themes. Keep the pet’s face visible. Show the firefly and treat during play.
+Start with one solid charcoal background from the status bar to the bottom edge
+in both themes. The user can switch to a landscape.
+Keep the pet’s face visible. Show the firefly and treat during play.
 Place Settings in the top corner and group the four care icons below the pet.
 Give each icon a localized accessibility label and a touch target of at least
 48dp. All care actions remain available with reduced motion.

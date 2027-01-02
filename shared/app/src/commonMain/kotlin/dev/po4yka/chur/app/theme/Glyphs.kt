@@ -253,3 +253,12 @@ internal val SortGlyph = glyph("Sort") {
         moveTo(3f, 18f); horizontalLineTo(9f)
     }
 }
+
+internal val ChecklistGlyph = glyph("Checklist") {
+    stroke {
+        for (y in listOf(7f, 16f)) {
+            moveTo(2f, y); lineTo(4f, y + 2); lineTo(8f, y - 3)
+            moveTo(12f, y); horizontalLineTo(21f)
+        }
+    }
+}

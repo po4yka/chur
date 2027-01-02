@@ -39,7 +39,7 @@ The basic calculator preserves immediate execution, percentages, repeated equals
 
 ### Notes
 
-Notes keeps the existing Markdown format, attachments, folders, tags, pinned notes, trash, drafts, and version history. Search and text editing are primary. The list and grid keep pinned notes first and support sorting by title or edit time. Organization, import, export, and version controls are in secondary panels. Failed writes retain the draft for retry. A migration must not replace an unsupported document version.
+Notes keeps the existing Markdown format, attachments, folders, tags, pinned notes, trash, drafts, and version history. Search and text editing are primary. The list and grid keep pinned notes first and support sorting by title or edit time. The checklist editor reads and writes Markdown task lines. Mixed documents retain their source editor and interactive preview. Organization, import, export, and version controls are in secondary panels. Failed writes retain the draft for retry. A migration must not replace an unsupported document version.
 
 ### Camera and public album
 

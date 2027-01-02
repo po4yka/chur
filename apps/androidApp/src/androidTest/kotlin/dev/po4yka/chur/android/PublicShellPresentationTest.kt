@@ -333,7 +333,7 @@ class PublicShellPresentationTest {
     }
 
     @Test
-    fun notes_grid_sorts_within_pinned_groups() {
+    fun notes_grid_sorts_within_pinned_groups_and_checklist_preserves_markdown() {
         val notes = listOf(
             dev.po4yka.chur.notes.Note("a", "Saturday", "- [x] Museum\n- [ ] Bookshop", 1, pinned = true),
             dev.po4yka.chur.notes.Note("b", "Zinnia", "Water twice a week", 3, folder = "Garden"),
@@ -354,6 +354,20 @@ class PublicShellPresentationTest {
             f.click("Folders and tags")
             f.click("Filter by tag flowers")
             assertTrue(f.await { f.has("Aster") && !f.has("Zinnia") })
+        }
+        val saved = mutableStateOf(notes.first())
+        present(width = 390, height = 844, scale = 1f, content = {
+            NoteEditorScreen(OpenNote(notes.first(), false), onSave = { saved.value = it },
+                onRemove = {}, onBack = {}, onOpenSettings = {}, savedNote = saved.value)
+        }) { f ->
+            assertTrue(f.await { f.has("Complete item 2") })
+            f.click("Complete item 2")
+            assertTrue(f.await { saved.value.body == "- [x] Museum\n- [x] Bookshop" })
+            f.capture("notes-checklist.png")
+            f.click("Remove item 1")
+            assertTrue(f.await { saved.value.body == "- [x] Bookshop" })
+            f.click("Undo")
+            assertTrue(f.await { saved.value.body == "- [x] Museum\n- [x] Bookshop" })
         }
     }
 

@@ -15,6 +15,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDecoration
+import dev.po4yka.chur.app.theme.ChecklistGlyph
+import dev.po4yka.chur.app.theme.DeleteGlyph
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -92,6 +102,7 @@ internal fun MarkdownEditor(
     var value by remember { mutableStateOf(TextFieldValue(body)) }
     val history = remember { MarkdownHistory(value) }
     var revision by remember { mutableIntStateOf(0) }
+    var checklist by remember { mutableStateOf(!private && markdown && body.isNotEmpty() && checklistLines(body) != null) }
     var preview by remember { mutableStateOf(readOnly && markdown) }
     var finding by remember { mutableStateOf(false) }
     var outline by remember { mutableStateOf(false) }
@@ -122,17 +133,29 @@ internal fun MarkdownEditor(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(ChurSpacing.one)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ChurSpacing.two)) {
-                TextButton(enabled = enabled && !readOnly, onClick = { onMarkdownChange(!markdown); preview = false }) {
+                if (!private && !readOnly) IconButton(enabled = enabled, onClick = {
+                    if (checklist) checklist = false else {
+                        if (!markdown) onMarkdownChange(true)
+                        preview = false
+                        finding = false
+                        outline = false
+                        if (checklistLines(value.text) != null) checklist = true else command(MarkdownCommand.TASK)
+                    }
+                }) {
+                    Icon(ChecklistGlyph, if (checklist) utilityText("Edit text", "Редактировать текст") else utilityText("Checklist", "Список задач"),
+                        tint = notesAccent())
+                }
+                TextButton(enabled = enabled && !readOnly, onClick = { onMarkdownChange(!markdown); preview = false; checklist = false }) {
                     Text(if (markdown) "Markdown" else utilityText("Plain text", "Обычный текст"))
                 }
-                if (markdown) TextButton(onClick = { preview = !preview }, enabled = enabled) { Text(if (preview) utilityText("Edit source", "Редактировать текст") else utilityText("Preview", "Просмотр")) }
+                if (markdown && !checklist) TextButton(onClick = { preview = !preview }, enabled = enabled) { Text(if (preview) utilityText("Edit source", "Редактировать текст") else utilityText("Preview", "Просмотр")) }
                 if (!readOnly) {
                     TextButton(enabled = enabled && history.canUndo, onClick = { history.undo()?.let { publish(it, false) } }) { Text(utilityText("Undo", "Отменить")) }
                     TextButton(enabled = enabled && history.canRedo, onClick = { history.redo()?.let { publish(it, false) } }) { Text(utilityText("Redo", "Повторить")) }
-                    TextButton(onClick = { finding = !finding; preview = false }, enabled = enabled) { Text(utilityText("Find", "Найти")) }
+                    TextButton(onClick = { finding = !finding; preview = false; checklist = false }, enabled = enabled) { Text(utilityText("Find", "Найти")) }
                 }
-                if (markdown) TextButton(onClick = { outline = !outline }, enabled = enabled) { Text(utilityText("Outline", "Оглавление")) }
-                if (markdown && !readOnly && !preview) Box {
+                if (markdown && !checklist) TextButton(onClick = { outline = !outline }, enabled = enabled) { Text(utilityText("Outline", "Оглавление")) }
+                if (markdown && !readOnly && !preview && !checklist) Box {
                     TextButton(enabled = enabled, onClick = { formatting = true }) { Text(utilityText("Format", "Формат")) }
                     PrivateDropdownMenu(expanded = formatting, onDismissRequest = { formatting = false }) {
                         MarkdownCommand.entries.forEach { action -> DropdownMenuItem(text = { Text(action.label) },
@@ -168,7 +191,13 @@ internal fun MarkdownEditor(
                 }
             }
             if (outline && markdown) MarkdownOutline(value.text) { offset -> preview = false; value = value.copy(selection = TextRange(offset)); outline = false }
-            if (preview && markdown) {
+            val tasks = if (checklist && markdown) checklistLines(value.text) else null
+            if (tasks != null) {
+                ChecklistEditor(tasks, enabled && !readOnly, Modifier.height(documentHeight).fillMaxWidth()) { lines ->
+                    val next = lines.joinToString("\n")
+                    publish(TextFieldValue(next, TextRange(next.length)))
+                }
+            } else if (preview && markdown) {
                 MarkdownPreview(value.text, readAttachment = readAttachment, attachmentIds = attachmentIds, modifier = Modifier.height(documentHeight).fillMaxWidth(), onToggleTask = if (!enabled || readOnly) null else { start, end ->
                     toggleMarkdownTask(value.text, start, end)?.let { publish(TextFieldValue(it, TextRange(start))) }
                 })
@@ -177,7 +206,10 @@ internal fun MarkdownEditor(
                     publish(if (markdown) continueMarkdownList(value, next) else next)
                 }, enabled = enabled, readOnly = readOnly,
                     label = { Text(if (markdown) utilityText("Markdown source", "Исходный текст Markdown") else utilityText("Note", "Заметка")) },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (markdown) FontFamily.Monospace else FontFamily.Default),
+                    colors = if (private) OutlinedTextFieldDefaults.colors() else OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                        cursorColor = notesAccent(), focusedLabelColor = notesAccent()),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (private && markdown) FontFamily.Monospace else FontFamily.Default),
                     keyboardOptions = if (private) privateKeyboardOptions() else androidx.compose.foundation.text.KeyboardOptions.Default,
                     modifier = Modifier.height(documentHeight).fillMaxWidth()
                         .then(if (private) Modifier.privateNoteTextFieldPolicy() else Modifier)
@@ -195,6 +227,45 @@ internal fun MarkdownEditor(
                         })
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+private fun checklistLines(body: String): List<String>? {
+    if (body.isEmpty()) return emptyList()
+    if ('\r' in body) return null
+    return body.lines().takeIf { lines -> lines.all { it.startsWith("- [ ] ") || it.startsWith("- [x] ", ignoreCase = true) } }
+}
+
+@Composable
+private fun ChecklistEditor(lines: List<String>, enabled: Boolean, modifier: Modifier, onChange: (List<String>) -> Unit) {
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    var added by remember { mutableStateOf(false) }
+    LaunchedEffect(lines.size) {
+        if (added) { scroll.scrollToItem(lines.lastIndex.coerceAtLeast(0)); added = false }
+    }
+    LazyColumn(modifier, state = scroll) {
+        items(lines.size) { index ->
+            val line = lines[index]
+            val checked = line[3] != ' '
+            fun update(next: String) = onChange(lines.toMutableList().apply { set(index, next) })
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked, { update(if (it) "- [x] " + line.drop(6) else "- [ ] " + line.drop(6)) },
+                    enabled = enabled, modifier = Modifier.semantics { contentDescription = utilityText("Complete item", "Отметить пункт") + " ${index + 1}" })
+                TextField(line.drop(6), { update(line.take(6) + it.replace("\n", " ").replace("\r", " ")) },
+                    Modifier.weight(1f), enabled = enabled, singleLine = true,
+                    placeholder = { Text(utilityText("Item", "Пункт")) },
+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None))
+                IconButton(enabled = enabled, onClick = { onChange(lines.filterIndexed { i, _ -> i != index }) }) {
+                    Icon(DeleteGlyph, utilityText("Remove item", "Удалить пункт") + " ${index + 1}")
+                }
+            }
+        }
+        item {
+            TextButton(enabled = enabled, onClick = { added = true; onChange(lines + "- [ ] ") }) {
+                Text(utilityText("Add item", "Добавить пункт"), color = notesAccent())
+            }
         }
     }
 }
